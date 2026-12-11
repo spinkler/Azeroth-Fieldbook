@@ -10,16 +10,30 @@ coordinates; tag eligibility, pet credit and kill rewards continue.
 ## Data and algorithm
 
 - Targeting and hovering record identity and readable facts independently of
-  location qualification. A living, identified creature with positive proximity
-  and all 25 map samples agreeing adds the enclosing zone and observer position.
-- The first qualified observation per creature and zone per session emits
-  **New Location Observed**, including existing saved points/zones and unreadable
-  levels. The notice respects creature-announcement preferences and is retained
-  in the Event log. Simultaneous entry discovery includes the zone in its one entry message instead
-  of a second location notice. Further captures stay silent and award no Knowledge.
+  location qualification. A living, identified creature must have a readable
+  `UnitAffectingCombat(unit) == false`, positive proximity and all 25 map samples
+  agreeing. The player's combat state is irrelevant. Combat, unreadable state
+  and changes during sampling never add a zone, a locked snapshot or a point.
+- Each full GUID can qualify once in the journal's existing 2,048-sighting
+  cache, shared across target, mouseover and maps. The first accepted location
+  counts even at an existing coordinate. The addon retries failed range and
+  border checks and unreadable combat states. A different GUID for the same
+  creature ID can contribute another observation. Counting
+  ordinary sightings is independent of location qualification and locking.
+  The cache is transient. Reload, reset, restore, deletion or eviction can make
+  an individual eligible again. No new GUIDs enter saved location data.
+- A positive NPC combat check marks that GUID for the lifetime of its cached
+  sighting. The normal scan, live health events and combat that starts during
+  map sampling all count. An evade, reset of kill evidence, change of target
+  or zone transition cannot clear this flag. A legitimate point saved earlier
+  is preserved, and no shared per-entry capture interval is consumed on return.
+- Only a newly stored zone emits **New Location Observed**. Existing zones stay
+  silent across reloads. The notice respects creature-announcement preferences
+  and is retained in the Event log. Simultaneous entry discovery includes the
+  zone in its entry message. Further captures stay silent and award no Knowledge.
 - Capture has a separate one-second limit per creature, including event-triggered
   observations. Once accepted, movement of about 10 yards (using map yard scale)
-  or a map change is required for another range/border check. Rejected positions
+  or a map change is required for another individual. Rejected positions
   retry after the interval so moving inland or approaching the target can recover.
   Ordinary entry discovery and combat observations keep their existing cadence.
 - Stationary accepted captures do no repeated range checks, border lookups or
@@ -82,7 +96,9 @@ particular enemy's coordinates. Live exact-coordinate availability is unverified
 ### Automatic nearby observations — fixed live-test rule
 
 - Enabled automatically after reload. Target/mouseover observations need a living
-  creature with a stable public GUID and a positive check at 40 yards or less.
+  creature with a stable public GUID, a readable out-of-combat state and a positive
+  check at 40 yards or less. Its recent sighting must have neither a previously
+  accepted observation nor a positive combat check.
   `/fieldbook debug locations off` pauses these writes until reload; `on` resumes.
   No saved preference, survey, startup dialog or debug session is required.
 - `C_Item.IsItemInRange(4945, unit)` (Faintly Glowing Skull, 40 yards) is the primary
@@ -111,8 +127,10 @@ particular enemy's coordinates. Live exact-coordinate availability is unverified
 - Passing observations add zone names (also to locked location snapshots) and
   cyan observer points through existing storage/backup paths. They do not add
   subzones or kill credit. Kills never add locations, even if nearby at death.
-- Probe revision 7's optional read-only report shows the live zone name, range evidence, all sampled
-  coordinates, causes of rejection and actual point additions/refreshes. Counters
+- Probe revision 9's optional read-only report distinguishes current combat,
+  a previous combat sighting and an already mapped individual. It also shows
+  the live zone name, range evidence, all sampled coordinates, causes of
+  rejection and actual point additions/refreshes. Counters
   are transient and never enter SavedVariables. The report works without a target
   and performs no bypass, world-coordinate or wider compass comparisons.
 - Finite samples can miss narrow regions, and UI-map navigation data can differ
@@ -123,6 +141,13 @@ observations should add cyan points, while distant targets or mixed/unavailable
 map samples should not. Existing entries also gain points. Clicked entries must
 still appear without a location when rejected; the first passing zone adds a
 New Location Observed notice. Kill credit continues without location capture.
+
+`test_location_kiting.py` uses the real target scan at 0.2-second intervals
+over 600 yards, with straight, curved and cross-zone routes. The creature drops
+combat at the far end and remains in range for the full return and another scan
+at home. A target first seen in combat must produce zero points and zones.
+A target observed before the pursuit must retain just its original point, time
+and zone. The test uses the map renderer's geometry to check for shading.
 
 `test_location_prototype.py` covers default automatic target/mouseover writes,
 positive 40-yard and shorter checks, fixed-radius diagonal/intermediate coverage,
@@ -185,12 +210,12 @@ samples directly and performs no interpolation or diagnostic comparisons.
    while keeping the living target: a cyan point and zone should appear with
    New Location Observed (when creature announcements are enabled). Repeated
    observations in that zone must not repeat the notice.
-3. Observe at a second nearby position: two dots. Observe at a third offset
-   from the line: a translucent cyan triangle can replace those dots. Confirm no
+3. Observe different individuals of the same creature at two nearby positions.
+   A third individual observed off the line can produce a cyan triangle. Confirm no
    rectangular fill or stretching, including larger groups and their boundaries.
-4. Observe the same creature far away in the zone. Its group must remain separate
+4. Observe another group of the same creature far away in the zone. It must remain separate
    without a broad shaded bridge. Collinear positions may remain dots.
-5. Observe the same creature in another zone with passing checks. Verify the new
+5. Observe a different individual of the same creature in another zone with passing checks. Verify the new
    zone notice, dropdown, map art and cyan markers. Kill it with credit and confirm
    rewards/counts continue without adding any location. Repeat with failed range
    and border checks, an uncredited corpse and duplicate terminal notifications.
@@ -213,7 +238,13 @@ samples directly and performs no interpolation or diagnostic comparisons.
    Target, hover and use the mouseover-open binding: only qualified living
    observations may add cyan points/zones. Kills and corpses add none. New
    observations must not add subzones or violet points; historical layers persist.
-   Switch layers, zones and creatures and verify saved layer choice.
+   Follow one creature while it moves, retarget it and hover over it. Verify it
+   adds no trail, even across a border. A first encounter during combat should
+   still add the entry and allow kill credit without adding a location. Keep it
+   targeted as it drops combat and returns home. No point or zone should appear.
+   Confirm a different peaceful individual with the same creature ID can still
+   add a point and that an earlier observation survives the fight unchanged.
+   Switch layers, zones and creatures and verify the layer selection.
 
 `test_locations.py` and `test_observation_tracking.py` cover the real addon event
 paths, storage, secrecy, kill/location isolation, deduplication, scopes,

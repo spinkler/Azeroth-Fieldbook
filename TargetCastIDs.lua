@@ -133,6 +133,7 @@ local function Eligible()
 end
 
 local function Present(kind, spellID)
+    if ns.ShouldIgnoreBestiarySpell(settings, spellID) then return end
     Clear("new cast/channel")
     local secret = issecretvalue(spellID)
     local visibility = secret and "secret" or "public"

@@ -827,30 +827,36 @@ function ns.CreateGatheringBook(journal,shell)
             "|cffffd1002. Record positions|r\nStarting a Herbalism or Mining cast records your approximate position, even if interrupted. A successful cast also counts as a completed gather, not a quantity of loot. An interaction rejected for missing profession or rank can still record a position when the matching skill error is readable.\n\n"..
             "|cffffd1003. Browse|r\nUse Herbs, Minerals, search, sorting and Locations filters to find an entry. Previous and Next browse matching entries. Scroll the list if there are more than sixteen matches.\n\n"..
             "|cffffd1004. Review locations|r\nClick a zone under Locations to see recorded interaction positions. Green dots mark herbs; gold dots mark minerals. Hover a dot for coordinates. These are approximate player positions, not proof that a node is currently available. Hover-only discoveries have no dots.\n\n"..
-            "|cffffd1005. Map display|r\nEnable Show nodes on world map or Show nodes on minimap to see recorded positions while travelling. Both start off. These maps show a selection of recent or nearby positions; use an entry's Locations view to review its stored positions.\n\n"..
+            "|cffffd1005. Map display|r\nEnable Show nodes on world map or Show nodes on minimap to see recent or nearby positions. Both start off. Under Options > General > Appearance, you can replace world map dots with herb and ore icons. This also applies to selections in the Gatherer's drawer. The minimap and Locations view keep their dots.\n\n"..
             "|cffffd1006. Field notes|r\nWrite a note and click Save notes. Observed loot records readable drops linked to completed gathers; its stack ranges describe past observations, not guaranteed yields.\n\nAccount-wide tracking in Options applies to this journal too. It starts on; turn it off to use this character's separate journal after /reload. Gathering records are separate from Bestiary resets, backups and sharing.",
-        frameName="AzerothFieldbookGatheringSection",build=build,onOpen=function() refresh(true) end})
+        frameName="AzerothFieldbookGatheringSection",build=build,
+        getFilteredZone=function()
+            local zone=next(locationFilters)
+            if zone and not next(locationFilters,zone) then return zone end
+        end,
+        onOpen=function(context)
+            if context and (context.zone or context.resourceID) then
+                selected,category,offset=context.resourceID,nil,0
+                locationFilters=context.zone and {[context.zone]=true} or {}
+                book.search:SetText("");book.search:ClearFocus();book.note:ClearFocus()
+                book.listFilterMenu:Hide();book.locationFrame:Hide()
+                if context.resourceID then
+                    for i,entry in ipairs(currentRows()) do
+                        if entry.id==selected then offset=math.max(0,i-PAGE_SIZE);break end
+                    end
+                end
+                book.message:SetText("")
+                locations:SetResource(selected)
+            end
+            refresh(true)
+        end})
     function controller:OpenAtMouseover()
         local id=self.tracking and self.tracking:DiscoverAtMouseover()
-        if not id or not journal.entries[id] then return false end
-        selected=id;category=nil;offset=0
-        for zone in pairs(locationFilters) do locationFilters[zone]=nil end
-        shell:ShowSection("gathering")
-        book.search:SetText("");book.search:ClearFocus();book.note:ClearFocus()
-        book.locationFrame:Hide()
-        for i,entry in ipairs(currentRows()) do
-            if entry.id==id then offset=math.max(0,i-PAGE_SIZE);break end
-        end
-        choose(id)
-        return true
+        return self:Select(id)
     end
     function controller:Select(id)
         if not journal.entries[id] then return false end
-        selected=id;category=nil;offset=0
-        for zone in pairs(locationFilters) do locationFilters[zone]=nil end
-        shell:ShowSection("gathering");book.search:SetText("")
-        for i,entry in ipairs(currentRows()) do if entry.id==id then offset=math.max(0,i-PAGE_SIZE);break end end
-        choose(id);return true
+        return shell:ShowSection("gathering",{resourceID=id})
     end
     function controller:Refresh() refresh() end
     return controller

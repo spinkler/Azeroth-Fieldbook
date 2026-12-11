@@ -158,7 +158,7 @@ class ObservationTrackingTests(unittest.TestCase):
             GameTooltip={SetOwner=function() end,SetText=function(_,t) tooltipTitle=t end,
                 AddLine=function(_,t) tooltipLine=t end,Show=function() end,Hide=function() end}
             toggle.scripts.OnEnter(toggle);eq(tooltipTitle,'Location tracking')
-            assert(tooltipLine:find('Both are recorded',1,true))
+            assert(tooltipLine:find('out of combat',1,true) and tooltipLine:find('one observation',1,true))
             toggle.scripts.OnClick()
             eq(toggle.text,'Tracking: Observations');eq(j:GetLocationTrackingMode(),'observations')
             assert(f.status.text:find('4 observation positions',1,true))

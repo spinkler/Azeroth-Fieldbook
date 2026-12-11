@@ -26,7 +26,7 @@ class MapBrightnessTests(unittest.TestCase):
 
     def test_all_journal_maps_and_both_location_windows_synchronize(self):
         lua = new_atlas(ui=True)
-        for name in ['LocationGeometry.lua', 'BestiaryJournal.lua', 'CreatureLocationsWindow.lua', 'GatheringLocationsWindow.lua',
+        for name in ['LocationGeometry.lua', 'CreatureLocationOverlay.lua', 'BestiaryJournal.lua', 'CreatureLocationsWindow.lua', 'GatheringLocationsWindow.lua',
                      'AnglingJournal.lua', 'AnglingMap.lua', 'LedgerJournal.lua', 'LedgerMap.lua',
                      'TreasureJournal.lua', 'TreasureMap.lua', 'LoreJournal.lua', 'LoreMap.lua']:
             lua.execute((ROOT / name).read_text(encoding='utf-8'), 'AzerothFieldbook', lua.globals().ns)

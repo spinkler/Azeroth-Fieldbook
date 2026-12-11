@@ -2,10 +2,11 @@ local _, ns = ...
 local L=ns.Ledger
 local flightTitles={ ["flight master"]=true,["gryphon master"]=true,["wyvern master"]=true,
     ["hippogryph master"]=true,["bat handler"]=true,["wind rider master"]=true,["dragonhawk master"]=true }
-local function contactIcon(journal,entry)
+function L.ContactIcon(journal,entry)
     -- Taxi interactions record the transport role, including localized NPCs.
     -- The displayed title also identifies existing sightings before interaction.
-    if journal:Roles(entry).transport or flightTitles[string.lower(journal:Sublabel(entry))] then
+    local title=(entry.sublabel or ""):lower():gsub("^<(.-)>$","%1")
+    if journal:Roles(entry).transport or flightTitles[title] then
         return "Interface\\Minimap\\Tracking\\FlightMaster"
     end
     return "Interface\\Icons\\INV_Misc_Coin_01"
@@ -14,7 +15,7 @@ end
 -- whose sightings have a zone name but no recorded coordinates.
 function ns.CreateLedgerWorldPins(journal)
     local controller={pins={}}
-    local world,revision,mapID,rows
+    local world,revision,mapID,rows,selected,selectedMap
     local function hide(first)
         for i=first or 1,#controller.pins do controller.pins[i]:Hide();controller.pins[i].row=nil end
     end
@@ -26,25 +27,47 @@ function ns.CreateLedgerWorldPins(journal)
     local function number(n,low,high)
         return not (issecretvalue and issecretvalue(n)) and type(n)=="number" and n>=low and n<=high
     end
+    -- Use the same small, zoom-independent pins as the normal map layer.
+    -- Selecting a contact exposes all its distinct stops, including services.
+    local function collect(entry,id,all)
+        local seen=all and {}
+        local icon
+        for _,p in ipairs(journal:Locations(entry)) do
+            if p.mapID==id and number(p.x,0,10000) and number(p.y,0,10000) and (p.x~=0 or p.y~=0) then
+                local key=p.x*10001+p.y
+                if not seen or not seen[key] then
+                    if seen then seen[key]=true end
+                    icon=icon or L.ContactIcon(journal,entry)
+                    rows[#rows+1]={entry=entry,point=p,icon=icon}
+                end
+                if not all then break end
+            end
+        end
+    end
+    function controller:SetDrawerSelection(id,zoneID)
+        if selected~=id or selectedMap~=zoneID then
+            selected,selectedMap,revision=id,zoneID,nil
+            if not world then self:Attach() end
+        end
+        if revision~=journal.revision or not selected then self:Refresh() end
+        return self.visibleCount or 0
+    end
     function controller:Refresh()
-        if not world or not world:IsShown() or journal.state.showMerchantsOnWorldMap~=true then hide();return end
+        self.visibleCount=0
+        if not world or not world:IsShown() or (not selected and journal.state.showMerchantsOnWorldMap~=true) then hide();return end
         local canvas=read(world.GetCanvas,world);local id=read(world.GetMapID,world)
-        if not canvas or not number(id,1,2147483647) then hide();return end
+        if not canvas or not number(id,1,2147483647) or (selected and id~=selectedMap) then hide();return end
         local width,height=canvas:GetWidth(),canvas:GetHeight()
         local scale=read(world.GetCanvasScale,world) or read(canvas.GetScale,canvas) or 1
         if not number(width,1,100000) or not number(height,1,100000) or not number(scale,0.0001,1000) then hide();return end
         if revision~=journal.revision or mapID~=id then
             rows={};revision=journal.revision;mapID=id
-            for _,entry in pairs(journal.db.contacts) do
-                if journal:Roles(entry).merchant then
-                    for _,p in ipairs(journal:Locations(entry)) do
-                        if p.mapID==id and number(p.x,0,10000) and number(p.y,0,10000) then
-                            rows[#rows+1]={entry=entry,point=p}
-                            -- Locations prefers personal evidence, then recency.
-                            -- One marker per merchant on each map avoids trails.
-                            break
-                        end
-                    end
+            if selected then
+                local entry=journal:Get(selected)
+                if entry then collect(entry,id,true) end
+            else
+                for _,entry in pairs(journal.db.contacts) do
+                    if journal:Roles(entry).merchant then collect(entry,id,false) end
                 end
             end
             table.sort(rows,function(a,b)
@@ -55,6 +78,7 @@ function ns.CreateLedgerWorldPins(journal)
         local manager=read(world.GetPinFrameLevelsManager,world)
         local level=manager and read(manager.GetValidFrameLevel,manager,"PIN_FRAME_LEVEL_AREA_POI")
         local count=math.min(512,#rows)
+        self.visibleCount=count
         for i=1,count do
             local pin=self.pins[i]
             if not pin then
@@ -73,7 +97,7 @@ function ns.CreateLedgerWorldPins(journal)
                 pin:SetScript("OnLeave",leave);pin:SetScript("OnHide",leave);self.pins[i]=pin
             end
             local row=rows[i];pin.row=row;pin:SetParent(canvas)
-            pin.icon:SetTexture(contactIcon(journal,row.entry))
+            pin.icon:SetTexture(row.icon)
             pin:SetFrameLevel(number(level,0,65535) and level or canvas:GetFrameLevel()+10)
             pin:SetScale(1/scale);pin:ClearAllPoints()
             pin:SetPoint("CENTER",canvas,"TOPLEFT",row.point.x/10000*width*scale,-row.point.y/10000*height*scale)
@@ -149,7 +173,7 @@ function ns.CreateLedgerMap(parent,journal,getSelection,onSighting)
         end
         for _,pin in ipairs(self.pins or {}) do if pin.group and pin:IsShown() then
             local point=pin.group[1].point
-            self:SetPinIcon(pin,contactIcon(journal,point.contact))
+            self:SetPinIcon(pin,L.ContactIcon(journal,point.contact))
             pin.icon:SetVertexColor(point.reported and 0.55 or 1,point.reported and 0.7 or 1,1)
             pin:SetScript("OnEnter",function(self)
                 if not GameTooltip then return end

@@ -28,6 +28,33 @@ def load_log(lua):
 
 
 class CombatLogTests(unittest.TestCase):
+    def test_ignore_dazed_applies_before_cast_and_control_recording(self):
+        lua = loc_client()
+        load_log(lua)
+        lua.execute('''
+            log:Initialize(AzerothFieldbookDB)
+            C_Spell.GetSpellName=function(id) if id==1604 then return 'Dazed' end end
+            auras[10].spellId=1604
+            local function daze()
+                apply('SNARE',1604,10)
+                fire('UNIT_SPELLCAST_SUCCEEDED','target','guid',1604,100)
+            end
+            daze()
+            assert(#captured==0 and #displayed==0 and fallbackCount()==0)
+            assert(not ability(42,1604) and not ability(43,1604))
+            journal:SetAutoRecordAbilities(false)
+            daze()
+            assert(#captured==0 and not ability(43,1604), 'no pending cast when automatic recording is off')
+            journal:SetAutoRecordAbilities(true)
+            AzerothFieldbookDB.ignoreDazed=false
+            daze()
+            assert(#captured==2 and #displayed==1 and ability(42,1604) and ability(43,1604))
+            AzerothFieldbookDB.ignoreDazed=true
+            apply('SNARE',1604,11)
+            fire('UNIT_SPELLCAST_SUCCEEDED','target','guid',1604,101)
+            assert(ability(42,1604) and ability(43,1604) and #captured==2)
+        ''')
+
     def test_player_debuffs_survive_reload_and_only_credit_a_verified_caster(self):
         lua = backup_client()
         lua.execute('''

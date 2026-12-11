@@ -642,6 +642,27 @@ implementation session.** Mocked ready events, source attribution and traversal
 do not prove that Forever exposes the reference semantics. Existing unrelated
 operator confirmations remain recorded in VERIFICATION.md.
 
+## Live bag-book verification
+
+On 2026-12-11 the saved Chronicle contained an empty tooltip entry for **Studies
+in Spirit Speaking** (item 15790). Before reload, the stock reader showed page 1
+with 329 bytes and no next page. After reload with diagnostics enabled, the
+same book delivered BEGIN and READY, filled its entry and reported a complete
+archive. The next on-disk save kept the same entry ID and reference, with the
+complete 329-byte page matching the book text. The original failed visit’s event
+order and mailbox state are unknown.
+
+After loading the fixes, the operator visited and left a mailbox, then opened
+**The Pariah’s Instructions** (item 17781). The live status showed CLOSED, BEGIN
+and READY, a complete archive, and 414 bytes on page 1. Automatic capture and
+**Only archive pages I open** were enabled, and the mailbox was closed.
+
+Regression tests open this one-page bag book with a click between BEGIN and
+READY in both stock and replacement readers. They also exercise the mailbox
+close event, a missed close with a live interaction query, and a hidden parent
+with a still-shown mail child. For a live recurrence, run `/afblorestatus`
+with the words still on screen, before `/reload` clears the interaction history.
+
 ## Outstanding in-game acceptance
 
 At Stoutlager Inn, hover an **Unread** world book and note its title. With

@@ -4,19 +4,12 @@ local function textFont(base) return ns.TextSize and ns.TextSize:Font(base) or b
 function ns.CreateCreatureLocationsWindow(journal,getBook)
     local controller={}
     local frame,selected,zoneKey,revision,visibleKey,currentZone
-    local zones,tiles,exploration,fills,dots,glows={},{},{},{},{},{}
+    local zones,tiles,exploration={},{},{}
+    local samples
     local menuOffset=0
     local displayedMapID
     local WIDTH,HEIGHT=558,372
-    local palettes={
-        kills={fill={0.9,0.18,1},border={1,0.55,1}},
-        observations={fill={0.05,0.8,1},border={0.45,1,1}},
-    }
     local function mode() return journal:GetLocationTrackingMode() end
-    local function colour(texture,kind,alpha)
-        local c=palettes[mode()][kind]
-        texture:SetColorTexture(c[1],c[2],c[3],alpha)
-    end
     local function public(v) return not (issecretvalue and issecretvalue(v)) end
     local function number(v) return public(v) and type(v)=="number" and v>0 and v<=100000 end
     local function read(fn,...)
@@ -54,45 +47,6 @@ function ns.CreateCreatureLocationsWindow(journal,getBook)
             for _,texture in ipairs(pool) do texture:SetVertexColor(value,value,value) end
         end
         frame.brightnessValue:SetText(math.floor(value*100+0.5).."%")
-    end
-    local function drawBoundary(points,triangles,w,h)
-        hide(glows)
-        local edges={}
-        for _,t in ipairs(triangles) do
-            for i=1,3 do
-                local a,b=t[i],t[i%3+1]
-                if a>b then a,b=b,a end
-                local k=a..":"..b
-                if edges[k] then edges[k].count=edges[k].count+1 else edges[k]={a,b,count=1} end
-            end
-        end
-        local index=0
-        for _,edge in pairs(edges) do
-            -- Outline only exposed edges, not the triangulation's internal seams.
-            if edge.count==1 then
-                local a,b=points[edge[1]],points[edge[2]]
-                local ax,ay,bx,by=a.u*w,a.v*h,b.u*w,b.v*h
-                local dx,dy=bx-ax,by-ay
-                local length=math.sqrt(dx*dx+dy*dy)
-                for _,style in ipairs({{8,0.07},{4,0.16},{1.5,0.85}}) do
-                    index=index+1
-                    local t=glows[index] or frame.map:CreateTexture(nil,"ARTWORK",nil,1)
-                    glows[index]=t
-                    local nx,ny=-dy/length*style[1]/2,dx/length*style[1]/2
-                    local corners={{ax-nx,ay-ny},{ax+nx,ay+ny},{bx-nx,by-ny},{bx+nx,by+ny}}
-                    local left,right,top,bottom=math.huge,-math.huge,math.huge,-math.huge
-                    for _,p in ipairs(corners) do
-                        left=math.min(left,p[1]);right=math.max(right,p[1]);top=math.min(top,p[2]);bottom=math.max(bottom,p[2])
-                    end
-                    local tw,th=right-left,bottom-top
-                    t:ClearAllPoints();t:SetPoint("TOPLEFT",frame.map,"TOPLEFT",left,-top);t:SetSize(tw,th)
-                    colour(t,"border",style[2]);t:SetBlendMode("ADD")
-                    local base={{0,0},{0,-th},{tw,0},{tw,-th}}
-                    for i,p in ipairs(corners) do t:SetVertexOffset(i,p[1]-left-base[i][1],top-p[2]-base[i][2]) end
-                    t:Show()
-                end
-            end
-        end
     end
     local function drawExploration(mapID,layer,scale)
         hide(exploration)
@@ -165,60 +119,6 @@ function ns.CreateCreatureLocationsWindow(journal,getBook)
         drawExploration(mapID,layer,scale)
         return true
     end
-    local function drawSamples(map)
-        hide(fills);hide(dots)
-        local points,triangles,covered=ns.LocationGeometry.Build(map)
-        local w,h=frame.map:GetWidth(),frame.map:GetHeight()
-        local approx=0
-        for _,p in ipairs(points) do if p.approximate then approx=approx+1 end end
-        for i,t in ipairs(triangles) do
-            local texture=fills[i] or frame.map:CreateTexture(nil,"ARTWORK")
-            fills[i]=texture
-            local a,b,c=points[t[1]],points[t[2]],points[t[3]]
-            -- UL=a, LL=b, UR=c, LR=b: one triangle plus a degenerate one.
-            if (b.u-a.u)*(c.v-a.v)-(b.v-a.v)*(c.u-a.u)>0 then b,c=c,b end
-            local left,top=math.min(a.u,b.u,c.u)*w,math.min(a.v,b.v,c.v)*h
-            local tw,th=math.max(a.u,b.u,c.u)*w-left,math.max(a.v,b.v,c.v)*h-top
-            texture:ClearAllPoints();texture:SetPoint("TOPLEFT",frame.map,"TOPLEFT",left,-top)
-            texture:SetSize(tw,th);colour(texture,"fill",0.46)
-            texture:SetVertexOffset(1,a.u*w-left,top-a.v*h)
-            texture:SetVertexOffset(2,b.u*w-left,top+th-b.v*h)
-            texture:SetVertexOffset(3,c.u*w-left-tw,top-c.v*h)
-            texture:SetVertexOffset(4,b.u*w-left-tw,top+th-b.v*h)
-            texture:Show()
-        end
-        drawBoundary(points,triangles,w,h)
-        local index=0
-        for i,p in ipairs(points) do
-            if not covered[i] then
-                index=index+1
-                local dot=dots[index]
-                if not dot then
-                    dot=CreateFrame("Frame",nil,frame.map);dots[index]=dot;dot:SetSize(10,10)
-                    dot.border=dot:CreateTexture(nil,"BACKGROUND");dot.border:SetAllPoints()
-                    dot.texture=dot:CreateTexture(nil,"OVERLAY")
-                    dot.texture:SetPoint("TOPLEFT",2,-2);dot.texture:SetPoint("BOTTOMRIGHT",-2,2)
-                    dot:EnableMouse(true)
-                    dot:SetScript("OnMouseUp",function(_,button) frame.map:Navigate(button) end)
-                dot:SetScript("OnEnter",function(self)
-                        if GameTooltip then
-                            GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
-                            GameTooltip:SetText(mode()=="observations" and "Observation location"
-                                or self.location.approximate and "Approximate kill location" or "Creature kill location")
-                            GameTooltip:AddLine(string.format("%.1f, %.1f",self.location.u*100,self.location.v*100),1,1,1)
-                            if mode()=="observations" then GameTooltip:AddLine("Your position when you targeted this creature.",0.7,0.7,0.7)
-                            elseif self.location.approximate then GameTooltip:AddLine("Your position when the kill was credited.",0.7,0.7,0.7) end
-                            GameTooltip:Show()
-                        end
-                    end)
-                    dot:SetScript("OnLeave",tipLeave);dot:SetScript("OnHide",tipLeave)
-                end
-                dot.location=p;dot:ClearAllPoints();dot:SetPoint("CENTER",frame.map,"TOPLEFT",p.u*w,-p.v*h)
-                colour(dot.border,"border",1);colour(dot.texture,"fill",1);dot:Show()
-            end
-        end
-        return #points,approx,#triangles
-    end
     local render,renderMenu
     renderMenu=function()
         menuOffset=math.max(0,math.min(menuOffset,math.floor(math.max(0,#zones-1)/8)*8))
@@ -260,21 +160,20 @@ function ns.CreateCreatureLocationsWindow(journal,getBook)
         displayedMapID=available and chosen.mapID or nil
         frame.map.regionHighlight:Hide()
         updatePlayer()
-        hide(fills);hide(dots);hide(glows)
         local count,approx,triangles=0,0,0
-        if available then count,approx,triangles=drawSamples(chosen.data) end
+        if available then count,approx,triangles=samples:Draw(chosen.data,mode()) else samples:Clear() end
         frame.empty:SetShown(not available)
         frame.empty:SetText(chosen and "Zone map unavailable. Visit this zone and observe a creature to link its map." or "No locations recorded yet.")
         local observations=mode()=="observations"
         local status=count..(observations and " observation positions" or " mapped positions • "..approx.." approximate")
         frame.status:SetText(count>0 and (status..(triangles>0 and " • nearby groups shaded" or ""))
-            or observations and "No mapped observations. Target this creature to record your position."
+            or observations and "No mapped observations. Find a nearby creature out of combat."
             or "No mapped kills. Locations are collected from credited kills.")
         if count>0 then frame.status:SetTextColor(1,1,1) else frame.status:SetTextColor(1,0.2,0.2) end
         if count>=3 and chosen.data and (not chosen.data.width or not chosen.data.height) then
             frame.status:SetText(status.." • map scale unavailable; dots only")
         end
-        frame.legend:SetText(observations and "Cyan: your position when you targeted the creature, including during flight."
+        frame.legend:SetText(observations and "Cyan: your position when you observed the creature."
             or "Violet: credited kills. Approximate positions use your location at the time.")
         frame.trackingMode:SetText(observations and "Tracking: Observations" or "Tracking: Kills")
         frame.brightness:Display(journal:GetLocationMapBrightness())
@@ -308,6 +207,7 @@ function ns.CreateCreatureLocationsWindow(journal,getBook)
         end)
         frame.map=CreateFrame("Frame",nil,frame)
         frame.map:SetPoint("TOP",frame,"TOP",0,-92);frame.map:SetSize(WIDTH,HEIGHT)
+        samples=ns.CreateCreatureLocationOverlay(frame.map,function(button) frame.map:Navigate(button) end)
         ns.CreatureLocations.InstallMapNavigation(frame.map,function() return displayedMapID end,function(id,name)
             currentZone={mapID=id,name=name};zoneKey=key(currentZone);render(true)
         end)
@@ -342,7 +242,7 @@ function ns.CreateCreatureLocationsWindow(journal,getBook)
             if GameTooltip then
                 GameTooltip:SetOwner(self,"ANCHOR_TOP")
                 GameTooltip:SetText("Location tracking")
-                GameTooltip:AddLine("Switch between violet kill positions and cyan observation positions. Both are recorded while you explore.",1,1,1,true)
+                GameTooltip:AddLine("Switch between historical kills in violet and observations in cyan. Each individual can add one observation while out of combat. If seen fighting, it stays excluded while remembered, even on its way home.",1,1,1,true)
                 GameTooltip:Show()
             end
         end)
@@ -389,15 +289,7 @@ function ns.CreateCreatureLocationsWindow(journal,getBook)
         frame:Hide()
     end
     local function defaultTrackingMode(id)
-        local entry=journal.entries[id]
-        local function hasPositions(field)
-            for _,map in pairs(entry and entry[field] or {}) do
-                if map.points and next(map.points) then return true end
-            end
-            return false
-        end
-        journal:SetLocationTrackingMode(not hasPositions("killLocations") and hasPositions("observationLocations")
-            and "observations" or "kills")
+        journal:SetLocationTrackingMode(ns.CreatureLocations.DefaultTrackingMode(journal.entries[id]))
     end
     function controller:SetCreature(id)
         if selected~=id then

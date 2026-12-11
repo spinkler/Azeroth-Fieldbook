@@ -41,6 +41,45 @@ class GatheringMapPinsTests(unittest.TestCase):
             end
         ''')
 
+    def test_drawer_selection_does_not_filter_the_same_zone_on_the_minimap(self):
+        self.lua.execute('''
+            local ore=journal:RecordInteraction('mineral','Copper Vein',
+                {mapID=37,name='Elwynn',point={x=2200,y=3000,seenAt=20}},'Elwynn',20)
+            journal:SetShowNodesOn('minimap',true);pinTick()
+            assert(pins.miniPins[2]:IsVisible() and #pins.worldPins==0)
+            pins:SetDrawerSelection({[ore]=true},37);pinTick()
+            assert(#pins.worldPins==1 and pins.worldPins[1].node.entry.id==ore)
+            assert(pins.miniPins[1].node.entry.kind=='herb' and pins.miniPins[2]:IsVisible())
+            journal:Changed();pinTick()
+            assert(pins.miniPins[2]:IsVisible() and pins.visibleCount==1)
+            pins:SetDrawerSelection(nil);pinTick()
+            assert(not pins.worldPins[1]:IsShown() and pins.miniPins[2]:IsVisible())
+            assert(not journal:ShowNodesOn('worldMap') and journal:ShowNodesOn('minimap'))
+        ''')
+
+    def test_dense_multi_selection_reserves_room_for_each_resource_without_changing_the_default_layer(self):
+        self.lua.execute('''
+            local herb='herb:silverleaf';local ore='mineral:copper vein'
+            local old=journal:RecordInteraction('herb','Peacebloom',
+                {mapID=37,name='Elwynn',point={x=2200,y=3000,seenAt=1}},'Elwynn',1)
+            for _,id in ipairs({herb,ore}) do
+                local location=journal.entries[id].locations[37]
+                location.points={}
+                for i=1,256 do location.points[i]={x=i,y=2000,seenAt=100+i} end
+            end
+            journal:Changed()
+            local selection={[herb]=true,[ore]=true,[old]=true}
+            pins:SetDrawerSelection(selection,37);pinTick()
+            assert(#pins.worldPins==512 and pins.visibleCount==512)
+            local found={}
+            for _,pin in ipairs(pins.worldPins) do found[pin.node.entry.id]=true end
+            assert(found[herb] and found[ore] and found[old])
+            local count=#objects
+            journal:SetShowNodesOn('worldMap',true);pins:SetDrawerSelection(nil);pinTick()
+            assert(#objects==count and pins.visibleCount==512)
+            for _,pin in ipairs(pins.worldPins) do assert(pin.node.entry.id~=old) end
+        ''')
+
     def test_inactive_pools_release_once_and_reactivate_at_existing_limits(self):
         self.lua.execute('''
             shell:ShowSection('gathering');shell:GetFrame():Hide()
@@ -225,6 +264,37 @@ class GatheringMapPinsTests(unittest.TestCase):
                     assert(p.texture.vertexColor[1]==1 and p.texture.vertexColor[2]==0.78)
                 end
             end
+        ''')
+
+    def test_world_icons_share_lookups_keep_zoom_and_leave_minimap_dots_alone(self):
+        self.lua.execute('''
+            local enabled,lookups=false,0
+            function ns.UseWorldMapGatheringIcons() return enabled end
+            C_Item={GetItemIconByID=function(id)
+                lookups=lookups+1
+                if id==765 then return 12345 end
+            end}
+            journal:RecordInteraction('herb','Silverleaf',
+                {mapID=37,name='Elwynn',point={x=2150,y=3000,seenAt=9}},'Elwynn',9)
+            journal:RecordInteraction('mineral','Copper Vein',
+                {mapID=37,name='Elwynn',point={x=2200,y=3000,seenAt=8}},'Elwynn',8)
+            journal:SetShowNodesOn('worldMap',true);journal:SetShowNodesOn('minimap',true)
+            pinTick();eq(lookups,0)
+            enabled=true
+            for _,zoom in ipairs({0.125,1,2}) do
+                canvas:SetScale(zoom);pinTick()
+                local first=pins.worldPins[1]
+                eq(first.texture.texture,12345);eq(pins.worldPins[2].texture.texture,12345)
+                eq(pins.worldPins[3].texture.texture,ns.GatheringKinds.mineral.icon)
+                eq(first:GetWidth()*first:GetEffectiveScale(),16)
+                eq(first.point[4]*first:GetScale(),210)
+                eq(first.point[5]*first:GetScale(),-180)
+                eq(first:GetFrameLevel(),mapLevels.PIN_FRAME_LEVEL_AREA_POI)
+                for _,pin in ipairs(pins.miniPins) do
+                    eq(pin:GetWidth(),6);assert(pin.border:IsShown() and pin.texture.texture:find('GatheringDot.png',1,true))
+                end
+            end
+            eq(lookups,2,'one lookup per resource across repeated refreshes')
         ''')
 
     def test_world_dots_keep_size_and_position_on_scaled_terrain(self):

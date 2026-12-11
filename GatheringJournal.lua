@@ -2,8 +2,8 @@ local _, ns = ...
 
 -- AccountSections selects the account or character store. Bestiary resets,
 -- backups and sharing deliberately never own these records.
-local kinds={herb={title="Herb",profession="Herbalism",icon="Interface\\Icons\\INV_Misc_Flower_02"},
-    mineral={title="Mineral",profession="Mining",icon="Interface\\Icons\\INV_Ore_Copper_01"}}
+local kinds={herb={title="Herb",profession="Herbalism",icon="Interface\\Icons\\Trade_Herbalism"},
+    mineral={title="Mineral",profession="Mining",icon="Interface\\Icons\\Trade_Mining"}}
 ns.GatheringKinds=kinds
 local function public(v) return not (issecretvalue and issecretvalue(v)) end
 local function number(v,low,high)
@@ -277,7 +277,13 @@ function ns.CreateGatheringJournal(saved,getBrightness)
         saved.sortField=sortFields[field] and field or "name";saved.sortDescending=descending==true
         self:Changed()
     end
-    function journal:List(kind,query,initial,zoneFilters)
+    function journal:HasPositionsOnMap(id,mapID)
+        local entry=self.entries[id]
+        local location=entry and entry.locations[mapID]
+        -- Hover discoveries can have a map record with no interaction points.
+        return location and location.points and next(location.points)~=nil
+    end
+    function journal:List(kind,query,initial,zoneFilters,positionMapID)
         query=string.lower(query or "")
         local result={}
         for _,entry in pairs(self.entries) do
@@ -288,6 +294,7 @@ function ns.CreateGatheringJournal(saved,getBrightness)
                 if zoneFilters and zoneFilters[zone.name] then locationMatch=true end
             end
             if (not kind or entry.kind==kind) and locationMatch and search:find(query,1,true)
+                and (not positionMapID or self:HasPositionsOnMap(entry.id,positionMapID))
                 and (not initial or string.upper(entry.name:sub(1,1))==initial) then result[#result+1]=entry end
         end
         local field,descending=self:GetListSort()

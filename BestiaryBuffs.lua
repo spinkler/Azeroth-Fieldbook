@@ -48,6 +48,7 @@ function ns.InstallBestiaryBuffs(journal, identify, trackingDB)
         return spellID, name, source
     end
     local function record(id, name, spellID, kind, manual)
+        if not manual and journal:ShouldIgnoreSpell(spellID) then return false, "ignored spell" end
         local entry = journal.entries[id]
         if not entry then return false, "entry unavailable" end
         local creatureName = journal:GetCreatureName(id)

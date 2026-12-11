@@ -77,6 +77,8 @@ function ns.CreateLossOfControlObserver(journal, identify, say)
         if not accessible(data) then trace("LOC data " .. dataState .. "; table inaccessible/missing"); return false end
         local spellID, spellState = field(data, "spellID")
         if not integer(spellID, 1) then trace("LOC spell ID " .. spellState .. "/invalid; deferred"); return false end
+        -- Handled here so the unknown-source fallback also skips this effect.
+        if journal:ShouldIgnoreSpell(spellID) then return true end
         local verifiedAuraID = field(data, "auraInstanceID")
         local verifiedAura = integer(verifiedAuraID, 1) and payload[verifiedAuraID] or nil
         if not verifiedAura and integer(verifiedAuraID, 1) then

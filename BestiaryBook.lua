@@ -24,7 +24,7 @@ local function readableNumber(value)
     return not (issecretvalue and issecretvalue(value)) and type(value)=="number"
         and value==value and value>-math.huge and value<math.huge
 end
-local function playerDifficultyLevel()
+function ns.BestiaryPlayerLevel()
     local api=type(UnitEffectiveLevel)=="function" and UnitEffectiveLevel or UnitLevel
     if type(api)~="function" then return end
     local ok,level=pcall(api,"player")
@@ -46,6 +46,14 @@ local function difficultyLevelText(level)
     -- Delegate thresholds (including the player's trivial range) to Blizzard.
     local ok,color=pcall(api,level)
     return ok and colorText(text,color) or text
+end
+function ns.BestiaryLevelRangeText(basic)
+    if not basic.levelMin then return "|TInterface\\TargetingFrame\\UI-TargetingFrame-Skull:18:18:0:2|t" end
+    local text=difficultyLevelText(basic.levelMin)
+    if basic.levelMax and basic.levelMax~=basic.levelMin then
+        text=text.."-"..difficultyLevelText(basic.levelMax)
+    end
+    return text
 end
 -- Blizzard_Minimap/Mainline/Minimap.lua: Minimap_Update's zone-name palette.
 local territoryColors={friendly={r=0.1,g=1,b=0.1},hostile={r=1,g=0.1,b=0.1},
@@ -75,6 +83,38 @@ local rankIconAtlases = {
     Rare = "nameplates-icon-elite-silver",
     ["Rare Elite"] = "nameplates-icon-elite-silver",
 }
+
+function ns.AddBestiaryRowIcons(row,journal)
+    row.factionIcon=row:CreateTexture(nil,"OVERLAY")
+    row.factionIcon:SetSize(16,16)
+    row.rankIcon=row:CreateTexture(nil,"OVERLAY")
+    row.rankIcon:SetSize(16,16)
+    row.rankIcon:Hide()
+
+    -- Pack from the right, leaving any existing reward or skull in its slot.
+    function row:LayoutCreatureIcons(id,inset)
+        local faction=journal:GetFactionAffiliation(id)
+        local hasFaction=faction=="Alliance" or faction=="Horde"
+        self.factionIcon:SetShown(hasFaction)
+        if hasFaction then
+            self.factionIcon:SetTexture("Interface\\PVPFrame\\PVP-Currency-"..faction)
+            self.factionIcon:SetPoint("RIGHT",self,"RIGHT",-inset,0)
+            inset=inset+19
+        end
+        local entry=journal.entries[id]
+        local atlas=rankIconAtlases[entry and entry.rank]
+        self.rankIcon:SetShown(atlas~=nil)
+        if atlas then
+            if self.rankAtlas~=atlas then
+                self.rankIcon:SetAtlas(atlas)
+                self.rankAtlas=atlas
+            end
+            self.rankIcon:SetPoint("RIGHT",self,"RIGHT",-inset,0)
+            inset=inset+19
+        end
+        return inset
+    end
+end
 
 local function createKillReward(parent,crownOffset)
     crownOffset=crownOffset or 2
@@ -341,7 +381,7 @@ function ns.CreateBestiaryBook(journal,shell)
     end
     local lootSearch = {names={}, queue={}, head=1, query=""}
     local lootPanel = {items={},rowCount=0}
-    local typeOrder = { "Beast", "Humanoid", "Dragonkin", "Demon", "Elemental", "Giant", "Undead", "Mechanical", "Critter", "Aberration", "Other" }
+    local typeOrder = ns.BestiaryFilterTypes
     local magicSchools = {
         { name="Arcane", color="d884ff" }, { name="Fire", color="ff7043" },
         { name="Frost", color="69ccf0" }, { name="Holy", color="fff09a" },
@@ -784,27 +824,8 @@ local ink = { 0.75, 0.8, 0.8 }
                 row.unknownMark:SetShown(unknown)
                 row.skullMark:SetShown(skull)
                 local hasMarker=unknown or skull or reward~=nil
-                local faction=journal:GetFactionAffiliation(data.id)
-                local hasFaction=faction=="Alliance" or faction=="Horde"
-                row.factionIcon:SetShown(hasFaction)
-                local nameWidth=hasMarker and 184 or 203
-                local markerOffset=hasMarker and 24 or 5
-                if hasFaction then
-                    row.factionIcon:SetTexture("Interface\\PVPFrame\\PVP-Currency-"..faction)
-                    row.factionIcon:SetPoint("RIGHT",row,"RIGHT",-markerOffset,0)
-                    markerOffset=markerOffset+19
-                    nameWidth=nameWidth-19
-                end
-                local rankAtlas=rankIconAtlases[entry.rank]
-                row.rankIcon:SetShown(rankAtlas~=nil)
-                if rankAtlas then
-                    if row.rankAtlas~=rankAtlas then
-                        row.rankIcon:SetAtlas(rankAtlas)
-                        row.rankAtlas=rankAtlas
-                    end
-                    row.rankIcon:SetPoint("RIGHT",row,"RIGHT",-markerOffset,0)
-                    nameWidth=nameWidth-19
-                end
+                local inset=row:LayoutCreatureIcons(data.id,hasMarker and 24 or 5)
+                local nameWidth=row:GetWidth()-28-inset
                 if row.text:GetWidth()~=nameWidth then row:StopNameScroll() end
                 row.text:SetWidth(nameWidth)
                 -- Native alpha gradients suppress the font's drop shadow.
@@ -1026,6 +1047,18 @@ local ink = { 0.75, 0.8, 0.8 }
         book.abilityEditorToggle.caption:SetText(editorOpen and "Hide ability editor" or "Show ability editor")
         book.abilityEditor:SetShown(editorOpen)
         book.abilityEditorToggle:UpdatePlacement()
+        -- The welcome heading can use the space normally occupied by the
+        -- portrait and kill counter. Keep its instruction aligned beneath it.
+        local hasEntry=e~=nil
+        if book.headerHasEntry~=hasEntry then
+            book.headerHasEntry=hasEntry
+            local x=e and 406 or 342
+            book.title:ClearAllPoints()
+            book.title:SetPoint("TOPLEFT",x+1/book:GetEffectiveScale(),-60)
+            book.title:SetPoint("TOPRIGHT",e and book.killStar or book.creatureNotesButton,"LEFT",-8,12)
+            book.summaryArea:ClearAllPoints()
+            book.summaryArea:SetPoint("TOPLEFT",x,-92)
+        end
         if not e then
             book.empty:SetText(browsedZone and #creatureRows==0 and ("No matching creatures recorded in "..browsedZone..".")
                 or "Every page begins with an encounter or an accepted report.\n\nSelect an entry from the index to review your notes.")
@@ -1034,6 +1067,7 @@ local ink = { 0.75, 0.8, 0.8 }
             book.confirm:Hide()
             book.modelCaption:SetText("")
             book.titleHover:StopNameScroll();book.titleHover.id=nil
+            book.title:SetTextColor(1,0.82,0.14)
             book.title:SetText("A field guide of your own")
             layoutSummary({"Target or mouse over an enemy to begin a new entry."},{})
             return
@@ -1079,10 +1113,7 @@ local ink = { 0.75, 0.8, 0.8 }
         local nameColour=colourName and dispositionColours[basic.disposition]
         book.title:SetTextColor(nameColour and nameColour.r or 1,nameColour and nameColour.g or 0.82,nameColour and nameColour.b or 0.14)
         book.titleHover.scrollingName:SetTextColor(book.title:GetTextColor())
-        local levels = "Level Range: |TInterface\\TargetingFrame\\UI-TargetingFrame-Skull:18:18:0:2|t"
-        if basic.levelMin then levels = "Level Range: " .. difficultyLevelText(basic.levelMin)
-            if basic.levelMax ~= basic.levelMin then levels = levels .. "-" .. difficultyLevelText(basic.levelMax) end
-        end
+        local levels = "Level Range: " .. ns.BestiaryLevelRangeText(basic)
         local status = { basic.category }
         if not colourName and basic.disposition=="Hostile" then
             status[#status+1]=colorText("Hostile",FACTION_BAR_COLORS and FACTION_BAR_COLORS[2] or FACTION_RED_COLOR)
@@ -1383,7 +1414,7 @@ local ink = { 0.75, 0.8, 0.8 }
     end
     local function startBookUpdates()
         local elapsed, lootSearchElapsed, nameRevision = 0, 0, ns.PlayerNames and ns.PlayerNames.revision or 0
-        local difficultyPlayerLevel=playerDifficultyLevel()
+        local difficultyPlayerLevel=ns.BestiaryPlayerLevel()
         book:HookScript("OnHide",function() journal.onLootChanged=nil end)
         book:HookScript("OnShow",function()
             journal.onLootChanged=onLootChanged
@@ -1397,7 +1428,7 @@ local ink = { 0.75, 0.8, 0.8 }
             if elapsed>=0.5 then
                 elapsed=0
                 local currentNames=ns.PlayerNames and ns.PlayerNames.revision or 0
-                local currentLevel=playerDifficultyLevel()
+                local currentLevel=ns.BestiaryPlayerLevel()
                 if creatureRowsRevision~=journal.revision or nameRevision~=currentNames or difficultyPlayerLevel~=currentLevel then
                     difficultyPlayerLevel=currentLevel
                     nameRevision,lootSearchElapsed=currentNames,0
@@ -1648,7 +1679,7 @@ local ink = { 0.75, 0.8, 0.8 }
             end
             table.sort(names);return names
         end)
-        addSubmenu("Ranks",rankFilters,function() return {"Elite","Rare","Rare Elite","World Boss"} end)
+        addSubmenu("Ranks",rankFilters,function() return ns.BestiaryFilterRanks end)
         for key,pair in pairs(book.filterControls) do
             if not book.filterSubmenus[key] then pair.control:SetScript("OnEnter",function() book.HideFilterSubmenus() end) end
         end
@@ -1696,11 +1727,7 @@ local ink = { 0.75, 0.8, 0.8 }
             row.text:SetWordWrap(false)
             addNameScroller(row)
             row.killReward=createKillReward(row,1)
-            row.factionIcon=row:CreateTexture(nil,"OVERLAY")
-            row.factionIcon:SetSize(16,16)
-            row.rankIcon=row:CreateTexture(nil,"OVERLAY")
-            row.rankIcon:SetSize(16,16)
-            row.rankIcon:Hide()
+            ns.AddBestiaryRowIcons(row,journal)
             row.killReward:SetPoint("RIGHT",row,"RIGHT",-5,0)
             row.unknownMark=row:CreateFontString(nil,"OVERLAY",textFont("GameFontNormalLarge"))
             row.unknownMark:SetPoint("CENTER",row.killReward,"CENTER",0,0)
@@ -1855,7 +1882,8 @@ local ink = { 0.75, 0.8, 0.8 }
         -- portrait circle. Mirror it directly; no custom mask is needed.
         book.portraitBorder=book.portraitFrame:CreateTexture(nil,"OVERLAY")
         book.portraitBorder:Hide()
-        book.title = label(book, "", 406+1/book:GetEffectiveScale(), -60, 220, "GameFontNormalLarge")
+        book.title=book:CreateFontString(nil,"OVERLAY",textFont("GameFontNormalLarge"))
+        book.title:SetJustifyH("LEFT")
         book.title:SetTextColor(1,0.82,0.14)
         book.title:SetShadowColor(0,0,0,0.85);book.title:SetShadowOffset(1,-1)
         book.title:SetWordWrap(false)
@@ -1889,7 +1917,6 @@ local ink = { 0.75, 0.8, 0.8 }
         book.killCount:SetWidth(0) -- Fit the text so the adjacent reward keeps a 3px gap.
         book.killStar=createKillReward(book)
         book.killStar:SetPoint("RIGHT",book.killCount,"LEFT",-3,0)
-        book.title:SetPoint("TOPRIGHT",book.killStar,"LEFT",-8,12)
         local titlePath, titleSize, titleFlags = book.title:GetFont()
         if titlePath and titleSize then book.title:SetFont(titlePath, titleSize + 3, titleFlags) end
         book.titleHover=CreateFrame("Frame",nil,book)
@@ -1900,7 +1927,7 @@ local ink = { 0.75, 0.8, 0.8 }
         book.titleHover:SetMouseClickEnabled(false)
         book.titleHover:SetMouseMotionEnabled(true)
         book.summaryArea=CreateFrame("Frame",nil,book)
-        book.summaryArea:SetPoint("TOPLEFT",406,-92); book.summaryArea:SetSize(530,45)
+        book.summaryArea:SetSize(530,45)
         book.summaryArea:SetHyperlinksEnabled(true)
         book.summaryArea:SetScript("OnHyperlinkEnter",function(self,link)
             local index=type(link)=="string" and tonumber(link:match("^afbzone:(%d+)$"))

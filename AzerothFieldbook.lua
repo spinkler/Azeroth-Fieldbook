@@ -437,7 +437,7 @@ local function storeObserved(id, spellID, observedName, creatureName, kind)
 end
 
 local function remember(unit, spellID, observedName, castBarID)
-    if afterWipeHold then return end
+    if afterWipeHold or journal and journal:ShouldIgnoreSpell(spellID) then return end
     local id, reason, _, _, guid = watchedEnemy(unit)
     if not id then diagnostics.last = reason; return end
     -- Instant cast events may arrive before target/mouseover discovery. Resolve
@@ -886,12 +886,15 @@ local function initializeImpl()
         end)
     end
     if ns.MinimapButton then ns.MinimapButton:Initialize(db, fieldbook or book) end
-    if fieldbook and ns.InitializeWorldMapJournalButtons then ns.InitializeWorldMapJournalButtons(journal,fieldbook) end
+    if fieldbook and ns.InitializeWorldMapJournalButtons then
+        ns.InitializeWorldMapJournalButtons(journal,fieldbook,ledgerBook,gatheringBook)
+    end
     if ns.CreateBestiaryEncounterReader then
         encounters = ns.CreateBestiaryEncounterReader(function(id, spellID, creatureName, sessionID)
             -- Historical combat records can enrich an observed creature, but
             -- cannot discover or restore an entry without a live observation.
-            if not journal or not journal.entries[id] or journal:IsFactionAffiliated(id) or not journal:GetCreatureName(id) then return false end
+            if not journal or journal:ShouldIgnoreSpell(spellID) or not journal.entries[id]
+                or journal:IsFactionAffiliated(id) or not journal:GetCreatureName(id) then return false end
             if ns.BestiaryCombatLog and not journal.entries[id].confirmed then
                 ns.BestiaryCombatLog:Encounter(creatureName, id, spellID, sessionID)
             end
@@ -1001,7 +1004,8 @@ frame:SetScript("OnEvent", function(_, event, ...)
             ns.BestiaryCombatFeed:PlayerInterrupted(event, unit, castGUID, spellID, sentSpellID, select(5,...), watchedEnemy)
         elseif event=="PLAYER_DEAD" and not afterWipeHold then
             ns.BestiaryCombatFeed:PlayerDied(watchedEnemy, function(id, abilityID, spell, creature)
-                if afterWipeHold or not journal or not journal.entries[id] or journal.entries[id].confirmed then return end
+                if afterWipeHold or not journal or journal:ShouldIgnoreSpell(abilityID)
+                    or not journal.entries[id] or journal.entries[id].confirmed then return end
                 ns.BestiaryCombatLog:Record(creature, abilityID, spell, nil, nil, "recap", id)
                 storeObserved(id, abilityID, spell, journal:GetCreatureName(id), "recap")
             end)
@@ -1172,9 +1176,9 @@ SlashCmdList.AZEROTHFIELDBOOK = function(message)
         local L=ns.CreatureLocations
         if not L then say("Location module unavailable; reload the UI.");return end
         L.SetPrototypeEnabled(command=="debug locations on")
-        say(L.prototypeEnabled and "Nearby creature locations on (live-test default): within 40 yards and matching 42-yard zone samples."
+        say(L.prototypeEnabled and "Nearby creature locations on. Each individual can qualify once within 40 yards with matching zone samples. Creatures seen fighting stay excluded while remembered."
             or "Nearby creature locations paused until /reload. Saved locations are retained.")
-        say("/fieldbook debug locations opens the current range and border checks.")
+        say("/fieldbook debug locations shows combat, repeat, range and zone checks.")
     elseif command == "debug locations zone" or command == "debug locations continent" then
         local L=ns.CreatureLocations
         if not L then say("Location module unavailable; reload the UI.");return end

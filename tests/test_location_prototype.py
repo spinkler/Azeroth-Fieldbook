@@ -73,10 +73,12 @@ class LocationPrototypeTests(unittest.TestCase):
         lua=prototype_client()
         lua.execute('''
             fire('PLAYER_TARGET_CHANGED');assert(mapCalls==25)
+            units.target.guid='Creature-0-1-2-3-42-second'
             px=px+9/4000;captureTick();assert(mapCalls==25)
             px=px+3/4000;captureTick();assert(mapCalls==50)
             local count=0;for _ in pairs(observations().points) do count=count+1 end
             assert(count==2)
+            units.target.guid='Creature-0-1-2-3-42-third'
             px=px+20/4000;fire('PLAYER_TARGET_CHANGED');tick()
             assert(mapCalls==50,'events cannot bypass the one-second limit')
             borderX=px+41/4000;captureTick()
@@ -117,10 +119,12 @@ class LocationPrototypeTests(unittest.TestCase):
             assert(entry().locations['Test zone'] and observations() and #messages==1)
             assert(messages[1]:find('[New Location Observed]',1,true))
             assert(messages[1]:find('Test zone',1,true) and points()==0)
+            units.target.guid='Creature-0-1-2-3-42-second'
             stamp=stamp+1;px=.25;captureTick();captureTick()
             assert(#messages==1,'additional points and refreshes in this zone stay silent')
             fire('ADDON_LOADED','AzerothFieldbook');captureTick();assert(#messages==1)
             mapID=38
+            units.target.guid='Creature-0-1-2-3-42-neighbour'
             C_Map.GetMapInfoAtPosition=function() return C_Map.GetMapInfo(38) end
             captureTick()
             assert(entry().locations['Adjacent zone'] and observations(38) and #messages==2)
@@ -140,7 +144,10 @@ class LocationPrototypeTests(unittest.TestCase):
             assert(observations().points[1+2000*10001+3000] and points()==0)
             stamp=stamp+1;captureTick();captureTick();fire('PLAYER_TARGET_CHANGED')
             assert(#messages==0,'timestamp refreshes and retargeting do not announce')
-            for i=1,10 do px=.2+i*.003;stamp=stamp+1;captureTick() end
+            for i=1,10 do
+                units.target.guid='Creature-0-1-2-3-42-'..i
+                px=.2+i*.003;stamp=stamp+1;captureTick()
+            end
             assert(#messages==0,'movement must not spam notices')
             local count=0;for _ in pairs(observations().points) do count=count+1 end
             assert(count==12,'all new points still record despite silent notices')
@@ -196,7 +203,8 @@ class LocationPrototypeTests(unittest.TestCase):
             assert(entry().locations['Test zone'] and observations().points[1+2000*10001+3000])
             assert(not observations().points[1+2000*10001+3000].approximate)
             assert(not entry().killLocations and entry().kills==0 and points()==0)
-            units.mouseover=units.target;units.target=nil;px=.25
+            units.mouseover=mob(5);units.mouseover.guid='Creature-0-1-2-3-42-second'
+            units.target=nil;px=.25
             fire('UPDATE_MOUSEOVER_UNIT');captureTick()
             assert(observations().points[1+2500*10001+3000])
             assert(not next(entry().subzones or {}),'guard does not prove the creature subzone')
@@ -438,6 +446,8 @@ class LocationPrototypeTests(unittest.TestCase):
             SlashCmdList.AZEROTHFIELDBOOK('debug locations off');px=.3;fire('PLAYER_TARGET_CHANGED')
             assert(not observations().points[1+3000*10001+3000])
             SlashCmdList.AZEROTHFIELDBOOK('debug locations on');fire('PLAYER_TARGET_CHANGED');captureTick()
+            assert(not observations().points[1+3000*10001+3000],'pausing must not forget a mapped individual')
+            units.target.guid='Creature-0-1-2-3-42-second';captureTick()
             assert(observations().points[1+3000*10001+3000])
             SlashCmdList.AZEROTHFIELDBOOK('debug locations continent');assert(L.prototypeLookup=='continent')
             SlashCmdList.AZEROTHFIELDBOOK('debug locations zone');assert(L.prototypeLookup=='zone')

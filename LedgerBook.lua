@@ -74,6 +74,45 @@ local function goodsMoney(n)
     return table.concat(parts," ")
 end
 local function sortedKeys(t) local keys={};for k in pairs(t) do keys[#keys+1]=k end;table.sort(keys);return keys end
+-- The world map supplies its own zone. Only the directory needs location controls.
+function L.AddDirectoryFilters(root,state,apply,journal)
+    local function checkbox(parent,label,checked,action)
+        local item=parent:CreateCheckbox(label,checked,function() action();apply() end)
+        item:SetResponse(MenuResponse.Refresh)
+    end
+    local roles=root:CreateButton("Roles")
+    checkbox(roles,"All roles",function() return next(state.roles)==nil end,function() state.roles={} end)
+    for _,role in ipairs(L.roleOrder) do local k=role
+        checkbox(roles,L.roles[k],function() return state.roles[k]==true end,function() state.roles[k]=not state.roles[k] or nil end)
+    end
+    root:CreateDivider();root:CreateTitle("Filters")
+    if journal then
+        checkbox(root,"Current Zone",function() return state.currentZone==true end,function()
+            state.currentZone=not state.currentZone or nil
+            if state.currentZone then state.zone=nil;state.subzone=nil end
+        end)
+        local locations=root:CreateButton("Zone / location");locations:SetScrollMode(400)
+        checkbox(locations,"All zones",function() return not state.currentZone and state.zone==nil and state.subzone==nil end,function() state.currentZone=nil;state.zone=nil;state.subzone=nil end)
+        local zones=journal:Zones()
+        if state.zone then zones[state.zone]=zones[state.zone] or {} end
+        for _,zone in ipairs(sortedKeys(zones)) do
+            local name=zone;local sub=locations:CreateButton(L.Safe(name));sub:SetScrollMode(400)
+            checkbox(sub,"All of "..L.Safe(name),function() return not state.currentZone and state.zone==name and state.subzone==nil end,function() state.currentZone=nil;state.zone=name;state.subzone=nil end)
+            for _,s in ipairs(sortedKeys(zones[name])) do local subzone=s
+                checkbox(sub,L.Safe(s),function() return not state.currentZone and state.zone==name and state.subzone==subzone end,function() state.currentZone=nil;state.zone=name;state.subzone=subzone end)
+            end
+        end
+    end
+    local knowledge=root:CreateButton("Contact source")
+    for _,choice in ipairs({{"","All contacts"},{"personal","Personal"},{"reported","Reported only"}}) do
+        local value=choice[1]~="" and choice[1] or nil
+        checkbox(knowledge,choice[2],function() return state.knowledge==value end,function() state.knowledge=value end)
+    end
+    for _,choice in ipairs({{"favourites","Favourites"},{"recipes","Recipes"},{"duplicates","Duplicates"}}) do local key=choice[1]
+        checkbox(root,choice[2],function() return state[key]==true end,function() state[key]=not state[key] or nil end)
+    end
+end
+
 function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
     local state=journal.state
     state.query=L.Text(state.query,200,true) and state.query or "";state.roles=type(state.roles)=="table" and state.roles or {}
@@ -129,12 +168,15 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
             end
         end
         if not e then return false end
-        shell:ShowSection("merchants");self:ClosePanel();self:Reset();self:Select(e.id)
+        return shell:ShowSection("merchants",{contactID=e.id})
+    end
+    function c:ShowContact(id)
+        self:ClosePanel();self:Reset();self.main.search:ClearFocus();self:Select(id)
         local top=0
         for i,found in ipairs(self.rows) do
-            if found.contact.id==e.id then top=self.contactTops[i] or 0;break end
+            if found.contact.id==id then top=self.contactTops[i] or 0;break end
         end
-        state.contactScroll=top;self:Refresh();return true
+        state.contactScroll=top;self:Refresh()
     end
     function c:Sighting(index)
         local e=journal:Get(state.selected);local p=e and journal:Locations(e)[index]
@@ -1269,39 +1311,7 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
         m.filters=ns.FieldbookUI.FilterButton(d,244,-110,function(button)
             m.search:ClearFocus()
             c:Menu(button,function(_,root)
-                local function checkbox(parent,label,checked,action)
-                    local item=parent:CreateCheckbox(label,checked,function() action();c:Filter() end)
-                    item:SetResponse(MenuResponse.Refresh)
-                end
-                local roles=root:CreateButton("Roles")
-                checkbox(roles,"All roles",function() return next(state.roles)==nil end,function() state.roles={} end)
-                for _,role in ipairs(L.roleOrder) do local k=role
-                    checkbox(roles,L.roles[k],function() return state.roles[k]==true end,function() state.roles[k]=not state.roles[k] or nil end)
-                end
-                root:CreateDivider();root:CreateTitle("Filters")
-                checkbox(root,"Current Zone",function() return state.currentZone==true end,function()
-                    state.currentZone=not state.currentZone or nil
-                    if state.currentZone then state.zone=nil;state.subzone=nil end
-                end)
-                local locations=root:CreateButton("Zone / location");locations:SetScrollMode(400)
-                checkbox(locations,"All zones",function() return not state.currentZone and state.zone==nil and state.subzone==nil end,function() state.currentZone=nil;state.zone=nil;state.subzone=nil end)
-                local zones=journal:Zones()
-                if state.zone then zones[state.zone]=zones[state.zone] or {} end
-                for _,zone in ipairs(sortedKeys(zones)) do
-                    local name=zone;local sub=locations:CreateButton(L.Safe(name));sub:SetScrollMode(400)
-                    checkbox(sub,"All of "..L.Safe(name),function() return not state.currentZone and state.zone==name and state.subzone==nil end,function() state.currentZone=nil;state.zone=name;state.subzone=nil end)
-                    for _,s in ipairs(sortedKeys(zones[name])) do local subzone=s
-                        checkbox(sub,L.Safe(s),function() return not state.currentZone and state.zone==name and state.subzone==subzone end,function() state.currentZone=nil;state.zone=name;state.subzone=subzone end)
-                    end
-                end
-                local knowledge=root:CreateButton("Contact source")
-                for _,choice in ipairs({{"","All contacts"},{"personal","Personal"},{"reported","Reported only"}}) do
-                    local value=choice[1]~="" and choice[1] or nil
-                    checkbox(knowledge,choice[2],function() return state.knowledge==value end,function() state.knowledge=value end)
-                end
-                for _,choice in ipairs({{"favourites","Favourites"},{"recipes","Recipes"},{"duplicates","Duplicates"}}) do local key=choice[1]
-                    checkbox(root,choice[2],function() return state[key]==true end,function() state[key]=not state[key] or nil end)
-                end
+                L.AddDirectoryFilters(root,state,function() c:Filter() end,journal)
                 root:CreateDivider()
                 local clear=root:CreateButton("Clear",function() c:Reset() end)
                 clear:SetResponse(MenuResponse.Refresh)
@@ -1454,7 +1464,9 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
             "|cffffd100Your journal|r\nContacts, notes and browsing settings follow the global Account-wide tracking option. It starts on in Options; turn it off to use this character's separate journal after /reload. Existing character records import once; later changes in the two scopes stay separate.",
         onOpen=function(context)
             if not c.main then return end
-            if context and context.zone then c:Reset(context.zone) else c:Refresh() end
+            if context and context.contactID and journal:Get(context.contactID) then c:ShowContact(context.contactID)
+            elseif context and context.zone then c:Reset(context.zone)
+            else c:Refresh() end
             c:RefreshCashFlow();c.main.details:SetVerticalScroll(state.detailScroll or 0)
         end})
     journal.onContactDiscovered=function(entry)

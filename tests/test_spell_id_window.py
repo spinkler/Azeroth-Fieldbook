@@ -88,7 +88,8 @@ function advance(seconds)
     if panel.shown then panel.scripts.OnUpdate(panel,seconds) end
 end
 ''')
-lua.execute((Path(__file__).resolve().parents[1] / 'SpellIDWindow.lua').read_text(), 'AzerothFieldbook', lua.globals().ns)
+for module in ('BestiaryJournal.lua', 'SpellIDWindow.lua'):
+    lua.execute((Path(__file__).resolve().parents[1] / module).read_text(encoding='utf-8'), 'AzerothFieldbook', lua.globals().ns)
 bindings = {node.attrib['name']: node for node in ET.parse(Path(__file__).resolve().parents[1] / 'Bindings.xml').getroot()}
 for action in ('AZEROTHFIELDBOOK_PIN_CAST', 'AZEROTHFIELDBOOK_UNPIN_CAST'):
     assert bindings[action].attrib['category'] == 'BINDING_HEADER_AZEROTHFIELDBOOK'
@@ -990,6 +991,32 @@ assert(#entries==7 and entries[7].spellID==99 and not window:PinLatestCast())
 fire('UNIT_SPELLCAST_SUCCEEDED','target',nil,99,105);assert(#entries==7)
 ''')
 print('PASS: session log retains hidden effects and casts beyond the four pinned slots')
+
+lua.execute(r'''
+local log, window, debuff = ns.BestiaryCombatLog, ns.SpellIDWindow, frames[7]
+local settings = {}
+local dazed = {spellId=1604, name=secret, sourceUnit='nameplate1', auraInstanceID=30, isHarmful=true}
+local other = {spellId=5101, name='Dazed', sourceUnit='nameplate1', auraInstanceID=31, isHarmful=true}
+auras = {player={other, dazed}, target={}}
+log:Initialize(settings); window:Initialize(settings)
+local rows = settings.combatLog
+assert(#rows==1 and rows[1].spellID==5101 and debuff.strings[2].text==5101)
+fire('UNIT_AURA','player',{addedAuras={dazed}})
+fire('UNIT_SPELLCAST_SUCCEEDED','target',nil,1604,200)
+assert(#rows==1 and debuff.strings[2].text==5101 and not frames[3].shown)
+settings.ignoreDazed=false; window:ApplySettings()
+assert(#rows==2 and rows[2].spellID==1604 and debuff.shown and debuff.strings[2].text==1604)
+settings.ignoreDazed=true; window:ApplySettings()
+assert(not debuff.shown and #rows==2 and rows[2].spellID==1604, 'keep saved history')
+auras.player={}; settings.displaySpellIDWindow=false; window:ApplySettings()
+dazed.auraInstanceID, dazed.sourceUnit, dazed.name = 32, secret, 'Dazed'
+fire('UNIT_AURA','player',{addedAuras={dazed}})
+assert(#rows==2, 'a hidden window must still filter debuffs with an unknown caster')
+settings.ignoreDazed=false
+fire('UNIT_AURA','player',{addedAuras={dazed}})
+assert(#rows==3 and rows[3].spellID==1604 and not rows[3].creatureID)
+''')
+print('PASS: Ignore Dazed filters only the universal ID and preserves other observations')
 
 lua.execute(r'''
 -- A short-lived buff can be exposed only in the event, with its caster hidden.

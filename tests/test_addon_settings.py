@@ -60,6 +60,44 @@ def settings_client(saved="{version=1}"):
 
 
 class AddonSettingsTests(unittest.TestCase):
+    def test_world_map_gathering_icons_are_opt_in_and_shared_by_both_menus(self):
+        lua = settings_client()
+        lua.execute("""
+            local general=openPage('General')
+            local book=openBookOptions()
+            assert(not general.worldMapGatheringIcons:GetChecked() and not book.worldMapGatheringIcons:GetChecked())
+            click(book.worldMapGatheringIcons,true)
+            assert(AzerothFieldbookDB.worldMapGatheringIcons==true and general.worldMapGatheringIcons:GetChecked())
+        """)
+        lua = settings_client("{version=1,worldMapGatheringIcons=true}")
+        lua.execute("""
+            local general=openPage('General')
+            local book=openBookOptions()
+            assert(general.worldMapGatheringIcons:GetChecked() and book.worldMapGatheringIcons:GetChecked())
+            click(general.worldMapGatheringIcons,false)
+            assert(AzerothFieldbookDB.worldMapGatheringIcons==false and not book.worldMapGatheringIcons:GetChecked())
+        """)
+
+    def test_ignore_dazed_is_on_by_default_and_shared_by_both_menus(self):
+        lua = settings_client()
+        lua.execute("""
+            local general=openPage('General')
+            local book=openBookOptions()
+            book.tabs.General.scripts.OnClick()
+            assert(general.ignoreDazed:GetChecked() and book.ignoreDazed:GetChecked())
+            click(book.ignoreDazed,false)
+            assert(AzerothFieldbookDB.ignoreDazed==false and not general.ignoreDazed:GetChecked())
+            click(general.ignoreDazed,true)
+            assert(book.ignoreDazed:GetChecked() and AzerothFieldbookDB.ignoreDazed)
+        """)
+        lua = settings_client("{version=1,ignoreDazed=false}")
+        lua.execute("""
+            local general=openPage('General')
+            assert(not general.ignoreDazed:GetChecked())
+            StaticPopupDialogs.AZEROTHFIELDBOOK_BESTIARY_RESET_CONFIRM.OnAccept()
+            assert(general.ignoreDazed:GetChecked())
+        """)
+
     def test_registration_and_control_parity_before_first_book_open(self):
         lua = settings_client("{version=1,darkMode=true,autoLockKills=17,"
                               "sectionVisibility={lore=false},accountTrackingSections={atlas=false}}")

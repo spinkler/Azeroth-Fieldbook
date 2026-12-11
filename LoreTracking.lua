@@ -56,6 +56,11 @@ local function defaultAdapter(journal)
             end
         end
     end
+    function a.ClickMatchesOpener(click,guid)
+        if not click.id then return false end
+        if click.kind=="item" then return readerItemID(guid)==click.id end
+        return click.kind=="gameobject" and L.GameObjectID(guid)==click.id
+    end
     local function cachedItemInfo(id)
         local fn=C_Item and C_Item.GetItemInfo or GetItemInfo
         if type(fn)~="function" then return end
@@ -406,8 +411,12 @@ local function defaultAdapter(journal)
         if a.progress then a.progress:SetText(text or "");a.progress:SetShown(text~=nil) end
     end
     function a.IsMail()
-        return (MailFrame and read(MailFrame.IsShown,MailFrame)==true)
-            or (OpenMailFrame and read(OpenMailFrame.IsShown,OpenMailFrame)==true) or false
+        return (MailFrame and read(MailFrame.IsVisible or MailFrame.IsShown,MailFrame)==true)
+            or (OpenMailFrame and read(OpenMailFrame.IsVisible or OpenMailFrame.IsShown,OpenMailFrame)==true) or false
+    end
+    function a.MailInteraction()
+        local kind=Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.MailInfo
+        if kind then return read(C_PlayerInteractionManager and C_PlayerInteractionManager.IsInteractingWithNpcOfType,kind) end
     end
     function a.Unit(token) return unit(token) end
     function a.Dialogue(kind,click)
@@ -478,6 +487,13 @@ function ns.CreateLoreTracking(journal,settings,adapter)
     local t={journal=journal,settings=settings,status=journal.consolidationNotice or "Open a readable source to preserve its displayed pages."}
     local serial=0
     local pendingClick,readerEnd
+    local function mailboxOpen()
+        if a.IsMail and a.IsMail() then return true end
+        -- A replaced mailbox can close without delivering legacy MAIL_CLOSED.
+        local interacting=a.MailInteraction and a.MailInteraction()
+        if type(interacting)=="boolean" then return interacting end
+        return t.mailOpen==true
+    end
     local function currentClick()
         if pendingClick then
             local age=a.Now()-pendingClick.at
@@ -579,7 +595,7 @@ function ns.CreateLoreTracking(journal,settings,adapter)
         end
     end
     local function exclusionReason(v)
-        if t.mailOpen or (a.IsMail and a.IsMail()) then return "personal mail is open." end
+        if mailboxOpen() then return "personal mail is open." end
         if v.savedMail then return "the item is a saved mail message." end
         if not v.gameWriting then
             if v.playerAuthored then return "the reader identifies a personal author." end
@@ -905,7 +921,7 @@ function ns.CreateLoreTracking(journal,settings,adapter)
             t.dialogue=d
             if d then
                 d.kind=kind;d.location=L.CurrentLocation(d.writing and "read-here" or "encounter")
-                if d.writing and settings.autoArchiveLore==true and not t.mailOpen and not (a.IsMail and a.IsMail()) then
+                if d.writing and settings.autoArchiveLore==true and not mailboxOpen() then
                     captureDialogue(d)
                 end
             end
@@ -918,10 +934,16 @@ function ns.CreateLoreTracking(journal,settings,adapter)
     end
     function t:Event(event,...)
         if paused() then return end
+        if event=="PLAYER_INTERACTION_MANAGER_FRAME_SHOW" or event=="PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
+            local kind=...
+            local mail=Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.MailInfo
+            if not mail or not public(kind) or kind~=mail then return end
+            event=event=="PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and "MAIL_SHOW" or "MAIL_CLOSED"
+        end
         if event=="GLOBAL_MOUSE_DOWN" then
             local button=...
             pendingClick=nil
-            if not self.mailOpen and not (a.IsMail and a.IsMail()) and a.RightClick then
+            if not mailboxOpen() and a.RightClick then
                 pendingClick=a.RightClick(button,self.tooltips)
             end
             if pendingClick then
@@ -985,6 +1007,14 @@ function ns.CreateLoreTracking(journal,settings,adapter)
                 return
             end
             local v=a.Read and a.Read(s.click)
+            -- A bag button can report its click after BEGIN. Claim it for the
+            -- first READY only when the native opener resolves to that item or object.
+            if waiting and not s.bound and v and a.ClickMatchesOpener
+                and a.ClickMatchesOpener(waiting,v.openerGUID) then
+                s.click=takeClick()
+                waiting=nil
+                v=a.Read(s.click)
+            end
             -- A new BEGIN can still report the previous book and look like a
             -- page turn. READY supplies the first reliable evidence of the switch.
             if s.bound and v and ((v.title and s.title and v.title~=s.title)
@@ -1053,7 +1083,7 @@ function ns.CreateLoreTracking(journal,settings,adapter)
     if a.HookSource then a.HookSource(function(item)
         if pendingClick and pendingClick.kind=="item" and pendingClick.id==item.id then return end
         pendingClick=nil
-        if not t.tooltips or not L.IsReadableItem(item.id) or read(IsModifierKeyDown) or t.mailOpen or (a.IsMail and a.IsMail()) then return end
+        if not t.tooltips or not L.IsReadableItem(item.id) or read(IsModifierKeyDown) or mailboxOpen() then return end
         local source=t.tooltips:ClickSource()
         if not source or source.kind~="item" or source.id~=item.id then return end
         source.at=item.at
@@ -1072,10 +1102,31 @@ function ns.CreateLoreTracking(journal,settings,adapter)
     end) end
     if type(CreateFrame)=="function" then
         local frame=CreateFrame("Frame");t.frame=frame
+        local readerEvents={}
         for _,event in ipairs({"GLOBAL_MOUSE_DOWN","ITEM_TEXT_BEGIN","ITEM_TEXT_READY","ITEM_TEXT_TRANSLATION","ITEM_TEXT_CLOSED","PLAYER_LEAVING_WORLD","PLAYER_ENTERING_WORLD",
-            "MAIL_SHOW","MAIL_CLOSED","GOSSIP_SHOW","GOSSIP_OPTIONS_REFRESHED","GOSSIP_UPDATE","GOSSIP_CLOSED",
+            "MAIL_SHOW","MAIL_CLOSED","PLAYER_INTERACTION_MANAGER_FRAME_SHOW","PLAYER_INTERACTION_MANAGER_FRAME_HIDE",
+            "GOSSIP_SHOW","GOSSIP_OPTIONS_REFRESHED","GOSSIP_UPDATE","GOSSIP_CLOSED",
             "QUEST_GREETING","QUEST_DETAIL","QUEST_PROGRESS","QUEST_COMPLETE","QUEST_FINISHED"}) do pcall(frame.RegisterEvent,frame,event) end
-        frame:SetScript("OnEvent",function(_,event,...) t:Event(event,...) end)
+        frame:SetScript("OnEvent",function(_,event,...)
+            if event:sub(1,10)=="ITEM_TEXT_" then
+                if #readerEvents==8 then table.remove(readerEvents,1) end
+                readerEvents[#readerEvents+1]=event:sub(11)
+            end
+            t:Event(event,...)
+        end)
+        if SlashCmdList then
+            SLASH_AFBLORESTATUS1="/afblorestatus"
+            SlashCmdList.AFBLORESTATUS=function()
+                local s=t.active
+                local page,raw=read(ItemTextGetPage),read(ItemTextGetText)
+                print("AFB status",t:GetStatus())
+                print("AFB events",table.concat(readerEvents,","),"active",s~=nil,
+                    "ready",s~=nil and s.ready==true,"source",s and s.identity or "unknown")
+                print("AFB page",page or "unknown","bytes",type(raw)=="string" and #raw or "unknown",
+                    "auto",settings.autoArchiveLore==true,"only opened",settings.loreOnlyOpenedPages==true,
+                    "mail",mailboxOpen(),"read-only",journal.readOnly==true)
+            end
+        end
     end
     return t
 end

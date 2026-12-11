@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.53.0 - 2026-12-12
+
+- The Bestiary records at most one position per individual while it remembers the sighting. Once it sees a creature in combat, it skips that individual's location even after the fight ends, including the run back to its spawn point. Earlier observations, other individuals of the same type, creature discovery and kill credit are unaffected.
+- **Ignore Dazed (spell ID 1604)** starts on under **Options → General → Spell ID window**. When WoW reveals the ID, the Bestiary skips this common melee effect in spell displays, Saved spells and automatic ability recording. Existing records are kept.
+- The Bestiary, Merchant’s Ledger and Gatherer's Compendium now share a single world map drawer. Left-click a journal button to switch lists or close the active drawer. Right-click to open the full journal for the viewed zone. Each button has its own visibility option under General > Appearance.
+- Select a contact to mark its recorded stops with small icons. The Gatherer's Compendium drawer lists only herbs and minerals with recorded positions on the viewed map. Select several to see their positions together. A gold highlight and checkmark show each active selection. **Clear All** deselects every resource, including those hidden by search or filters.
+- Right-click a drawer row to open the entry. Clearing the selection restores the usual map filters and leaves minimap settings unchanged.
+- The Bestiary drawer shows faction and rank icons, the Pet Journal family icon for critters, and level ranges coloured by difficulty. Left-click a creature to toggle its Locations overlay.
+- Drawer instructions appear in grey so recorded position counts stand out.
+- The Gatherer's drawer uses the item icon for each known herb and ore. The Bestiary welcome heading now uses the space left by the hidden portrait and kill counter so it fits in full.
+- Under **Options → General → Appearance**, turn on **Use herb and ore icons instead of dots on the world map** to show item icons for recorded nodes and Gatherer's drawer selections. It starts off. The minimap and Compendium's Locations view keep their dots.
+- The drawer slides out on the left and spans the map from the header divider to the bottom border. It follows Dark Mode and background brightness. Each list keeps its own search and filters. Reopening the same zone restores the drawer, list position and selected overlay.
+- Fixed two ways a readable bag item such as **Studies in Spirit Speaking** could stay **Unread**. The Chronicle now recognizes a matching bag click that arrives after the book starts opening and resumes book capture when a previous mailbox interaction has ended.
+- If a book stays **Unread**, run `/afblorestatus` while the page is open and before reloading. It reports the reader events, source ID, page number, text length and capture settings to local chat.
+- Updated Help and automated coverage for map drawer navigation, node display, combat observation locations, spell filtering and book capture.
+
 ## v0.52.2 - 2026-12-09
 
 - Fixed a case where world books stayed **Unread** with Dialogue UI enabled. Lorekeeper’s Chronicle keeps the next book’s click when the previous book closes twice or supplies a late page. It also preserves the opening text when the interact key opens a hidden reader or page numbering is delayed. The tooltip updates after capture even if the cursor stays on the book.

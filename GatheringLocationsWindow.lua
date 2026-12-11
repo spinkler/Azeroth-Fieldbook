@@ -1,18 +1,32 @@
 local _, ns = ...
 local function textFont(base) return ns.TextSize and ns.TextSize:Font(base) or base end
 
--- Shared marker art for the journal, world map and minimap.
-function ns.StyleGatheringDot(dot)
-    dot:SetSize(6,6);dot:EnableMouse(true)
-    dot:SetHitRectInsets(-2,-2,-2,-2)
-    dot.border=dot:CreateTexture(nil,"ARTWORK")
-    dot.border:SetAllPoints();dot.border:SetVertexColor(0.05,0.05,0.05,1)
-    dot.texture=dot:CreateTexture(nil,"OVERLAY")
-    dot.texture:SetPoint("TOPLEFT",1,-1);dot.texture:SetPoint("BOTTOMRIGHT",-1,1)
-    for _,texture in ipairs({dot.border,dot.texture}) do
-        -- The image carries the circular alpha for both the border and fill.
-        texture:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\GatheringDot.png","CLAMP","CLAMP","TRILINEAR")
+-- Reuse the same textures when a pooled marker changes resource or display style.
+local DOT_TEXTURE="Interface\\AddOns\\AzerothFieldbook\\Artwork\\GatheringDot.png"
+function ns.StyleGatheringMarker(pin,kind,icon)
+    local style=icon or kind
+    if pin.markerStyle==style then return end
+    if not pin.texture then
+        pin:EnableMouse(true)
+        pin.border=pin:CreateTexture(nil,"ARTWORK")
+        pin.border:SetAllPoints();pin.border:SetVertexColor(0.05,0.05,0.05,1)
+        pin.border:SetTexture(DOT_TEXTURE,"CLAMP","CLAMP","TRILINEAR")
+        pin.texture=pin:CreateTexture(nil,"OVERLAY")
+        pin.texture:SetPoint("TOPLEFT",1,-1);pin.texture:SetPoint("BOTTOMRIGHT",-1,1)
     end
+    if icon then
+        -- The one-pixel inset leaves a 14px icon and a matching mouse target.
+        pin:SetSize(16,16);pin:SetHitRectInsets(1,1,1,1)
+        pin.border:Hide()
+        pin.texture:SetTexture(icon);pin.texture:SetVertexColor(1,1,1,1)
+    else
+        pin:SetSize(6,6);pin:SetHitRectInsets(-2,-2,-2,-2)
+        pin.border:Show()
+        pin.texture:SetTexture(DOT_TEXTURE,"CLAMP","CLAMP","TRILINEAR")
+        if kind=="mineral" then pin.texture:SetVertexColor(1,0.78,0.18,1)
+        else pin.texture:SetVertexColor(0.3,1,0.35,1) end
+    end
+    pin.markerStyle=style
 end
 
 function ns.CreateGatheringLocationsWindow(journal,getBook)
@@ -23,12 +37,6 @@ function ns.CreateGatheringLocationsWindow(journal,getBook)
     local menuOffset=0
     local displayedMapID
     local WIDTH,HEIGHT=558,372
-    local palettes={herb={0.3,1,0.35},mineral={1,0.78,0.18}}
-    local function colour(texture,alpha)
-        local entry=journal.entries[selected]
-        local c=palettes[entry and entry.kind or "herb"]
-        texture:SetVertexColor(c[1],c[2],c[3],alpha)
-    end
     local function public(v) return not (issecretvalue and issecretvalue(v)) end
     local function number(v) return public(v) and type(v)=="number" and v>0 and v<=100000 end
     local function read(fn,...)
@@ -138,7 +146,7 @@ function ns.CreateGatheringLocationsWindow(journal,getBook)
         drawExploration(mapID,layer,scale)
         return true
     end
-    local function drawSamples(map)
+    local function drawSamples(map,kind)
         hide(dots)
         -- Resource nodes are discrete interaction samples. Never build the
         -- Bestiary's triangulated coverage areas or connect nearby positions.
@@ -149,7 +157,6 @@ function ns.CreateGatheringLocationsWindow(journal,getBook)
             local dot=dots[i]
             if not dot then
                 dot=CreateFrame("Frame",nil,frame.map)
-                ns.StyleGatheringDot(dot)
                 dot:SetScript("OnMouseUp",function(_,button) frame.map:Navigate(button) end)
                 dot:SetScript("OnEnter",function(self)
                     if GameTooltip then
@@ -163,9 +170,10 @@ function ns.CreateGatheringLocationsWindow(journal,getBook)
                 dot:SetScript("OnLeave",tipLeave);dot:SetScript("OnHide",tipLeave)
                 dots[i]=dot
             end
+            ns.StyleGatheringMarker(dot,kind)
             dot.location=p;dot:ClearAllPoints()
             dot:SetPoint("CENTER",frame.map,"TOPLEFT",p.x/10000*frame.map:GetWidth(),-p.y/10000*frame.map:GetHeight())
-            colour(dot.texture,1);dot:Show()
+            dot:Show()
         end
         return #points
     end
@@ -211,7 +219,7 @@ function ns.CreateGatheringLocationsWindow(journal,getBook)
         frame.map.regionHighlight:Hide()
         updatePlayer()
         hide(dots)
-        local count=available and drawSamples(chosen.data) or 0
+        local count=available and drawSamples(chosen.data,entry and entry.kind or "herb") or 0
         frame.empty:SetShown(not available)
         frame.empty:SetText(chosen and "Zone map unavailable." or "No locations recorded yet.")
         frame.status:SetText(count>0 and (count.." interaction positions • approximate node locations")

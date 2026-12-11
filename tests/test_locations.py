@@ -251,7 +251,7 @@ class LocationGeometryTests(unittest.TestCase):
 class LocationsWindowTests(unittest.TestCase):
     def client(self, book=False):
         modules=['CreatureLocations.lua','LocationGeometry.lua','WindowFocus.lua','WindowPositions.lua','UIScale.lua',
-                 'BestiaryJournal.lua','CreatureLocationsWindow.lua','FieldbookShell.lua']
+                 'BestiaryJournal.lua','CreatureLocationOverlay.lua','CreatureLocationsWindow.lua','FieldbookShell.lua']
         if book: modules+=['Scrollbars.lua','ActionButtons.lua','FieldbookShell.lua','BestiaryPages.lua','BestiaryBook.lua']
         lua=new_ui_client(modules)
         lua.execute(MAP_API)

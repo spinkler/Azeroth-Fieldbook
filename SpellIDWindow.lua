@@ -502,6 +502,7 @@ updateTargetSuppression = function()
 end
 local function present(index, id, name, effect, caster, token, candidate, creatureGUID)
     local isCast = index==1 or index==2
+    if ns.ShouldIgnoreBestiarySpell(db, id) then return false,"suppressed" end
     -- Only positively attributed observations can use the creature's lock.
     if suppressed(candidate) then return false,"locked" end
     if public(id) and (type(id) ~= "number" or id <= 0) then return end
@@ -680,6 +681,8 @@ local function scanAuras(unit, updates, forceDisplay, watchOnly)
             if unit ~= "player" then return end
             spellID = nil
         end
+        -- Filter before saving even an unattributed debuff with the window hidden.
+        if ns.ShouldIgnoreBestiarySpell(db, spellID) then return end
         if named and not validID(spellID) then return end
         local instance = read(auraField, aura, "auraInstanceID")
         local name = read(auraField, aura, "name")
@@ -995,7 +998,10 @@ end)
 function window:ApplySettings()
     if not db then return end
     setup()
-    for _,row in ipairs(rows) do restrictedColours(row) end
+    for _,row in ipairs(rows) do
+        if row.observed and not row.pinned and ns.ShouldIgnoreBestiarySpell(db, row.rawID) then clear(row) end
+        restrictedColours(row)
+    end
     if ns.AuraTooltipSnapshot then ns.AuraTooltipSnapshot:ApplySettings() end
     panel:StopMovingOrSizing()
     panel:SetMovable(not db.spellIDWindowLocked)

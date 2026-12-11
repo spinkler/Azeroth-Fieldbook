@@ -524,7 +524,7 @@ function ns.CreateLedgerJournal(saved)
         if f.currentZone==true then return L.Name(ns.Atlas.CurrentLocation().zone) end
         return f.zone,f.subzone
     end
-    function j:List(f)
+    function j:List(f,viewedMapID)
         f=f or {};local q=string.lower(f.query or "");local rows={};local total=0
         local duplicates={}
         if f.duplicates then
@@ -537,7 +537,11 @@ function ns.CreateLedgerJournal(saved)
             total=total+1;local ix=self:Index(e);local roleOK=not f.roles or not next(f.roles)
             for role in pairs(f.roles or {}) do if ix.roles[role] then roleOK=true end end
             local zoneOK=not zone and f.currentZone~=true
-            for _,p in ipairs(ix.locations) do if p.zone==zone and (not subzone or p.subzone==subzone) then zoneOK=true end end
+            for _,p in ipairs(ix.locations) do
+                if (p.zone==zone or (viewedMapID and p.mapID==viewedMapID)) and (not subzone or p.subzone==subzone) then
+                    zoneOK=true;break
+                end
+            end
             if roleOK and zoneOK and (not f.favourites or e.favourite) and (not f.recipes or ix.recipe)
                 and (not f.duplicates or (e.npcID and (duplicates[L.Key(e.npcID,e.name)] or 0)>1))
                 and (f.knowledge~="personal" or e.personal) and (f.knowledge~="reported" or (not e.personal and not e.recorded and #e.reports>0)) then

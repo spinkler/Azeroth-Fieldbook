@@ -15,6 +15,7 @@ end
 function ns.CreateGatheringMapPins(journal)
     local controller={worldPins={},miniPins={}}
     local cache,revision={},nil
+    local selectedResources,selectedMap
     -- Track cleanup independently of the revision cache: another active view
     -- may invalidate that cache while this view still has pins to release.
     local active={}
@@ -28,24 +29,37 @@ function ns.CreateGatheringMapPins(journal)
         if a.distance~=b.distance then return a.distance<b.distance end
         return recentFirst(a,b)
     end
-    local function nodes(mapID,view)
+    local function nodes(mapID,view,resourceIDs)
         if revision~=journal.revision then cache={};revision=journal.revision end
         local current=cache[view]
-        if not current or current.mapID~=mapID then
-            -- Retain at most the two maps being displayed, sharing the same
-            -- list when world map and minimap show the same zone.
+        if not current or current.mapID~=mapID or current.resourceIDs~=resourceIDs then
+            -- Share the two views' cache only when their selections also match.
             for _,other in pairs(cache) do
-                if other.mapID==mapID then cache[view]=other;return other.nodes end
+                if other.mapID==mapID and other.resourceIDs==resourceIDs then cache[view]=other;return other.nodes end
             end
             local result={}
             for _,entry in pairs(journal.entries) do
-                local location=entry.locations[mapID]
+                local location=(not resourceIDs or resourceIDs[entry.id]) and entry.locations[mapID]
                 for _,point in pairs(location and location.points or {}) do
                     result[#result+1]={entry=entry,point=point}
                 end
             end
             table.sort(result,recentFirst)
-            current={mapID=mapID,nodes=result};cache[view]=current
+            if resourceIDs and #result>WORLD_PIN_LIMIT then
+                -- Show each selected type's newest point before its second,
+                -- so a dense group of recent nodes cannot crowd out another type.
+                local counts={}
+                for _,node in ipairs(result) do
+                    local id=node.entry.id
+                    counts[id]=(counts[id] or 0)+1
+                    node.rank=counts[id]
+                end
+                table.sort(result,function(a,b)
+                    if a.rank~=b.rank then return a.rank<b.rank end
+                    return recentFirst(a,b)
+                end)
+            end
+            current={mapID=mapID,resourceIDs=resourceIDs,nodes=result};cache[view]=current
         end
         return current.nodes
     end
@@ -56,11 +70,10 @@ function ns.CreateGatheringMapPins(journal)
         if not active[view] then return end
         active[view]=nil;cache[view]=nil;hide(pool)
     end
-    local function pin(pool,index,parent,node,x,y,anchor,scale,level)
+    local function pin(pool,index,parent,node,x,y,anchor,scale,level,icon)
         local p=pool[index]
         if not p then
             p=CreateFrame("Frame",nil,parent)
-            ns.StyleGatheringDot(p)
             p:SetScript("OnEnter",function(self)
                 if not GameTooltip then return end
                 GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(self.node.entry.name)
@@ -77,16 +90,25 @@ function ns.CreateGatheringMapPins(journal)
         p:SetParent(parent);p:SetFrameLevel(level or parent:GetFrameLevel()+10)
         p:SetScale(scale)
         p.node=node
-        if node.entry.kind=="mineral" then p.texture:SetVertexColor(1,0.78,0.18,1)
-        else p.texture:SetVertexColor(0.3,1,0.35,1) end
+        ns.StyleGatheringMarker(p,node.entry.kind,icon)
         p:ClearAllPoints();p:SetPoint("CENTER",parent,anchor,x/scale,y/scale);p:Show()
     end
+    -- A drawer selection is temporary and never filters the minimap or writes
+    -- the saved Nodes preference.
+    function controller:SetDrawerSelection(resourceIDs,zoneID)
+        if selectedResources~=resourceIDs or selectedMap~=zoneID or not cache.world or revision~=journal.revision then
+            selectedResources,selectedMap=resourceIDs,zoneID
+            self:RefreshWorld()
+        end
+        return self.visibleCount or 0
+    end
     function controller:RefreshWorld()
+        self.visibleCount=0
         if ns.IsFieldbookSectionEnabled and not ns.IsFieldbookSectionEnabled("gathering") then release("world",self.worldPins);return end
         local map=WorldMapFrame
-        local canvas=map and journal:ShowNodesOn("worldMap") and map:IsShown() and read(map.GetCanvas,map)
+        local canvas=map and (selectedResources or journal:ShowNodesOn("worldMap")) and map:IsShown() and read(map.GetCanvas,map)
         local id=canvas and read(map.GetMapID,map)
-        if not finite(id,1,2147483647) then release("world",self.worldPins);return end
+        if not finite(id,1,2147483647) or (selectedResources and selectedMap~=id) then release("world",self.worldPins);return end
         local width,height=canvas:GetWidth(),canvas:GetHeight()
         if not finite(width,1,100000) or not finite(height,1,100000) then release("world",self.worldPins);return end
         -- The map canvas is terrain-sized and scaled down to fit the window.
@@ -100,12 +122,21 @@ function ns.CreateGatheringMapPins(journal)
         local manager=read(map.GetPinFrameLevelsManager,map)
         local level=manager and read(manager.GetValidFrameLevel,manager,"PIN_FRAME_LEVEL_AREA_POI")
         if not finite(level,0,65535) then level=nil end
-        local visible=nodes(id,"world")
+        local visible=nodes(id,"world",selectedResources)
+        -- Resolve each resource once per cached list, even on dense maps.
+        local icons
+        if ns.UseWorldMapGatheringIcons and ns.UseWorldMapGatheringIcons() then
+            icons=cache.world.icons or {}
+            cache.world.icons=icons
+        end
         active.world=true
         local count=math.min(WORLD_PIN_LIMIT,#visible)
+        self.visibleCount=count
         for i=1,count do
             local node=visible[i]
-            pin(self.worldPins,i,canvas,node,node.point.x/10000*width,-node.point.y/10000*height,"TOPLEFT",scale,level)
+            if icons and not icons[node.entry] then icons[node.entry]=ns.GatheringResourceIcon(node.entry) end
+            pin(self.worldPins,i,canvas,node,node.point.x/10000*width,-node.point.y/10000*height,"TOPLEFT",scale,level,
+                icons and icons[node.entry])
         end
         hide(self.worldPins,count+1)
     end

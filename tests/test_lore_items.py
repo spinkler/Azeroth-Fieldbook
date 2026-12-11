@@ -677,6 +677,47 @@ class LoreItemTests(unittest.TestCase):
             assert(writing().identity=='item:3248')
         ''')
 
+    def test_bag_book_after_mailbox_interaction_without_legacy_close(self):
+        for closed in ('manager event', 'live interaction query'):
+            with self.subTest(closed=closed):
+                lua = item_client()
+                lua.globals().managerClose = closed == 'manager event'
+                lua.execute('''
+                    Enum.PlayerInteractionType={MailInfo=17,Merchant=5}
+                    MailFrame=CreateFrame('Frame');OpenMailFrame=CreateFrame('Frame',nil,MailFrame)
+                    MailFrame:Show();OpenMailFrame:Show()
+                    if not managerClose then
+                        C_PlayerInteractionManager={IsInteractingWithNpcOfType=function(kind)
+                            assert(kind==Enum.PlayerInteractionType.MailInfo);return atMail
+                        end}
+                    end
+                    atMail=true;t:Event('MAIL_SHOW')
+                    itemID=15790;itemName='Studies in Spirit Speaking';book.title=itemName
+                    t:Event('PLAYER_INTERACTION_MANAGER_FRAME_HIDE',Enum.PlayerInteractionType.Merchant)
+                    begin();step(.4);assert(not writing());close()
+                    atMail=false;MailFrame:Hide();assert(OpenMailFrame:IsShown() and not OpenMailFrame:IsVisible())
+                    if managerClose then t:Event('PLAYER_INTERACTION_MANAGER_FRAME_HIDE',Enum.PlayerInteractionType.MailInfo) end
+                    book.pages={'OoOoOoO OOoOOoo'};begin();step(.4)
+                    local e=assert(writing(),t:GetStatus())
+                    assert(e.identity=='item:15790' and e.pages[1].raw==book.pages[1] and j:WritingSummary(e).complete)
+                    close();assert(j:Delete(e.id));itemID=8383
+                    begin();step(.4);assert(not writing())
+                ''')
+
+    def test_hidden_mailbox_and_unavailable_interaction_query_keep_mail_private(self):
+        lua = item_client()
+        lua.execute('''
+            Enum.PlayerInteractionType={MailInfo=17,Merchant=5}
+            C_PlayerInteractionManager={IsInteractingWithNpcOfType=function() return atMail end}
+            atMail=true;begin();step(.4);assert(not writing());close()
+            atMail=secret;t:Event('PLAYER_INTERACTION_MANAGER_FRAME_SHOW',Enum.PlayerInteractionType.MailInfo)
+            t:Event('PLAYER_INTERACTION_MANAGER_FRAME_HIDE',Enum.PlayerInteractionType.Merchant)
+            begin();step(.4);assert(not writing());close()
+            t:Event('PLAYER_INTERACTION_MANAGER_FRAME_HIDE',Enum.PlayerInteractionType.MailInfo)
+            atMail=false;OpenMailFrame=CreateFrame('Frame');OpenMailFrame:Show()
+            begin();step(.4);assert(not writing())
+        ''')
+
     def test_unlisted_quest_readables_qualify_but_player_letters_do_not(self):
         lua = item_client()
         lua.execute('''

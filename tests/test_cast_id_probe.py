@@ -73,7 +73,8 @@ end
 function flush() advance(0) end
 exists, enemy, controlled = true, true, false
 ''')
-lua.execute((Path(__file__).resolve().parents[1] / 'TargetCastIDs.lua').read_text(), 'AzerothFieldbook', lua.globals().ns)
+for module in ('BestiaryJournal.lua', 'TargetCastIDs.lua'):
+    lua.execute((Path(__file__).resolve().parents[1] / module).read_text(encoding='utf-8'), 'AzerothFieldbook', lua.globals().ns)
 lua.execute(r'''
 assert(#frames == 1) -- Disabled: no visual created.
 db = {}
@@ -82,6 +83,12 @@ assert(db.displayCastIDs == true)
 local panel = frames[2]
 assert(not panel.shown)
 assert(panel.anchor[1] == 'BOTTOM' and panel.anchor[3] == 'TOP')
+fire('UNIT_SPELLCAST_SUCCEEDED', 'target', 'guid', 1604, 70)
+assert(not panel.shown)
+db.ignoreDazed=false
+fire('UNIT_SPELLCAST_SUCCEEDED', 'target', 'guid', 1604, 71)
+assert(panel.shown and panel.strings[2].text==1604)
+db.ignoreDazed=true
 casting, id = true, secret
 fire('UNIT_SPELLCAST_START', 'target')
 assert(panel.shown and rawequal(panel.strings[2].text, secret))

@@ -48,6 +48,58 @@ def click_client():
 
 
 class ClickedSourceTests(unittest.TestCase):
+    def test_spirit_speaking_click_between_begin_and_ready(self):
+        for replacement in (False, True):
+            with self.subTest(replacement=replacement):
+                lua = click_client()
+                lua.globals().replacement = replacement
+                lua.execute('''
+                    function GetLocale() return 'enUS' end
+                    function ItemTextGetCreator() return nil end
+                    function ItemTextFrame:IsEventRegistered() return not replacement end
+                    ItemTextFrame:SetShown(not replacement)
+                    local title='Studies in Spirit Speaking'
+                    local words=string.rep('OoOoOoo ',41)..'O'
+                    showSource(enumItem,15790,title)
+                    local entry=assert(writing());assert(hint=='[AFB] Chronicle: Unread')
+                    itemClass=12;book.title=title;book.page=1
+                    t:Event('ITEM_TEXT_BEGIN');click();dismiss()
+                    -- A delivery for another item cannot spend the pending click.
+                    openerGUID='Item-1-0-4000000000000001';itemID=8383;book.pages={'Other text'}
+                    t:Event('ITEM_TEXT_READY');step(.4);assert(not next(entry.pages))
+                    openerGUID='Item-1-0-4000000000000002';itemID=15790;book.pages={words}
+                    t:Event('ITEM_TEXT_READY');step(.4);close()
+                    j=ns.CreateLoreJournal(saved);local e=j:Get(entry.id)
+                    assert(e.pages[1] and e.pages[1].raw==words,t:GetStatus())
+                    assert(e.identity=='item:15790' and e.subtype=='Quest item' and e.pages[1].personallyViewed)
+                    assert(#j:List()==1 and j:WritingSummary(e).complete)
+                    assert(not ns.CreateLoreTooltips(j,settings):Status(title,15790,'item'))
+                ''')
+
+    def test_status_command_observes_the_reader_without_consuming_a_click(self):
+        lua = click_client()
+        lua.execute('''
+            SlashCmdList={};local hints=t.tooltips
+            t=ns.CreateLoreTracking(j,settings);t.tooltips=hints
+            local event=t.frame:GetScript('OnEvent')
+            local lines={}
+            function print(...)
+                local values={...};for i,v in ipairs(values) do values[i]=tostring(v) end
+                lines[#lines+1]=table.concat(values,' ')
+            end
+            showSource(enumItem,15790,'Studies in Spirit Speaking');local e=writing()
+            click();dismiss();book.pages={'Private diagnostic sentinel'}
+            event(t.frame,'ITEM_TEXT_BEGIN');book.page=1
+            assert(SLASH_AFBLORESTATUS1=='/afblorestatus')
+            local rev=j.revision;SlashCmdList.AFBLORESTATUS()
+            assert(j.revision==rev and not next(e.pages) and not t.active.bound)
+            event(t.frame,'ITEM_TEXT_READY');step(.4);SlashCmdList.AFBLORESTATUS()
+            local report=table.concat(lines,' ')
+            assert(report:find('BEGIN,READY',1,true) and report:find('item:15790',1,true))
+            assert(report:find('bytes '..#book.pages[1],1,true) and not report:find(book.pages[1],1,true))
+            assert(e.pages[1].raw==book.pages[1] and j:WritingSummary(e).complete)
+        ''')
+
     def test_pariahs_instructions_is_listed_on_hover_and_filled_after_reload(self):
         lua = click_client()
         lua.execute("""

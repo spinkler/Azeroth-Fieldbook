@@ -331,6 +331,18 @@ function ns.FieldbookUI.DeletePanel(parent,shell,title,typed)
     p:Hide();return p
 end
 
+-- Standalone map controls can use the same paper before the book is built.
+local function applyBackgroundLayer(layer,brightness,darkMode)
+    local red,green,blue=layer.red,layer.green,layer.blue
+    layer.texture:SetDesaturated(darkMode)
+    if darkMode and not layer.fixedStyle then
+        brightness=brightness*0.34
+        green,blue=red,red
+    end
+    layer.texture:SetVertexColor(red*brightness,green*brightness,blue*brightness)
+end
+ns.FieldbookUI.ApplyBackgroundLayer=applyBackgroundLayer
+
 function ns.CreateFieldbookShell(settings)
     settings=settings or {}
     local shell={sections={}, order={}}
@@ -470,34 +482,21 @@ function ns.CreateFieldbookShell(settings)
         local darkMode = settings.getDarkMode and settings.getDarkMode() or false
         ns.FieldbookDarkMode=darkMode==true
         local backgroundLayers = {}
-        local function applyBackgroundLayer(layer)
-            local brightness = backgroundBrightness
-            local red, green, blue = layer.red, layer.green, layer.blue
-            layer.texture:SetDesaturated(darkMode)
-            if not layer.fixedStyle then
-                if darkMode then
-                    -- Match the Locations parchment at every slider position.
-                    brightness = brightness * 0.34
-                    green, blue = red, red
-                end
-            end
-            layer.texture:SetVertexColor(red * brightness, green * brightness, blue * brightness)
-        end
         addBackgroundLayer = function(texture, red, green, blue, fixedStyle)
             local layer = { texture = texture, red = red, green = green, blue = blue, fixedStyle = fixedStyle }
             backgroundLayers[#backgroundLayers + 1] = layer
-            applyBackgroundLayer(layer)
+            applyBackgroundLayer(layer,backgroundBrightness,darkMode)
         end
         function book:SetDarkMode(enabled)
             darkMode = enabled == true
             ns.FieldbookDarkMode=darkMode
             for texture,colour in pairs(dividerColours) do applyDividerColour(texture,colour) end
-            for _, layer in ipairs(backgroundLayers) do applyBackgroundLayer(layer) end
+            for _, layer in ipairs(backgroundLayers) do applyBackgroundLayer(layer,backgroundBrightness,darkMode) end
         end
         function book:SetBackgroundBrightness(value)
             backgroundBrightness = math.max(0.5, math.min(1.5, tonumber(value) or 1))
             for _, layer in ipairs(backgroundLayers) do
-                applyBackgroundLayer(layer)
+                applyBackgroundLayer(layer,backgroundBrightness,darkMode)
             end
         end
         book:SetBackdrop({bgFile="Interface\\DialogFrame\\UI-DialogBox-Background", edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border", tile=true, tileSize=32, edgeSize=24, insets={left=8,right=8,top=8,bottom=8}})

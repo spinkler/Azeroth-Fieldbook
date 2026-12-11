@@ -10,7 +10,7 @@ class BestiaryOverlayTests(unittest.TestCase):
             with self.subTest(children_first=children_first):
                 lua = new_ui_client([
                     'CreatureLocations.lua', 'LocationGeometry.lua',
-                    'CreatureLocationsWindow.lua',
+                    'CreatureLocationOverlay.lua', 'CreatureLocationsWindow.lua',
                     'SharingReport.lua', 'BestiaryJournal.lua', 'Scrollbars.lua',
                     'ActionButtons.lua', 'BestiaryCombatLog.lua', 'FieldbookShell.lua', 'BestiaryPages.lua',
                     'BestiaryBook.lua'])

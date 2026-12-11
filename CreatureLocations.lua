@@ -242,12 +242,22 @@ function locations.BorderCheck(force,lookup)
     if finite(at,0,1e12) then borderCache={at=at,result=result} end
     return result
 end
+local function observationBlock(unit,guid,result)
+    if read(UnitGUID,unit)~=guid then return "creature identity changed" end
+    if read(UnitIsDead,unit)~=false then return "living creature required" end
+    -- A pursuing creature can be far from home. Require a readable negative
+    -- combat flag for the NPC, regardless of the player's own combat state.
+    local combat=read(UnitAffectingCombat,unit)
+    if combat==true then result.inCombat=true;return "creature in combat" end
+    if combat~=false then return "creature combat state unavailable" end
+end
 function locations.CheckObservation(unit,guid,force)
     local result={allowed=false,reason="creature unavailable"}
     if not public(unit) then return result end
     if unit~="target" and unit~="mouseover" then return result end
-    if not name(guid) or read(UnitGUID,unit)~=guid then return result end
-    if read(UnitIsDead,unit)~=false then result.reason="living creature required";return result end
+    if not name(guid) then return result end
+    local blocked=observationBlock(unit,guid,result)
+    if blocked then result.reason=blocked;return result end
     local nearby,range=locations.Nearby(unit)
     result.range=range
     if not nearby and not force then result.reason="no positive proximity check";return result end
@@ -256,9 +266,11 @@ function locations.CheckObservation(unit,guid,force)
     if not nearby then result.reason="no positive proximity check";return result end
     if not border.allowed then result.reason=border.reason;return result end
     local sample=locations.Observation()
-    if not sample or (sample.point.x==0 and sample.point.y==0) or sample.mapID~=border.map.mapID or read(UnitGUID,unit)~=guid then
-        result.reason="identity or map changed";return result
+    if not sample or (sample.point.x==0 and sample.point.y==0) or sample.mapID~=border.map.mapID then
+        result.reason="position unavailable or map changed";return result
     end
+    blocked=observationBlock(unit,guid,result)
+    if blocked then result.reason=blocked;return result end
     result.allowed=true;result.reason="within 40 yards; "..border.reason
     sample.zoneID,sample.zoneName=border.zone.mapID,border.zone.name
     return result,sample
@@ -272,8 +284,8 @@ function locations.SetPrototypeLookup(mode)
 end
 function locations.ReportPrototype(say,journal)
     say("Creature location live test: "..(locations.prototypeEnabled and "recording on (default)" or "recording paused until /reload"))
-    say("Probe revision 7: positive range <=40 yards; all 25 samples within 42 yards must agree. Uniform overlaps require the live zone to confirm the player map.")
-    say("Automatic target/mouseover observations. No retries or surveying; kills do not record locations.")
+    say("Probe revision 9: positive range <=40 yards; all 25 samples within 42 yards must agree. Uniform overlaps require the live zone to confirm the player map.")
+    say("Each individual can qualify once while remembered. Seeing it fight excludes further locations even after combat ends. Kills do not record locations.")
     if journal then
         local stats=journal.prototypeLocationStats
         say("Prototype writes this session: "..(stats and stats.added or 0).." points added; "..(stats and stats.refreshed or 0).." points refreshed")
@@ -300,8 +312,15 @@ function locations.ReportPrototype(say,journal)
         end
     end
     for _,unit in ipairs({"target","mouseover"}) do
-        local result=locations.CheckObservation(unit,read(UnitGUID,unit),true)
-        say(unit..": "..(result.allowed and "PASS: " or "SKIP: ")..result.reason)
+        local guid=read(UnitGUID,unit)
+        local result=locations.CheckObservation(unit,guid,true)
+        if result.allowed and journal and journal.HasCombatSighting and journal:HasCombatSighting(guid) then
+            say(unit..": SKIP: previously seen in combat")
+        elseif result.allowed and journal and journal.HasMappedGUID and journal:HasMappedGUID(guid) then
+            say(unit..": SKIP: already mapped this individual")
+        else
+            say(unit..": "..(result.allowed and "PASS: " or "SKIP: ")..result.reason)
+        end
         if result.range then
             say("  Item 4945 (40 yd): "..result.range.item40.."; item 18904 (35 yd fallback): "..result.range.item
                 .."; interaction 4 (~28 yd): "..result.range.interact)
@@ -327,6 +346,27 @@ function locations.ReportPrototype(say,journal)
 end
 local function count(values) local n=0;for _ in pairs(values) do n=n+1 end;return n end
 local function field(mode) return mode=="observations" and "observationLocations" or "killLocations" end
+-- A combat or journal edit elsewhere need not retriangulate the displayed map.
+local mapRevisions=setmetatable({},{__mode="k"})
+local function mapChanged(map) mapRevisions[map]=(mapRevisions[map] or 0)+1 end
+function locations.MapData(entry,mapID,mode)
+    local maps=entry and entry[field(mode)]
+    local map=maps and maps[mapID]
+    return map,map and mapRevisions[map]
+end
+function locations.DefaultTrackingMode(entry,mapID,preferred)
+    local function hasPositions(maps)
+        if mapID then
+            local map=maps and maps[mapID]
+            return map and map.points and next(map.points)
+        end
+        for _,map in pairs(maps or {}) do
+            if map.points and next(map.points) then return true end
+        end
+    end
+    return entry and (preferred=="observations" or not hasPositions(entry.killLocations)) and hasPositions(entry.observationLocations)
+        and "observations" or "kills"
+end
 function locations.RememberMap(entry,map,mode)
     if not entry or not map then return end
     local key=field(mode)
@@ -342,6 +382,7 @@ function locations.RememberMap(entry,map,mode)
     for _,key in ipairs({"name","width","height"}) do
         if map[key] and saved[key]~=map[key] then saved[key]=map[key];changed=true end
     end
+    if changed then mapChanged(saved) end
     return saved,changed
 end
 function locations.TrimPoints(points)
@@ -364,6 +405,7 @@ function locations.Record(entry,sample,mode)
     saved.points[key]={x=p.x,y=p.y,seenAt=p.seenAt,
         approximate=p.approximate and (not previous or previous.approximate) or false}
     if not previous and count(saved.points)>locations.MAX_POINTS then locations.TrimPoints(saved.points) end
+    mapChanged(saved)
     return true
 end
 function locations.Merge(target,source,mode)
@@ -376,6 +418,7 @@ function locations.Merge(target,source,mode)
                     approximate=p.approximate and (not old or old.approximate) or false}
             end
             locations.TrimPoints(saved.points)
+            mapChanged(saved)
         end
     end
 end

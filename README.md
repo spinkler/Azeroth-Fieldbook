@@ -1,4 +1,4 @@
-# Azeroth Fieldbook 0.52.2 (Pre-1.0)
+# Azeroth Fieldbook 0.53.0 (Pre-1.0)
 
 Bestiary Options includes a master AFB tooltip switch (on by default) and separate
 spell observation/ID chat feedback (off by default). Player debuffs and Loss of
@@ -67,6 +67,9 @@ Object dialogue readers such as **Draconic for Dummies** also archive their
 displayed text as writings. Draconic for Dummies is a complete single-page reader;
 other object readers retain unconfirmed page boundaries.
 **Record… > Capture / retry current text** works when automatic archiving is disabled.
+If an open book stays **Unread**, run `/afblorestatus` before reloading. Local
+chat shows the recent reader events, source ID, current page and text length,
+along with the Chronicle’s capture status and settings.
 
 In the default **Open Mail** window, choose **Copy** beside **Reply** to save the
 letter with its subject and sender. Look for the envelope in the Chronicle’s
@@ -435,8 +438,8 @@ validation](tests/ATLAS.md) for limits, sharing contracts and the live-client ch
 
 The two checkboxes at the bottom of the Compendium independently show recorded
 nodes on the **world map** and **minimap**. Both default to off and are saved per
-character. World-map icons appear on the recorded zone's map; minimap icons show
-nearby positions and follow movement, zoom and rotation. Hover an icon for its
+character. World map markers appear in the recorded zone. Minimap markers show
+nearby positions and follow movement, zoom and rotation. Hover a marker for its
 resource name and approximate coordinates. These are historical positions, not
 live node availability. Minimap pins hide when position or view-radius information
 is unavailable. Dense maps display up to 512 recent world-map positions and 128
@@ -444,6 +447,12 @@ nearest minimap positions; all recorded positions remain in the journal and its
 per-resource Locations view. The main window's **Options** cog is accessible from every section. Every section
 also has a **? Help** button in the same title-bar position with instructions for
 the active journal.
+
+The world map uses green dots for herbs and gold dots for ore by default.
+Under **Options → General → Appearance**, turn on **Use herb and ore icons instead
+of dots on the world map** to show each item's icon, including for selections in
+the Gatherer's drawer. If the item icon is unavailable, the map uses the Herbalism
+or Mining icon. The minimap and the Compendium's **Locations** view keep their dots.
 
 The gathering journal starts empty. Mouse over a herb or mineral to discover
 its name, type and zone from its readable world-object tooltip, even without
@@ -521,7 +530,7 @@ Install the addon as `Interface/AddOns/AzerothFieldbook` and enable
 
 - `/fieldbook` or `/fieldbook book` toggles the journal, reopening its last section.
 - The minimap button opens or closes the journal; its visibility is optional.
-- On a zone map, click the paw for creatures or the coin for merchants and services recorded in that zone. Click the same button again to close the Fieldbook. If you browse another zone, the next click shows that zone instead. Right-click the journal’s filter button to clear the zone. The map stays open by default. Under **Options > General > Appearance**, you can hide either button or enable **Close map when opening a journal**.
+- On a zone map, left-click the **Bestiary**, **Merchant’s Ledger** or **Gatherer's Compendium** button to browse the zone in one shared drawer. Right-click a button to open its full journal for that zone. Repeat the right-click for the same zone to close the Fieldbook. Under **Options > General > Appearance**, you can hide each map button independently or enable **Close map when opening a journal**.
 - `/bestiary` remains available as a compatibility alias.
 - The Bestiary starts on its title page each session. After selecting a creature,
   reopening the book or returning to its tab keeps that entry and unfinished inputs.
@@ -666,7 +675,42 @@ Restores are available outside combat and need no reload to take effect.
 parchment scrollbar styling as Help and Options. **Filter: Rank** and **Observed
 offenses** use compact windows with comfortably spaced controls.
 
+## World map drawer
+
+The drawer slides out on the left below the map header. Click another journal’s
+button to switch lists in place. Each list keeps its own search and filters.
+Left-click a row to show its recorded locations, click it again to clear them,
+or right-click to open that entry in the full journal.
+
+- **Bestiary** shows the same observation and kill overlays as **Locations**.
+- **Merchant’s Ledger** lists merchants, trainers and other services. Filter by
+  role, contact source, favourites, recipes or duplicates. Small icons mark
+  the selected contact’s recorded stops. Hover for coordinates and source.
+- **Gatherer's Compendium** lists herbs and minerals with at least one recorded
+  position on the map you’re viewing. Each row shows the gathered item's icon,
+  or the profession icon when the item is unknown. You can select several at once.
+  Click a resource to toggle its gold highlight and checkmark. Selections stay
+  active while you search or filter the list. **Clear All** deselects every
+  resource, including hidden rows, and keeps your search and filters. The map
+  uses your choice of dots or item icons under **Options → General → Appearance**.
+  Hover-only discoveries remain in the full Compendium. If the selection
+  exceeds 512 markers, the map shares that limit across the selected resources,
+  showing the most recent positions for each.
+
+The drawer temporarily limits each world-map layer to the selected contact or
+resources. Clearing the selection restores the usual **Merchants** or **Nodes**
+filter. The minimap stays unchanged. Closing and reopening the map in the same
+session restores the drawer. Changing zones clears the selected overlay.
+
 ## Bestiary
+
+Search the Bestiary drawer by name or filter by creature type, rank and pending review.
+The list shows faction and rank icons alongside each creature’s level range.
+WoW colours each end of the range by difficulty relative to your level.
+The parchment follows **Dark Mode** and **Background brightness**.
+**Tracking** switches between observations and historical kills.
+Reopening the same zone restores your search, filters, scroll position and
+selected overlay. Left-click the active map button again to close the drawer.
 
 **Locations**, beside **Notes**, opens the selected creature's zone map.
 It starts at the book's right edge with aligned tops and follows **Always attempt
@@ -684,32 +728,40 @@ under the live-test rule below. The selected layer is saved per character, and
 existing saved locations remain intact.
 
 Nearby creature location recording is **enabled automatically after reload for
-live testing**. A living creature needs a positive range check of 40 yards or
-less. The Bestiary checks your position and eight directions at 14, 28 and 42
+live testing**. The creature must be alive, out of combat and positively confirmed
+within 40 yards. If WoW hides the creature's combat state, the Bestiary skips
+the location. Your own combat state does not affect this check.
+The Bestiary checks your position and eight directions at 14, 28 and 42
 yards. All 25 samples must resolve to one zone. If they consistently resolve
 to a neighbouring zone, the Bestiary records your player map's enclosing zone
 only when the game's live zone name confirms it. Mixed or unreadable samples
 skip the observation. No surveying or debug commands are required.
 Clicking a creature still creates its entry even when location recording is
-suppressed. The first qualified observation per creature and zone each session
-announces **New Location Observed** when creature announcements are enabled,
-including already known zones and saved points. When the entry is discovered at
-the same time, its discovery message includes the zone without a separate
-location notice. Further captures stay silent.
+suppressed. A newly recorded zone announces **New Location Observed** when
+creature announcements are enabled. Saved zones stay silent after reload.
+If you discover the creature and the zone together, the discovery message
+includes the zone. Further captures in that zone stay silent.
 Kills never add zones, subzones or coordinates; saved history remains available.
 
-Location capture is separate from the ordinary creature/combat scan: at most one
-attempt per second per creature. After an accepted capture, you must move about
-10 yards or change maps before range and border checks run again. Stationary
-captures perform no repeated border sampling or point writes. New captures use
-the current position's guard; an old safe result is never reused after moving.
+The Bestiary remembers up to 2,048 recent individuals until reload. Each can
+contribute one observation. Once the Bestiary sees an individual in combat,
+it skips that individual's location for as long as it remembers the sighting.
+This includes the run back after combat ends and the time spent back at its
+spawn point. A point recorded before the fight stays intact. Another individual
+of the same creature type can still add a point. Saved map points survive reload.
+
+The Bestiary attempts location capture at most once per second per entry.
+After a successful observation, move about 10 yards or change maps to record a
+different individual. An unreadable combat state or a failed range or zone check
+can be retried. New captures check the current position after movement.
 Previously saved points are not refreshed just to update their timestamps.
 Point history is sorted for eviction only when adding beyond its 256-point limit.
 
 `/fieldbook debug locations off` pauses nearby observation locations until the
 next reload; `on` resumes them. Saved points are retained. The optional
-`/fieldbook debug locations` report shows range evidence, the fixed guard and
-actual added/refreshed point totals, including existing creatures. It is read-only
+`/fieldbook debug locations` report explains when combat or a previous sighting
+blocks recording. It also shows range checks, zone samples and the number of
+points added or refreshed, including for existing creatures. It is read-only
 and also works without a selected creature. `zone` (default) or `continent`
 selects the lookup map until reload. The report no longer runs bypass comparisons,
 world-coordinate comparisons or wider compass probes.
@@ -1061,11 +1113,15 @@ asks for confirmation before erasing the saved spell rows. The live feed expires
 on reload or logout.
 
 The **Spell ID window** shows only populated sections and grows upward from its
-bottom edge. Caster names appear when available; unknown casters leave no extra
-line. Right-click a section to dismiss it. Creature locking governs suppression,
-including restricted spell IDs. Spell blacklisting is unavailable because the
-client restricts so many IDs that matching them would behave inconsistently.
+bottom edge. Caster names appear when available. Right-click a section to dismiss
+it. Creature locking can suppress observations even when spell IDs are restricted.
 Empty windows retain the header unless auto-faded.
+
+**Options → General → Spell ID window → Ignore Dazed (spell ID 1604)** starts on.
+Many creatures can daze you with a melee hit. When WoW reveals that ID, the
+Bestiary skips the effect in the spell displays, **Saved spells** and automatic
+ability recording. The filter leaves other spell IDs, restricted IDs and
+previously saved records alone. You can still add Dazed manually.
 
 For development, **Options → Tooltips and cast IDs → Highlight restricted data
 in pink** marks restricted fields in the observed spell-ID window, Last Spell ID

@@ -53,12 +53,16 @@ local function freeSlots(map,viewport,ownButtons,count)
     return offsets
 end
 
-function ns.InitializeWorldMapJournalButtons(journal,shell)
-    local map,viewport,layout,zone
+function ns.InitializeWorldMapJournalButtons(journal,shell,ledger,gathering)
+    local map,viewport,layout,zone,drawer
     local ownButtons,active={},{}
     local shortcuts={
-        {section="bestiary",name="AzerothFieldbookWorldMapBestiaryButton",subjects="creatures",setting=journal.GetWorldMapBestiaryButton},
-        {section="merchants",name="AzerothFieldbookWorldMapMerchantButton",subjects="merchants and services",setting=journal.GetWorldMapMerchantButton},
+        {section="bestiary",name="AzerothFieldbookWorldMapBestiaryButton",setting=journal.GetWorldMapBestiaryButton,
+            journal=journal,subject="creature",plural="creatures",entryKey="creatureID"},
+        {section="merchants",name="AzerothFieldbookWorldMapMerchantButton",setting=journal.GetWorldMapMerchantButton,
+            journal=ledger and ledger.journal,pins=ledger and ledger.mapPins,subject="merchant",plural="contacts",entryKey="contactID"},
+        {section="gathering",name="AzerothFieldbookWorldMapGatheringButton",setting=journal.GetWorldMapGatheringButton,
+            journal=gathering and gathering.journal,pins=gathering and gathering.mapPins,subject="gathering",plural="resources",entryKey="resourceID"},
     }
     local function enabled(shortcut)
         return not ns.InitializationBlocked and shell:IsSectionEnabled(shortcut.section) and shortcut.setting(journal)
@@ -72,20 +76,41 @@ function ns.InitializeWorldMapJournalButtons(journal,shell)
     local function hideTooltip(button)
         if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
     end
+    local function openJournal(section,context)
+        if not shell:ShowSection(section,context) then return end
+        if journal:GetCloseMapOnJournalOpen() then
+            HideUIPanel(map)
+        else
+            shell:GetFrame():Raise()
+        end
+    end
+    local function openEntry(shortcut,id)
+        -- A deleted or newly excluded entry can still have a row until the next refresh.
+        if not enabled(shortcut) then return end
+        if shortcut.section=="bestiary" then
+            if not journal:GetCreatureName(id) or journal:IsFactionAffiliated(id) then return end
+        elseif shortcut.section=="merchants" then
+            if not shortcut.journal:Get(id) then return end
+        elseif not shortcut.journal.entries[id] then return end
+        openJournal(shortcut.section,{[shortcut.entryKey]=id})
+    end
     local function tooltip(button)
         local shortcut=ownButtons[button]
         if not zone or not shortcut then return end
         GameTooltip:SetOwner(button,"ANCHOR_RIGHT")
-        GameTooltip:SetText("Azeroth Fieldbook • "..shell.sections[shortcut.section].definition.title)
+        GameTooltip:SetText("Azeroth Fieldbook • "..shortcut.title)
+        local current=drawer and drawer.open and drawer.shortcut==shortcut
+        GameTooltip:AddLine(current and "Left-click to close the drawer and clear the overlay."
+            or "Left-click to open the "..shortcut.subject.." drawer for "..zone..".",1,0.82,0.35,true)
         if showingZone(shortcut,zone) then
-            GameTooltip:AddLine("Already showing "..zone..". Click to close Azeroth Fieldbook.",1,1,1,true)
+            GameTooltip:AddLine("Already showing "..zone..". Right-click to close Azeroth Fieldbook.",1,1,1,true)
         else
-            GameTooltip:AddLine("Click to see "..shortcut.subjects.." recorded in "..zone..".",1,1,1,true)
+            GameTooltip:AddLine("Right-click to open the "..shortcut.title.." for "..zone..".",1,1,1,true)
         end
         GameTooltip:Show()
     end
     local function place()
-        local offsets=freeSlots(map,viewport,ownButtons,#active)
+        local offsets=#active>0 and freeSlots(map,viewport,ownButtons,#active)
         for i,button in ipairs(active) do
             local offset=offsets[i]
             if offset and offset~=button.lastTop then
@@ -95,6 +120,16 @@ function ns.InitializeWorldMapJournalButtons(journal,shell)
             button.lastTop=offset
             button:SetShown(offset~=nil)
         end
+        -- Resolve the drawer after the map and shortcut visibility have settled.
+        -- A reopened map can briefly have no zone or no room for the button.
+        if not drawer or not (drawer:IsShown() or drawer.suspended) then return end
+        local current=drawer.shortcut
+        if not enabled(current) then drawer:Close(true)
+        elseif not map:IsShown() then drawer:Suspend()
+        elseif zone and current.button:IsShown() then
+            if drawer.suspended then drawer:Open(current,map:GetMapID(),zone)
+            elseif drawer.open then drawer:Refresh(map:GetMapID(),zone) end
+        elseif not drawer.suspended then drawer:Close(true) end
     end
     local function refresh()
         if not layout then return end
@@ -107,11 +142,9 @@ function ns.InitializeWorldMapJournalButtons(journal,shell)
             end
         end
         layout:SetShown(#active>0)
-        if #active>0 then
-            place()
-            for _,button in ipairs(active) do
-                if button:IsShown() and GameTooltip:IsOwned(button) then tooltip(button) end
-            end
+        place()
+        for _,button in ipairs(active) do
+            if button:IsShown() and GameTooltip:IsOwned(button) then tooltip(button) end
         end
     end
     ns.RefreshWorldMapJournalButtons=refresh
@@ -119,9 +152,10 @@ function ns.InitializeWorldMapJournalButtons(journal,shell)
         local button=CreateFrame("Button",shortcut.name,viewport)
         ownButtons[button]=shortcut
         shortcut.button=button
+        shortcut.title=shell.sections[shortcut.section].definition.title
         button:SetSize(SIZE,SIZE)
         button:SetFrameStrata("HIGH")
-        button:RegisterForClicks("LeftButtonUp")
+        button:RegisterForClicks("LeftButtonUp","RightButtonUp")
         local icon=button:CreateTexture(nil,"ARTWORK")
         icon:SetSize(21,21)
         icon:SetPoint("CENTER")
@@ -138,21 +172,25 @@ function ns.InitializeWorldMapJournalButtons(journal,shell)
         button:SetScript("OnEnter",tooltip)
         button:SetScript("OnLeave",hideTooltip)
         button:SetScript("OnHide",hideTooltip)
-        button:SetScript("OnClick",function()
+        button:SetScript("OnClick",function(_,mouseButton)
             local name=enabled(shortcut) and currentZone()
             if not name then return end
-            if showingZone(shortcut,name) then
+            if mouseButton~="RightButton" then
+                if not drawer then
+                    drawer=ns.CreateWorldMapJournalDrawer(map,journal,SIZE+2*GAP,openEntry)
+                    ownButtons[drawer]=true
+                end
+                if drawer.open and drawer.shortcut==shortcut then drawer:Close()
+                else drawer:Open(shortcut,map:GetMapID(),name) end
                 hideTooltip(button)
+                return
+            end
+            hideTooltip(button)
+            if showingZone(shortcut,name) then
                 shell:Hide()
                 return
             end
-            if not shell:ShowSection(shortcut.section,{zone=name}) then return end
-            if journal:GetCloseMapOnJournalOpen() then
-                HideUIPanel(map)
-            else
-                hideTooltip(button)
-                shell:GetFrame():Raise()
-            end
+            openJournal(shortcut.section,{zone=name})
         end)
     end
     local loader=CreateFrame("Frame")
@@ -162,7 +200,7 @@ function ns.InitializeWorldMapJournalButtons(journal,shell)
         loader:UnregisterEvent("ADDON_LOADED")
         viewport=map.ScrollContainer
         for _,shortcut in ipairs(shortcuts) do
-            if shell.sections[shortcut.section] then
+            if shortcut.journal and shell.sections[shortcut.section] then
                 createButton(shortcut)
                 ns.RegisterSectionVisibilityListener(shortcut.section,refresh)
             end

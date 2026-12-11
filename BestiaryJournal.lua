@@ -1,5 +1,8 @@
 local _, ns = ...
 
+ns.BestiaryFilterTypes = { "Beast", "Humanoid", "Dragonkin", "Demon", "Elemental", "Giant", "Undead", "Mechanical", "Critter", "Aberration", "Other" }
+ns.BestiaryFilterRanks = { "Elite", "Rare", "Rare Elite", "World Boss" }
+
 ns.TrackingSections = {{"bestiary","Bestiary"},{"gathering","Gatherer's Compendium"},
     {"atlas","Traveller's Atlas"},{"angling","Angler's Almanac"},{"ledger","Merchant's Ledger"},
     {"treasure","Treasure Journal"},{"lore","Lorekeeper's Chronicle"}}
@@ -14,6 +17,11 @@ function ns.ValidTrackingSections(value)
     local known={};for _,section in ipairs(ns.TrackingSections) do known[section[1]]=true end
     for key,enabled in pairs(value) do if not known[key] or type(enabled)~="boolean" then return false end end
     return true
+end
+
+-- Only the universal melee daze has this ID. Other spells can share its name.
+function ns.ShouldIgnoreBestiarySpell(db, spellID)
+    return db.ignoreDazed ~= false and not (issecretvalue and issecretvalue(spellID)) and spellID == 1604
 end
 
 -- The saved Fieldbook choice owns startup intent; the CVar is client-wide.
@@ -130,14 +138,16 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
     local function clearSightings()
         seenGUIDs, seenOrder, nextSeen = {}, {}, 1
     end
-    local function rememberSighting(guid, id)
-        if seenGUIDs[guid] then return false end
+    -- Counting a sighting and accepting a map position are independent. Both
+    -- use the same bounded, session-only history, including for locked entries.
+    local function sightingFor(guid, id)
+        if seenGUIDs[guid] then return seenGUIDs[guid] end
         local previous = seenOrder[nextSeen]
         if previous and seenGUIDs[previous.guid] == previous then seenGUIDs[previous.guid] = nil end
         local observed = { guid = guid, id = id }
         seenGUIDs[guid], seenOrder[nextSeen] = observed, observed
         nextSeen = nextSeen % sightingLimit + 1
-        return true
+        return observed
     end
     local killedGUIDs = {}
     local killInstances = {}
@@ -790,6 +800,14 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         db.showWorldMapMerchantButton=enabled==true
         if ns.RefreshWorldMapJournalButtons then ns.RefreshWorldMapJournalButtons() end
     end
+    function journal:GetWorldMapGatheringButton() return db.showWorldMapGatheringButton~=false end
+    function journal:SetWorldMapGatheringButton(enabled)
+        db.showWorldMapGatheringButton=enabled==true
+        if ns.RefreshWorldMapJournalButtons then ns.RefreshWorldMapJournalButtons() end
+    end
+    function journal:GetWorldMapGatheringIcons() return db.worldMapGatheringIcons==true end
+    function journal:SetWorldMapGatheringIcons(enabled) db.worldMapGatheringIcons=enabled==true end
+    ns.UseWorldMapGatheringIcons=function() return journal:GetWorldMapGatheringIcons() end
     function journal:GetCloseMapOnJournalOpen() return db.closeMapOnJournalOpen==true end
     function journal:SetCloseMapOnJournalOpen(enabled) db.closeMapOnJournalOpen=enabled==true end
     function journal:GetMapClickNavigation() return db.mapClickNavigation~=false end
@@ -822,15 +840,19 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         db.displayCastIDs = enabled == true
         if ns.CastIDs then ns.CastIDs:SetEnabled(db.displayCastIDs) end
     end
+    function journal:ShouldIgnoreSpell(spellID)
+        return ns.ShouldIgnoreBestiarySpell(db, spellID)
+    end
     function journal:GetSpellIDWindowOption(key)
-        if key == "displaySpellIDWindow" then return db[key] ~= false end
+        if key == "displaySpellIDWindow" or key == "ignoreDazed" then return db[key] ~= false end
         if key == "spellIDWindowAlpha" then return tonumber(db[key]) or 0.35 end
         return db[key] == true
     end
     function journal:SetSpellIDWindowOption(key, value)
         if key == "spellIDWindowAlpha" then
             db[key] = math.max(0, math.min(1, tonumber(value) or 0.35))
-        elseif key == "highlightRestrictedData" or key == "displaySpellIDWindow" or key == "displayHoveredAuraSnapshots" or key == "spellIDWindowLocked" or key == "spellIDWindowIndefinite" or key == "spellIDWindowAutoFade" then
+        elseif key == "highlightRestrictedData" or key == "displaySpellIDWindow" or key == "displayHoveredAuraSnapshots"
+            or key == "spellIDWindowLocked" or key == "spellIDWindowIndefinite" or key == "spellIDWindowAutoFade" or key == "ignoreDazed" then
             db[key] = value == true
         else return end
         if ns.SpellIDWindow then ns.SpellIDWindow:ApplySettings() end
@@ -1016,9 +1038,30 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         end
     end
     local locationCapture=setmetatable({}, {__mode="k"})
+    function journal:HasMappedGUID(guid)
+        local sighting=str(guid) and seenGUIDs[guid]
+        return sighting and sighting.mapped==true or false
+    end
+    local function rememberCombat(unit,guid,id)
+        -- An evading NPC can drop combat long before reaching home. Keep this
+        -- evidence with the individual sighting, separate from kill evidence
+        -- and any valid point already saved for the creature.
+        local sighting=seenGUIDs[guid]
+        if sighting and sighting.seenInCombat then return end
+        if creatureID(guid)==id and read(UnitGUID,unit)==guid then
+            sightingFor(guid,id).seenInCombat=true
+        end
+    end
+    function journal:HasCombatSighting(guid)
+        local sighting=str(guid) and seenGUIDs[guid]
+        return sighting and sighting.seenInCombat==true or false
+    end
     local function prototypeObservation(self,entry,unit,guid,observation)
         local L=ns.CreatureLocations
         if not L or not L.prototypeEnabled then return end
+        -- Switching targets, hovering the same spawn or crossing a zone must
+        -- not produce a trail, even if the creature is no longer in combat.
+        if self:HasMappedGUID(guid) or self:HasCombatSighting(guid) or creatureID(guid)~=entry.id then return end
         local at=now()
         if not at then return end
         local state=locationCapture[entry]
@@ -1026,17 +1069,23 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         state=state or {};locationCapture[entry]=state;state.at=at
         -- Location capture has its own cadence. Ordinary creature/combat scans
         -- continue, but do no range or border work for stationary captures.
-        local candidate=L.Observation()
-        if not candidate then return end
         local last=state.last
-        if last and last.mapID==candidate.mapID then
-            if not candidate.width or not candidate.height then return end
-            local dx=(candidate.point.x-last.point.x)*candidate.width/10000
-            local dy=(candidate.point.y-last.point.y)*candidate.height/10000
-            if dx*dx+dy*dy<100 then return end
+        if last then
+            local candidate=L.Observation()
+            if not candidate then return end
+            if last.mapID==candidate.mapID then
+                if not candidate.width or not candidate.height then return end
+                local dx=(candidate.point.x-last.point.x)*candidate.width/10000
+                local dy=(candidate.point.y-last.point.y)*candidate.height/10000
+                if dx*dx+dy*dy<100 then return end
+            end
         end
-        local _,sample=L.CheckObservation(unit,guid)
+        local result,sample=L.CheckObservation(unit,guid)
+        if result.inCombat then rememberCombat(unit,guid,entry.id) end
         if not sample then return end
+        -- Even a previously saved coordinate fixes this individual's location.
+        -- Failed range and map checks leave it eligible for a later observation.
+        sightingFor(guid,entry.id).mapped=true
         state.last=sample
         observation.locationQualified=true
         local zone=sample.zoneName
@@ -1090,10 +1139,19 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         }
         local liveGUID = read(UnitGUID, unit)
         if sourceGUID and liveGUID ~= sourceGUID then return end
+        local locationGUID
         if str(liveGUID) and read(UnitIsDead, unit) == false then
             observeInstance(id, liveGUID, now())
             local observed = killInstances[liveGUID]
-            if observed and read(UnitAffectingCombat, unit) ~= true then
+            local combat = read(UnitAffectingCombat, unit)
+            -- A fighting target must not take the entry's one-second capture
+            -- slot from a different, peaceful mouseover of the same species.
+            if combat == true then
+                rememberCombat(unit,liveGUID,id)
+            elseif combat == false then
+                locationGUID = liveGUID
+            end
+            if observed and combat ~= true then
                 clearTerminal(liveGUID, observed)
             end
         end
@@ -1112,7 +1170,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
             self:ObserveTameability(unit)
             local _,discovered=self:Ensure(id, false, nil, observation)
             observation.entryAnnouncement=not wasPersonal
-            local zone=prototypeObservation(self,entry,unit,liveGUID,observation)
+            local zone=locationGUID and prototypeObservation(self,entry,unit,locationGUID,observation)
             recordDiscovery(self, self.entries[id], level, zone, observation)
             if not wasPersonal and onEntryAdded then onEntryAdded(entry,discovered,observation,creditFor(id).discovered) end
             return id
@@ -1128,7 +1186,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         self:MarkFactionAffiliation(id, affiliation, questObjective)
         observation.entryAnnouncement=not wasNamed or not wasPersonal
         self:ObserveTameability(unit)
-        local zone=prototypeObservation(self,entry,unit,liveGUID,observation)
+        local zone=locationGUID and prototypeObservation(self,entry,unit,locationGUID,observation)
         recordDiscovery(self, entry, level, zone, observation)
         if entry.confirmed then return id end
         local classification = read(UnitClassification, unit)
@@ -1154,7 +1212,9 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         -- Sightings are transient display statistics, separate from durable
         -- discovery credit and kill replay protection. Bound instance identities
         -- and avoid allocating a new record on every target/mouseover poll.
-        if str(guid) and #guid <= 128 and rememberSighting(guid, id) then
+        local sighting=str(guid) and #guid <= 128 and sightingFor(guid,id)
+        if sighting and not sighting.counted then
+            sighting.counted=true
             entry.sightings = (entry.sightings or 0) + 1
             changed = true
         end
@@ -1470,7 +1530,10 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         if dead == false then
             -- A reset/evade or living reappearance invalidates terminal evidence.
             -- Ordinary live tap/threat/combat observations never authorize kills.
-            if read(UnitAffectingCombat, unit) ~= true then
+            if read(UnitAffectingCombat, unit) == true then
+                -- UNIT_HEALTH can catch a brief fight between regular scans.
+                rememberCombat(unit,guid,observed.id)
+            else
                 clearTerminal(guid, observed)
             end
             return false
@@ -1885,7 +1948,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         local name = read(C_Item and C_Item.GetItemInfo or GetItemInfo, itemID)
         if str(name) then return name:lower() end
     end
-    function journal:List(category, query, reviewOnly, initial, locations, ranks, lootSearchName)
+    function journal:List(category, query, reviewOnly, initial, locations, ranks, lootSearchName, viewedMapID)
         local sortField,descending=self:GetListSort()
         query = (query or ""):lower()
         lootSearchName = lootSearchName or self.GetLootSearchName
@@ -1912,8 +1975,13 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
                 local review = not entry.confirmed
                 for _, ability in pairs(entry.abilities) do if ability.state == "pending" then review = true end end
                 local first = name:sub(1, 1):upper()
-                local locationMatch = not locationFilterActive
-                if locationFilterActive then
+                local locationMatch = not locationFilterActive and not viewedMapID
+                -- A map sample can survive without a matching name in a legacy or locked page.
+                if viewedMapID then
+                    locationMatch = ns.CreatureLocations.MapData(entry,viewedMapID,"kills")
+                        or ns.CreatureLocations.MapData(entry,viewedMapID,"observations")
+                end
+                if not locationMatch and locationFilterActive then
                     for location in pairs(basic.locations or {}) do
                         if locations[location] then locationMatch = true; break end
                     end
@@ -1930,7 +1998,14 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
                     elseif sortField=="maxLevel" then sortValue=self:IsSkull(id) and math.huge or basic.levelMax
                     elseif sortField=="minLevel" then sortValue=basic.levelMin
                     elseif sortField=="firstEncountered" then sortValue=self:GetFirstEncounteredAt(id) end
-                    rows[#rows + 1] = { id = id, name = name, review = review, sortValue=sortValue }
+                    local row={ id = id, name = name, review = review, sortValue=sortValue }
+                    if viewedMapID then
+                        -- Use the same locked or shared details as the book and its filters.
+                        row.category=basic.category
+                        row.levelMin,row.levelMax=basic.levelMin,basic.levelMax
+                        row.personalEncountered=entry.personalEncountered
+                    end
+                    rows[#rows + 1] = row
                 end
             end
         end
