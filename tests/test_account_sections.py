@@ -91,7 +91,8 @@ class AccountSectionTests(unittest.TestCase):
         lua=new_angling();account(lua)
         lua.execute('''
             local a,b={},{}
-            for _,db in ipairs({a,b}) do
+            for i,db in ipairs({a,b}) do
+                px=i*0.25
                 local fish=ns.CreateAnglingJournal(db)
                 local spot=assert(fish:Remember({name='Pier',location=ns.Angling.CurrentLocation(),note='Private note'}))
                 local context=fish:Context(ns.Angling.CurrentLocation(),{source='open',spotID=spot.id},'observed',{effective=10})
@@ -108,6 +109,8 @@ class AccountSectionTests(unittest.TestCase):
             end
             assert(quantity==6)
             local fish=ns.CreateAnglingJournal(merged)
+            local points=fish:CatchPositions(fish:List('catches')[1],101,{})
+            assert(#points==2 and points[1].x~=points[2].x and points[1].quantity==3 and points[2].quantity==3)
             local context=fish:Context(ns.Angling.CurrentLocation(),nil,'observed',{effective=20})
             assert(fish:RecordCatch('new',context,{{itemID=1001,name='Fish',quantity=2}}))
             assert(size(merged.items)==1)

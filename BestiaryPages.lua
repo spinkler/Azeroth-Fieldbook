@@ -406,6 +406,11 @@ local function buildOptionsView(model,options,body,category)
             function(value) if ns.AtlasOptions then ns.AtlasOptions.SetLegacy(value) end end,
             function() options.legacySubzones:SetEnabled(ns.AtlasOptions and ns.AtlasOptions.Writable() or false) end)
         description("Uses less CPU to calculate simpler convex outlines, at the expense of sub-zone detail. Off uses traced fill. Applies to Atlas and the world map.",68)
+        local loginCheck=checkbox("atlasLoginCleanup","Check zone points on login",30,134,470,
+            function() return ns.AtlasOptions and ns.AtlasOptions.GetLoginCleanup() end,
+            function(value) if ns.AtlasOptions then ns.AtlasOptions.SetLoginCleanup(value) end end,
+            function() options.atlasLoginCleanup:SetEnabled(ns.AtlasOptions and ns.AtlasOptions.Writable() or false) end)
+        tooltip(loginCheck,"Check zone points on login","Each zone starts at 1,024 automatic survey points. If cleanup leaves the zone at or above its threshold, the next threshold rises by 128, up to 2,048.")
     end)
     section("Journals","Adventurer's Annals",function()
         button("rebuildTimelineData","Rebuild timeline data",30,30,230,function()

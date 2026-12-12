@@ -98,6 +98,28 @@ Reported waters without such evidence do not acquire a guessed position. Pins
 from reports and approximate positions are labelled; no pin claims a
 pool is live or predicts a respawn. Selection and map state are Almanac-owned.
 
+Selecting an item under **Catches** shows its personal fishing positions on the
+displayed map. Positions within a radius of 0.5 on the 0–100 coordinate scale
+share a dot anchored at a recorded position. The tooltip counts every acquired
+copy of the selected item. Two fish in one slot and three more in another slot
+at the same spot contribute five fish and one catch event. Reopening the window
+adds only newly collected quantities. Positions and quantities persist after the
+detailed history rolls over.
+
+Older summaries retained a total for each item in its source waters and the
+item's last position. Earlier dots counted events. The journal recovers spot
+quantities from retained loot or from the source total when every occurrence
+shares one recorded spot. For waters with unplaced fish, the tooltip also gives
+the full water total and the quantity lacking individual locations.
+
+The Catches zone dropdown uses the Bestiary Locations menu's paged zone buttons
+for recorded catch zones across the active knowledge and source filters.
+Selecting an item narrows the menu to that item's zones. A zone-only record
+remains selectable. The adjacent Current Zone button appears only when the
+player's current zone is in that list and switches the map to it. Reports can
+identify waters, while the personal map dots require coordinates recorded with
+the item and use a thin black outline for contrast.
+
 Tests instantiate the actual Atlas and Almanac builders, compare their map
 dimensions/anchors at three UI scales and three artwork aspect ratios, exercise
 missing artwork, and assert unchanged Atlas saved state and shell size.

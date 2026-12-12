@@ -4,6 +4,8 @@ local A=ns.Atlas
 local S={MAX_MAPS=256,MAX_AREAS=128,GRID=64,MAX_TRIANGLES=3000,SPACING_YARDS=10,DEFAULT_LABEL_SIZE=4}
 S.DEFAULT_WORLD_LABEL_SIZE=14
 S.INTERIOR_YARDS=25
+local CLEANUP_THRESHOLD=1024
+local CLEANUP_STEP,CLEANUP_CAP=128,2048
 S.SIMPLIFY_YARDS=5
 S.SETTLE_SECONDS=1
 ns.AtlasSubzones=S
@@ -115,6 +117,63 @@ end
 local function interior(p)
     return type(p)=="table" and p.kind=="interior" and A.Position(p)
         and A.Text(p.name,160) and (p.at==nil or A.Integer(p.at,0,9999999999))
+end
+local function cleanupReminder(saved,id)
+    local entries=saved.cleanupPointCounts
+    local entry=type(entries)=="table" and entries[id]
+    if A.Integer(entry,CLEANUP_THRESHOLD,2147483647) then
+        -- Older saves kept only the count left by a qualifying cleanup.
+        return CLEANUP_THRESHOLD+CLEANUP_STEP,entry
+    end
+    if type(entry)=="table" and A.Integer(entry.threshold,CLEANUP_THRESHOLD,CLEANUP_CAP)
+        and (entry.threshold-CLEANUP_THRESHOLD)%CLEANUP_STEP==0 then
+        return entry.threshold,A.Integer(entry.retained,0,2147483647) and entry.retained or 0
+    end
+    return CLEANUP_THRESHOLD,0
+end
+local function rememberCleanup(saved,id,retained)
+    local previous=cleanupReminder(saved,id)
+    local threshold=previous
+    if retained>=threshold then threshold=math.min(CLEANUP_CAP,threshold+CLEANUP_STEP) end
+    if threshold==CLEANUP_THRESHOLD then return end
+    if saved.cleanupPointCounts==nil then saved.cleanupPointCounts={} end
+    if type(saved.cleanupPointCounts)=="table" then
+        saved.cleanupPointCounts[id]={threshold=threshold,retained=retained}
+        if threshold>previous then
+            return {mapID=id,previous=previous,threshold=threshold,retained=retained}
+        end
+    end
+end
+local function loginCleanupZone(journal,id,checkpoint)
+    local survey=journal.subzones
+    local revision,rows,count
+    repeat
+        rows=survey.store[id]
+        local threshold,retained=cleanupReminder(journal.saved,id)
+        if type(rows)~="table" or #rows<threshold or #rows<=retained then return end
+        revision=survey:Revision(id)
+        count=0
+        for i=1,#rows do
+            checkpoint()
+            local p=rows[i]
+            if interior(p) and p.mapID==id and p.manual~=true and p.excluded~=true then count=count+1 end
+        end
+        -- Recording or editing may change the zone while the count yields.
+    until revision==survey:Revision(id) and rows==survey.store[id]
+    local threshold,retained=cleanupReminder(journal.saved,id)
+    if count>=threshold and count>retained then return {id=id,threshold=threshold,count=count} end
+end
+-- Inspect only maps large enough to qualify, using the shared frame budget.
+function S.FindLoginCleanupZone(journal,found)
+    return S.Queue(function(checkpoint)
+        for id in pairs(journal.subzones.store) do
+            checkpoint()
+            if A.Integer(id,1,2147483647) then
+                local zone=loginCleanupZone(journal,id,checkpoint)
+                if zone then return zone end
+            end
+        end
+    end,function(ok,zone) if ok and zone then found(zone.id,zone.threshold,zone.count) end end)
 end
 local function sampleNames(p)
     if p.kind=="interior" then return p.name end
@@ -311,7 +370,7 @@ function S.Attach(j)
         end
     end
     local function checkMilestone(id,index)
-        if index.interiors<1024 or j.readOnly then return end
+        if index.interiors<CLEANUP_THRESHOLD or j.readOnly then return end
         local notices=j.saved.interiorPointNotices
         if not notices then notices={};j.saved.interiorPointNotices=notices end
         if type(notices)~="table" or notices[id] then return end
@@ -1300,12 +1359,15 @@ local function cleanInterior(journal,id,done,progress,batch)
             if survey.onChange then survey.onChange(id) end
         end
         local message=result.reason
+        local increases=batch and batch.thresholdIncreases or {}
         if not message then
             local t=result.stats
+            local increase=rememberCleanup(journal.saved,id,t.interior-t.manual-result.removed)
+            if increase then increases[#increases+1]=increase end
             message=string.format('Removed %d of %d interior points (5-yard limit). Kept: %d insufficient area, %d protecting shape / narrow passages, %d protecting overlap borders, %d manual. Also kept %d cross-over points and %d other records.',result.removed,t.interior,t.edge,t.outline,t.ownership,t.manual,t.crossings,t.other)
         end
         if progress then progress(message,not batch) end
-        if done then done(result.removed,message,result.stats) end
+        if done then done(result.removed,message,result.stats,result.reason~=nil,increases) end
     end,nil,progress and updateStatus)
     return true
 end
@@ -1330,29 +1392,30 @@ function S.CleanAllInterior(journal,done,progress)
     end
     -- Keep one lock across the batch. Each map gets the same budgeted cleanup
     -- and revision checks as a normal click; never build all maps at once.
-    local batch={};survey.cleaning=batch
+    local batch={thresholdIncreases={}};survey.cleaning=batch
     local index,total,skipped=0,0,0
     local function nextMap()
         index=index+1
         if index>#maps then
             survey.cleaning=nil
-            local message="All-map cleanup complete: removed "..total.." redundant interior points across "..#maps..(#maps==1 and " map." or " maps.")
-            if skipped>0 then message=message.." "..skipped..(skipped==1 and " map" or " maps").." could not be cleaned; try again while stationary." end
-            if done then done(total,message) end
+            local status=skipped>0 and "incomplete" or "complete"
+            local message="All-map cleanup "..status..": removed "..total.." redundant interior points across "..#maps..(#maps==1 and " map." or " maps.")
+            if skipped>0 then message=message.." "..skipped..(skipped==1 and " map" or " maps").." could not be cleaned." end
+            if done then done(total,message,nil,skipped>0,batch.thresholdIncreases) end
             return
         end
         local id=maps[index]
         local function report(message,panelOnly)
             if progress then progress("Map "..index.."/"..#maps.." ("..id.."): "..message,panelOnly) end
         end
-        local started=cleanInterior(journal,id,function(count,message)
-            if count==nil then skipped=skipped+1;report(message)
-            else total=total+count end
+        local started=cleanInterior(journal,id,function(count,message,_,incomplete)
+            if count==nil or incomplete then skipped=skipped+1 end
+            if count==nil then report(message) else total=total+count end
             nextMap()
         end,report,batch)
         if not started then
             survey.cleaning=nil
-            if done then done(total,"All-map cleanup stopped; remaining maps were not changed.") end
+            if done then done(total,"All-map cleanup stopped; remaining maps were not changed.",nil,true,batch.thresholdIncreases) end
         end
     end
     nextMap()

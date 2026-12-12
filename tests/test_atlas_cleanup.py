@@ -151,6 +151,235 @@ class AtlasCleanupTests(unittest.TestCase):
             options.legacySubzones:SetChecked(false)
             options.legacySubzones.scripts.OnClick(options.legacySubzones)
             assert(not ns.AtlasOptions.GetLegacy())
+            local check=options.atlasLoginCleanup
+            assert(check:GetChecked())
+            check:SetChecked(false);check.scripts.OnClick(check)
+            options.scripts.OnShow(options)
+            assert(not check:GetChecked() and not ns.AtlasOptions.GetLoginCleanup())
+        ''')
+
+    def test_login_choice_targets_named_zone_or_all_without_opening_atlas(self):
+        for all_zones in (False, True):
+            with self.subTest(all_zones=all_zones):
+                lua=new_atlas()
+                lua.globals().allZones=all_zones
+                lua.execute('''
+                    local S=ns.AtlasSubzones
+                    local function drain()
+                        while S.worker and S.worker:IsShown() do S.Step() end
+                    end
+                    C_Map.GetMapWorldSize=function() return 4000,4000 end
+                    local rows={}
+                    for i=1,1024 do rows[i]={kind='interior',mapID=102,name='Hill',x=i,y=100} end
+                    j.subzones.store[102]=rows
+                    local grid={}
+                    for x=2,8 do for y=2,8 do
+                        grid[#grid+1]={kind='interior',mapID=101,name='Lake',x=x*1000,y=y*1000}
+                    end end
+                    j.subzones.store[101]=grid
+                    local chat={}
+                    DEFAULT_CHAT_FRAME={AddMessage=function(_,msg) chat[#chat+1]=msg end}
+                    StaticPopupDialogs={}
+                    local dialog,argument,data,optOut
+                    StaticPopup_Show=function(key,arg,_,payload,inserted)
+                        dialog,argument,data=StaticPopupDialogs[key],arg,payload
+                        optOut=inserted and inserted:GetChildren()
+                    end
+                    local function enter(initial,reload)
+                        c.weatherObserver.scripts.OnEvent(c.weatherObserver,'PLAYER_ENTERING_WORLD',initial,reload)
+                        drain()
+                    end
+                    enter(false,true);enter(false,false);assert(not dialog)
+                    local before=snapshot(rows)
+                    enter(true,false)
+                    assert(dialog and argument=='Synthetic hills' and not c.main and not j.subzones.index[102])
+                    assert(before==snapshot(rows) and not j.subzones.cleaning)
+                    assert(dialog.button2=='Cancel' and not dialog.OnCancel)
+                    assert(optOut.label:GetText()=='Do not notify me again' and not optOut:GetChecked())
+                    optOut:SetChecked(true);click(optOut)
+                    assert(not ns.AtlasOptions.GetLoginCleanup())
+                    if allZones then dialog.OnAlt() else dialog.OnAccept() end
+                    assert(dialog.text:find('stay still',1,true) and not dialog.OnCancel)
+                    assert(argument==(allZones and 'all saved zones' or 'Synthetic hills'))
+                    assert(not j.subzones.cleaning)
+                    dialog.OnAccept(nil,data);assert(j.subzones.cleaning);drain()
+                    assert(not c.main and not j.subzones.cleaning)
+                    assert(chat[#chat]:find('|cff55ff88[Cleanup complete]|r',1,true))
+                    assert(chat[#chat]:find('Synthetic hills',1,true))
+                    assert(chat[#chat]:find('Synthetic hills — cleanup threshold raised from 1024 to 1152 because 1024 automatic survey points remained.',1,true))
+                    assert(#j.subzones.store[101]==(allZones and 4 or 49))
+                    assert(j.saved.cleanupPointCounts[102].threshold==1152)
+                    local found
+                    S.FindLoginCleanupZone(j,function(id) found=id end);drain()
+                    assert(not found,'Protected points should not trigger another login prompt')
+                    for i=1025,1152 do rows[i]={kind='interior',mapID=102,name='Hill',x=i,y=100} end
+                    S.FindLoginCleanupZone(j,function(id) found=id end);drain()
+                    assert(found==102,'Suggest cleanup at the next 128-point step')
+                    dialog=nil;enter(true,false);assert(not dialog)
+                ''')
+
+    def test_login_popup_count_title_and_cancel_across_logins(self):
+        lua=new_atlas()
+        lua.execute('''
+            local S=ns.AtlasSubzones
+            local rows={}
+            for i=1,1200 do rows[i]={kind='interior',mapID=102,name='Hill',x=i,y=100} end
+            rows[1201]={kind='interior',mapID=102,name='Hill',x=1,y=200,manual=true}
+            rows[1202]={kind='interior',mapID=102,name='Hill',x=2,y=200,excluded=true}
+            rows[1203]={mapID=102,from='Hill',to='Lake',fromX=10,fromY=10,x=20,y=20}
+            j.subzones.store[102]=rows
+            j.saved.cleanupPointCounts={[102]={threshold=1152,retained=1024}}
+            local dialog,message,optOut
+            StaticPopupDialogs={}
+            StaticPopup_Show=function(key,a,b,_,inserted)
+                dialog=StaticPopupDialogs[key]
+                message=string.format(dialog.text,a,b)
+                optOut=inserted and inserted:GetChildren()
+            end
+            BreakUpLargeNumbers=function(n) return tostring(n):gsub('^(%d)(%d%d%d)$','%1,%2') end
+            local function enter(initial)
+                c.weatherObserver.scripts.OnEvent(c.weatherObserver,'PLAYER_ENTERING_WORLD',initial,false)
+            end
+            local function drain()
+                while S.worker and S.worker:IsShown() do S.Step() end
+            end
+            local function nextLogin()
+                shell=ns.CreateFieldbookShell()
+                j=ns.CreateAtlasJournal(j.saved)
+                c=ns.CreateAtlasBook(j,shell,refs,eventJournal)
+                enter(true);drain()
+            end
+            local function cancel(enabled)
+                assert(dialog.button2=='Cancel')
+                if dialog.OnCancel then dialog.OnCancel(nil,nil,'clicked') end
+                dialog=nil
+                enter(false);c:CheckPointsOnLogin();drain()
+                assert(not dialog and not j.subzones.cleaning and ns.AtlasOptions.GetLoginCleanup()==(enabled~=false))
+            end
+            enter(true);S.Step()
+            assert(not dialog,'Large zones should count across frames')
+            rows[1204]={kind='interior',mapID=102,name='Hill',x=1204,y=100}
+            j.subzones:Changed(102);drain()
+            local heading='|cffffd100Azeroth Fieldbook|r'
+            assert(message:find(heading,1,true)==1)
+            assert(message:find('Synthetic hills has 1,201 automatic survey points (cleanup threshold 1,152)',1,true))
+            assert(message:find('Options → Journals → Traveller’s Atlas → Check zone points on login',1,true))
+            optOut:SetChecked(true);click(optOut)
+            optOut:SetChecked(false);click(optOut)
+            cancel();nextLogin()
+            assert(dialog.button1=='This zone')
+            dialog.OnAccept()
+            assert(dialog.button1=='Start cleanup' and message:find(heading,1,true)==1)
+            cancel();nextLogin()
+            assert(dialog.button1=='This zone')
+            optOut:SetChecked(true);click(optOut)
+            cancel(false);nextLogin()
+            assert(not dialog and not ns.AtlasOptions.GetLoginCleanup())
+            ns.AtlasOptions.SetLoginCleanup(true);nextLogin()
+            assert(dialog.button1=='This zone' and not optOut:GetChecked())
+        ''')
+
+    def test_zone_threshold_steps_after_cleanup_and_stops_at_cap(self):
+        self.lua.execute('''
+            local rows={};s.store[102]=rows
+            j.saved.cleanupPointCounts={[102]=1024} -- Retained count from the older rule.
+            local function grow(id,points,n)
+                for i=#points+1,n do points[i]={kind='interior',mapID=id,name='Hill',x=i,y=100} end
+            end
+            local function suggestion()
+                local found,limit
+                S.FindLoginCleanupZone(j,function(id,threshold) found,limit=id,threshold end);settle()
+                return found,limit
+            end
+            local function cleanZone()
+                s.index[102]=nil;s:Changed(102)
+                assert(S.CleanInterior(j,102));settle()
+            end
+            for threshold=1152,2048,128 do
+                grow(102,rows,threshold-1);assert(not suggestion())
+                grow(102,rows,threshold)
+                local id,limit=suggestion();assert(id==102 and limit==threshold)
+                cleanZone()
+                assert(j.saved.cleanupPointCounts[102].threshold==math.min(2048,threshold+128))
+            end
+            assert(not suggestion(),'The last cleanup already checked these points')
+            j=ns.CreateAtlasJournal(j.saved);s=j.subzones
+            grow(102,rows,2049)
+            local id,limit=suggestion();assert(id==102 and limit==2048)
+            cleanZone();assert(not suggestion())
+            rows={};s.store[102]=rows;grow(102,rows,1500);cleanZone()
+            assert(j.saved.cleanupPointCounts[102].threshold==2048,'A below-threshold cleanup keeps the zone’s limit')
+            s.store[101]={};grow(101,s.store[101],1024)
+            id,limit=suggestion();assert(id==101 and limit==1024,'Each zone advances independently')
+        ''')
+
+    def test_login_check_ignores_protected_points_and_disabled_settings(self):
+        self.lua.execute('''
+            local rows={}
+            for i=1,1023 do rows[i]={kind='interior',mapID=102,name='Hill',x=i,y=100} end
+            rows[1024]={kind='interior',mapID=102,name='Hill',x=500,y=500,manual=true}
+            rows[1025]={kind='interior',mapID=102,name='Hill',x=600,y=500,excluded=true}
+            rows[1026]={mapID=102,from='Hill',to='Lake',fromX=10,fromY=10,x=20,y=20}
+            s.store[102]=rows
+            S.FindLoginCleanupZone(j,function() error('Counted protected points') end);settle()
+            StaticPopupDialogs={};StaticPopup_Show=function() error('Unexpected prompt') end
+            rows[1024].manual=nil
+            local find=S.FindLoginCleanupZone
+            S.FindLoginCleanupZone=function() error('Queued a disabled login check') end
+            ns.AtlasOptions.SetLoginCleanup(false);c:CheckPointsOnLogin()
+            assert(ns.CreateAtlasJournal(j.saved).state.checkPointsOnLogin==false)
+            ns.AtlasOptions.SetLoginCleanup(true);j.readOnly=true;c:CheckPointsOnLogin()
+            j.readOnly=false;ns.InitializationBlocked=true;c:CheckPointsOnLogin()
+            ns.InitializationBlocked=false;ns.IsFieldbookSectionEnabled=function() return false end
+            c:CheckPointsOnLogin();ns.IsFieldbookSectionEnabled=nil
+            S.FindLoginCleanupZone=find
+            c:CheckPointsOnLogin();ns.AtlasOptions.SetLoginCleanup(false);settle()
+        ''')
+
+    def test_skipped_zones_announce_incomplete_cleanup_in_chat(self):
+        self.lua.execute('''
+            local chat={}
+            DEFAULT_CHAT_FRAME={AddMessage=function(_,msg) chat[#chat+1]=msg end}
+            j.saved.subzoneCoverage={version=999}
+            for _,all in ipairs({false,true}) do
+                IsControlKeyDown=function() return all end
+                click(m.cleanPoints);settle()
+                local last=chat[#chat]
+                assert(last:find('|cffffb347[Cleanup incomplete]|r',1,true))
+                assert(last:find(all and '1 map could not be cleaned' or 'cleanup skipped',1,true))
+                assert(not last:find('threshold raised',1,true))
+                assert(not j.saved.cleanupPointCounts and m.cleanPoints.enabled)
+            end
+        ''')
+
+    def test_batch_completion_lists_only_thresholds_that_rose_in_this_run(self):
+        self.lua.execute('''
+            local function seedLine(id,count)
+                local rows={}
+                for i=1,count do rows[i]={kind='interior',mapID=id,name='Hill',x=i,y=100} end
+                s.store[id]=rows;s.index[id]=nil;s:Changed(id)
+            end
+            seedLine(101,1024);seedLine(102,1152);seedLine(103,2048);seedLine(104,1024)
+            local rows=s.store[101]
+            for x=2,8 do for y=2,8 do
+                rows[#rows+1]={kind='interior',mapID=101,name='Lake',x=x*1000,y=y*1000}
+            end end
+            rows[#rows+1]={kind='interior',mapID=101,name='Camp',x=9700,y=9700,manual=true}
+            j.saved.cleanupPointCounts={[102]={threshold=1152,retained=1024},[103]={threshold=2048,retained=2047}}
+            j.saved.subzoneCoverage={version=1,maps={[104]='unsupported'}}
+            local chat={}
+            DEFAULT_CHAT_FRAME={AddMessage=function(_,msg) chat[#chat+1]=msg end}
+            IsControlKeyDown=function() return true end
+            BreakUpLargeNumbers=function(n) return tostring(n):gsub('^(%d)(%d%d%d)$','%1,%2') end
+            click(m.cleanPoints);settle()
+            local last=chat[#chat]
+            assert(last:find('[Cleanup incomplete]',1,true))
+            assert(last:find('Synthetic coast — cleanup threshold raised from 1,024 to 1,152 because 1,028 automatic survey points remained.',1,true))
+            assert(last:find('Synthetic hills — cleanup threshold raised from 1,152 to 1,280 because 1,152 automatic survey points remained.',1,true))
+            local _,count=last:gsub('cleanup threshold raised','')
+            assert(count==2,'Capped and skipped zones must not appear among the increases')
+            click(m.cleanPoints);settle()
+            assert(not chat[#chat]:find('threshold raised',1,true),'Only report changes from this run')
         ''')
 
     def test_overlapping_rectangles_do_not_veto_disjoint_polygons(self):

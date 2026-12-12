@@ -219,6 +219,45 @@ local function shareButton(parent,action)
 end
 ns.FieldbookUI = {Label=label, SectionTitle=sectionTitle, EntryCount=entryCount, Button=button, ShareButton=shareButton, MenuButton=menuButton, FilterButton=filterButton, DismissOnOutsideClick=dismissOnOutsideClick, StyleMenuArrow=styleMenuArrow, Close=cornerClose, Edit=edit, Search=search, StyleMenuRow=styleMenuRow}
 ns.FieldbookUI.EntryDivider=entryDivider
+function ns.FieldbookUI.LocationDropdown(parent,x,y,width,onSelect)
+    local menu=CreateFrame("Frame",nil,parent,"BackdropTemplate")
+    local control=menuButton(parent,"Choose zone",x,y,width,function() menu:SetShown(not menu:IsShown()) end)
+    menu:SetPoint("TOPLEFT",control,"BOTTOMLEFT",0,0);menu:SetSize(width,226)
+    menu:SetFrameLevel(parent:GetFrameLevel()+20);menu:EnableMouse(true)
+    menu:SetBackdrop({edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12})
+    menu.paper=menu:CreateTexture(nil,"BACKGROUND")
+    menu.paper:SetPoint("TOPLEFT",3,-3);menu.paper:SetPoint("BOTTOMRIGHT",-3,3)
+    menu.paper:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\ParchmentBook.png")
+    menu.paper:SetDesaturated(true)
+    menu.rows={};menu.offset=0
+    local zones={}
+    function menu:Refresh(choices)
+        zones=choices or zones
+        self.offset=math.max(0,math.min(self.offset,math.floor(math.max(0,#zones-1)/8)*8))
+        for i,row in ipairs(self.rows) do
+            row.zone=zones[self.offset+i]
+            row:SetShown(row.zone~=nil)
+            if row.zone then row:SetText(row.zone.name) end
+        end
+        self.previous:SetEnabled(self.offset>0)
+        self.next:SetEnabled(self.offset+8<#zones)
+    end
+    for i=1,8 do
+        menu.rows[i]=button(menu,"",8,-8-(i-1)*23,width-16,function(row)
+            if not row.zone then return end
+            menu:Hide()
+            onSelect(row.zone)
+        end)
+        menu.rows[i]:SetHeight(22)
+    end
+    local pageWidth=(width-28)/2
+    menu.previous=button(menu,"Previous",8,-197,pageWidth,function() menu.offset=menu.offset-8;menu:Refresh() end)
+    menu.next=button(menu,"Next",width-pageWidth-8,-197,pageWidth,function() menu.offset=menu.offset+8;menu:Refresh() end)
+    menu.previous:SetHeight(22);menu.next:SetHeight(22)
+    menu:Hide()
+    return control,menu
+end
+
 function ns.FieldbookUI.IllustrationCornerFade(parent,shell,bottom)
     -- Feather diagonally away from the lower-left corner using the exact paper
     -- underneath; keep this below controls and responsive to brightness/theme.
@@ -334,7 +373,7 @@ end
 -- Standalone map controls can use the same paper before the book is built.
 local function applyBackgroundLayer(layer,brightness,darkMode)
     local red,green,blue=layer.red,layer.green,layer.blue
-    layer.texture:SetDesaturated(darkMode)
+    layer.texture:SetDesaturated(layer.desaturated or darkMode)
     if darkMode and not layer.fixedStyle then
         brightness=brightness*0.34
         green,blue=red,red
@@ -482,8 +521,8 @@ function ns.CreateFieldbookShell(settings)
         local darkMode = settings.getDarkMode and settings.getDarkMode() or false
         ns.FieldbookDarkMode=darkMode==true
         local backgroundLayers = {}
-        addBackgroundLayer = function(texture, red, green, blue, fixedStyle)
-            local layer = { texture = texture, red = red, green = green, blue = blue, fixedStyle = fixedStyle }
+        addBackgroundLayer = function(texture, red, green, blue, fixedStyle, desaturated)
+            local layer = {texture=texture, red=red, green=green, blue=blue, fixedStyle=fixedStyle, desaturated=desaturated}
             backgroundLayers[#backgroundLayers + 1] = layer
             applyBackgroundLayer(layer,backgroundBrightness,darkMode)
         end
@@ -711,9 +750,9 @@ function ns.CreateFieldbookShell(settings)
         book:Hide()
         return book
     end
-    function shell:AddBackgroundLayer(texture,red,green,blue,fixedStyle)
+    function shell:AddBackgroundLayer(texture,red,green,blue,fixedStyle,desaturated)
         self:EnsureFrame()
-        addBackgroundLayer(texture,red,green,blue,fixedStyle)
+        addBackgroundLayer(texture,red,green,blue,fixedStyle,desaturated)
     end
     function shell:SetDarkMode(enabled)
         self:EnsureFrame():SetDarkMode(enabled)

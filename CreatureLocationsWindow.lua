@@ -6,7 +6,6 @@ function ns.CreateCreatureLocationsWindow(journal,getBook)
     local frame,selected,zoneKey,revision,visibleKey,currentZone
     local zones,tiles,exploration={},{},{}
     local samples
-    local menuOffset=0
     local displayedMapID
     local WIDTH,HEIGHT=558,372
     local function mode() return journal:GetLocationTrackingMode() end
@@ -119,18 +118,7 @@ function ns.CreateCreatureLocationsWindow(journal,getBook)
         drawExploration(mapID,layer,scale)
         return true
     end
-    local render,renderMenu
-    renderMenu=function()
-        menuOffset=math.max(0,math.min(menuOffset,math.floor(math.max(0,#zones-1)/8)*8))
-        for i,row in ipairs(frame.menu.rows) do
-            local zone=zones[menuOffset+i]
-            row.zone=zone;row:SetShown(zone~=nil)
-            if zone then row:SetText(zone.name) end
-        end
-        frame.menu.previous:SetEnabled(menuOffset>0)
-        frame.menu.next:SetEnabled(menuOffset+8<#zones)
-    end
-    render=function(force)
+    local function render(force)
         if not frame or not frame:IsShown() then return end
         local entry=selected and journal.entries[selected]
         if not entry then currentZone=nil end
@@ -155,7 +143,7 @@ function ns.CreateCreatureLocationsWindow(journal,getBook)
         frame.zoneName:SetText(chosen and chosen.name or "No zones recorded")
         frame.zoneName:Hide()
         frame.zoneButton:Show();frame.zoneButton:SetEnabled(#zones>0);frame.zoneButton:SetText((chosen and chosen.name or "Select zone"))
-        frame.menu:Hide();renderMenu()
+        frame.menu:Hide();frame.menu:Refresh(zones)
         local available=drawMap(chosen and chosen.mapID)
         displayedMapID=available and chosen.mapID or nil
         frame.map.regionHighlight:Hide()
@@ -197,8 +185,8 @@ function ns.CreateCreatureLocationsWindow(journal,getBook)
         frame.creature=label(frame,"",18,-40,558,"GameFontNormal")
         frame.creature:SetWordWrap(false)
         frame.zoneName=label(frame,"",18,-66,558,"GameFontHighlight")
-        frame.zoneButton=ns.FieldbookUI.MenuButton(frame,"Select zone",16,-60,420,function()
-            renderMenu();frame.menu:SetShown(not frame.menu:IsShown())
+        frame.zoneButton,frame.menu=ns.FieldbookUI.LocationDropdown(frame,16,-60,420,function(zone)
+            zoneKey=key(zone);render(true)
         end)
         frame.currentZone=ns.FieldbookUI.Button(frame,"Current Zone",444,-60,132,function()
             local current=ns.CreatureLocations.CurrentMap()
@@ -248,29 +236,6 @@ function ns.CreateCreatureLocationsWindow(journal,getBook)
         end)
         frame.trackingMode:SetScript("OnLeave",tipLeave)
         frame.trackingMode:SetScript("OnHide",tipLeave)
-        frame.menu=CreateFrame("Frame",nil,frame,"BackdropTemplate")
-        frame.menu:SetPoint("TOPLEFT",frame.zoneButton,"BOTTOMLEFT",0,0);frame.menu:SetSize(420,226)
-        frame.menu:SetFrameLevel(frame:GetFrameLevel()+20);frame.menu:EnableMouse(true)
-        frame.menu:SetBackdrop({edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12})
-        frame.menu.paper=frame.menu:CreateTexture(nil,"BACKGROUND")
-        frame.menu.paper:SetPoint("TOPLEFT",3,-3);frame.menu.paper:SetPoint("BOTTOMRIGHT",-3,3)
-        frame.menu.paper:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\ParchmentBook.png")
-        frame.menu.paper:SetDesaturated(true)
-        frame.menu.rows={}
-        for i=1,8 do
-            local row=CreateFrame("Button",nil,frame.menu,"UIPanelButtonTemplate"); if ns.TextSize then ns.TextSize:StyleControl(row) end
-            row:SetPoint("TOPLEFT",8,-8-(i-1)*23);row:SetSize(404,22)
-            row:SetScript("OnClick",function(self) zoneKey=key(self.zone);render(true) end)
-            frame.menu.rows[i]=row
-        end
-        for _,spec in ipairs({{"previous","Previous",8,-8},{"next","Next",216,8}}) do
-            local b=CreateFrame("Button",nil,frame.menu,"UIPanelButtonTemplate"); if ns.TextSize then ns.TextSize:StyleControl(b) end
-            b:SetSize(196,22);b:SetPoint("TOPLEFT",spec[3],-197);b:SetText(spec[2])
-            local step=spec[4];b:SetScript("OnClick",function() menuOffset=menuOffset+step;renderMenu() end)
-            frame.menu[spec[1]]=b
-        end
-        frame.menu:Hide()
-        frame.zoneButton:SetScript("OnClick",function() renderMenu();frame.menu:SetShown(not frame.menu:IsShown()) end)
         frame:SetScript("OnShow",function() if controller.visibilityCallback then controller.visibilityCallback(true) end end)
         frame:SetScript("OnHide",function()
             frame.menu:Hide();tipLeave()
@@ -293,7 +258,8 @@ function ns.CreateCreatureLocationsWindow(journal,getBook)
     end
     function controller:SetCreature(id)
         if selected~=id then
-            zoneKey=nil;menuOffset=0
+            zoneKey=nil
+            if frame then frame.menu.offset=0 end
             defaultTrackingMode(id)
         end
         selected=id;render()

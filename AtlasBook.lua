@@ -3,15 +3,23 @@ local function textFont(base) return ns.TextSize and ns.TextSize:Font(base) or b
 local A,U=ns.Atlas,ns.AtlasUI
 local ROW_HEIGHT,LIST_HEIGHT=38,462
 local VISIBLE_ROWS=math.ceil(LIST_HEIGHT/ROW_HEIGHT)+1
+local function formatPointCount(value)
+    return BreakUpLargeNumbers and BreakUpLargeNumbers(value) or tostring(value)
+end
 local function categoryInfo(id) return A.category[id] or ns.AtlasEntrances.Category(id) end
 function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
     local c={journal=journal,shell=shell,adapters=adapters,pages={}}
+    local storageElapsed=30
     local entries=ns.AtlasEntrances and ns.AtlasEntrances.View(journal) or journal
     entries.borderlessPins=true -- The icon artwork retains its own bevel.
     c.entries=entries
     ns.AtlasOptions={
         GetLegacy=function() return journal.state.subzoneFillMethod=='convex' end,
         Writable=function() return not journal.readOnly end,
+        GetLoginCleanup=function() return journal.state.checkPointsOnLogin~=false end,
+        SetLoginCleanup=function(on)
+            if not journal.readOnly then journal.state.checkPointsOnLogin=on end
+        end,
         SetLegacy=function(on)
             if journal.readOnly then return end
             journal.state.subzoneFillMethod=on and 'convex' or 'traced'
@@ -27,21 +35,25 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
     -- Weather is a per-zone collection of encountered types, independent of
     -- which map is open. Keep only first observations, not a running history.
     c.weatherObserver=CreateFrame("Frame")
-    c.weatherObserver:SetScript("OnEvent",function()
+    c.weatherObserver:SetScript("OnEvent",function(_,event,initialLogin)
         journal:ObserveWeather()
         if c.main then c.main.map:UpdateWeather() end
+        if event=="PLAYER_ENTERING_WORLD" and initialLogin==true then c:CheckPointsOnLogin() end
     end)
     for _,event in ipairs({"PLAYER_ENTERING_WORLD","ZONE_CHANGED_NEW_AREA","ZONE_CHANGED","WEATHER_CHANGED"}) do
         pcall(c.weatherObserver.RegisterEvent,c.weatherObserver,event)
     end
     journal:ObserveWeather()
     local state=journal.state
-    local function milestoneText(id)
+    local function mapName(id)
         local info=A.Read(C_Map and C_Map.GetMapInfo,id)
         local name=type(info)=="table" and info.name
         if not A.Text(name,160) then name=state.mapID==id and state.zone end
         if not A.Text(name,160) then name="Map "..id end
-        return A.Safe(name).." has reached 1,024 interior survey points. Recording continues. Consider running Clean Redundant Points."
+        return A.Safe(name)
+    end
+    local function milestoneText(id)
+        return mapName(id).." has reached 1,024 interior survey points. Recording continues. Consider running Clean Redundant Points."
     end
     local function showMilestone(id)
         local m=c.main
@@ -57,6 +69,98 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
         if eventJournal and eventJournal:GetCreatureAnnouncement() and DEFAULT_CHAT_FRAME then
             DEFAULT_CHAT_FRAME:AddMessage("|cff80d0ffAFB: Traveller's Atlas:|r "..milestoneText(id))
         end
+    end
+    local function cleanupChat(text)
+        if DEFAULT_CHAT_FRAME then
+            DEFAULT_CHAT_FRAME:AddMessage("|cff80d0ffAFB:|r |cff80d0ff"..shell.sections.atlas.definition.title..":|r "..text)
+        end
+    end
+    -- A nil map ID selects all saved zones. Login cleanup can run before the
+    -- player has opened the Atlas, or while they open it partway through a run.
+    local function startCleanup(id)
+        if ns.InitializationBlocked or journal.readOnly or journal.subzones.cleaning then return end
+        local results={}
+        local function progress(message,panelOnly)
+            if not id and message:find('Removed %d+ of %d+ interior points') then results[#results+1]=message end
+            if c.main then c:Message(message) end
+            if not panelOnly then cleanupChat(message) end
+        end
+        local function done(count,message,_,incomplete,increases)
+            local summary=message
+            if increases and #increases>0 then
+                local lines={message}
+                for _,zone in ipairs(increases) do
+                    lines[#lines+1]=string.format("%s — cleanup threshold raised from %s to %s because %s automatic survey points remained.",
+                        mapName(zone.mapID),formatPointCount(zone.previous),formatPointCount(zone.threshold),formatPointCount(zone.retained))
+                end
+                summary=table.concat(lines,"\n")
+            end
+            c.lastCleanup=summary
+            if #results>0 then c.lastCleanup=summary..'\n\n'..table.concat(results,'\n\n') end
+            storageElapsed=30
+            local status="|cff55ff88[Cleanup complete]|r "
+            if count==nil or incomplete then status="|cffffb347[Cleanup incomplete]|r " end
+            cleanupChat(status..(id and mapName(id).." — " or "")..summary)
+            if c.main then
+                c.main.cleanPoints:SetEnabled(not journal.readOnly)
+                if c.main:IsVisible() then c:Refresh() end
+                c:Message(message)
+            end
+        end
+        local started
+        if id then started=ns.AtlasSubzones.CleanInterior(journal,id,done,progress)
+        else started=ns.AtlasSubzones.CleanAllInterior(journal,done,progress) end
+        if started and c.main then
+            c.main.cleanPoints:SetEnabled(false)
+            c.main.milestoneNotice:Hide();c.main.milestoneMap=nil
+        end
+    end
+    local function cleanupAvailable()
+        return not ns.InitializationBlocked and not journal.readOnly
+            and shell:IsSectionEnabled("atlas") and not journal.subzones.cleaning
+    end
+    local function loginCheckEnabled()
+        return cleanupAvailable() and ns.AtlasOptions.GetLoginCleanup()
+    end
+    local checkedLogin=false
+    function c:CheckPointsOnLogin()
+        if checkedLogin or not loginCheckEnabled() or not StaticPopupDialogs or not StaticPopup_Show then return end
+        checkedLogin=true
+        ns.AtlasSubzones.FindLoginCleanupZone(journal,function(id,threshold,count)
+            if not loginCheckEnabled() then return end
+            local choice="AZEROTHFIELDBOOK_ATLAS_CLEANUP_CHOICE"
+            local confirm="AZEROTHFIELDBOOK_ATLAS_CLEANUP_CONFIRM"
+            local heading="|cffffd100Azeroth Fieldbook|r\n\n"
+            local function confirmScope(mapID)
+                if cleanupAvailable() then
+                    StaticPopup_Show(confirm,mapID and mapName(mapID) or "all saved zones",nil,mapID)
+                end
+            end
+            StaticPopupDialogs[choice]={
+                text=heading.."%s has %s. Cleaning redundant points can reduce map processing while preserving surveyed borders.\n\nTurn reminders back on in Options → Journals → Traveller’s Atlas → Check zone points on login.",
+                button1="This zone",button2=CANCEL or "Cancel",button3="All zones",
+                OnAccept=function() confirmScope(id) end,
+                OnAlt=function() confirmScope(nil) end,
+                timeout=0,whileDead=true,hideOnEscape=true,
+            }
+            StaticPopupDialogs[confirm]={
+                text=heading.."Clean redundant points in %s? Please stay still until Traveller’s Atlas reports completion in chat.",
+                button1="Start cleanup",button2=CANCEL or "Cancel",
+                OnAccept=function(_,mapID) if cleanupAvailable() then startCleanup(mapID) end end,
+                timeout=0,whileDead=true,hideOnEscape=true,
+            }
+            local counts=formatPointCount(count).." automatic survey points (cleanup threshold "..formatPointCount(threshold)..")"
+            local reminderRow=CreateFrame("Frame",nil,UIParent)
+            reminderRow:Hide();reminderRow:SetSize(180,24)
+            local optOut=U.Check(reminderRow,"Do not notify me again",0,0,154,function(checked)
+                if ns.InitializationBlocked or journal.readOnly then return end
+                ns.AtlasOptions.SetLoginCleanup(not checked)
+                if shell.options then shell.options:Refresh("atlasLoginCleanup") end
+            end)
+            optOut:SetChecked(false)
+            optOut:SetHitRectInsets(0,-156,0,0)
+            StaticPopup_Show(choice,mapName(id),counts,nil,reminderRow)
+        end)
     end
     function c:ListRows()
         local rows={}
@@ -462,7 +566,6 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
         m.capacity=U.Label(m,"Archive: calculating…",42,-701,250,"GameFontDisableSmall")
         m.capacity:SetWordWrap(false)
         local storageJob,storageDetail
-        local storageElapsed=30
         local function storageTooltip()
             if GameTooltip then
                 GameTooltip:SetOwner(m.capacityHover,'ANCHOR_RIGHT');GameTooltip:SetText(m.capacity:GetText())
@@ -570,35 +673,15 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
         m.automaticMapping:SetEnabled(not journal.readOnly)
         U.Tip(m.automaticMapping,"Automatically record sub-zone crossings and interior survey points. Pauses in The Great Sea, on flight paths, while flying, and while dead or a ghost. City mapping is enabled. Loading screens, map changes and large coordinate jumps wait for stable readings; new area labels settle before interior sampling. Manual survey-point keybindings remain available when this is off.")
         m.cleanPoints=U.Button(m,"Clean Redundant Points",754,-60,168,function()
-            m.milestoneNotice:Hide();m.milestoneMap=nil
-            local allMaps=A.Read(IsControlKeyDown)==true
-            local results={}
-            local function done(count,message)
-                m.cleanPoints:SetEnabled(not journal.readOnly)
-                m.cleanPoints.lastCleanup=message or ''
-                if allMaps and #results>0 then m.cleanPoints.lastCleanup=m.cleanPoints.lastCleanup..'\n\n'..table.concat(results,'\n\n') end
-                storageElapsed=30
-                c:Refresh()
-                local completion=count and ((count==0 and "|cff00ff00" or "|cffffd100").."[DONE]|r ") or ""
-                if message and DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cff80d0ffAFB:|r |cff80d0ff"..shell.sections.atlas.definition.title..":|r "..completion..message) end
-                c:Message(message or ("Removed "..count.." redundant interior sample"..(count==1 and "." or "s.")))
-            end
-            local function progress(message,panelOnly)
-                if message and message:find('Removed %d+ of %d+ interior points') then results[#results+1]=message end
-                c:Message(message)
-                if not panelOnly and DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cff80d0ffAFB:|r |cff80d0ff"..shell.sections.atlas.definition.title..":|r "..message) end
-            end
-            local started
-            if allMaps then started=ns.AtlasSubzones.CleanAllInterior(journal,done,progress)
-            else started=ns.AtlasSubzones.CleanInterior(journal,state.mapID,done,progress) end
-            if started then m.cleanPoints:SetEnabled(false);c:Message(allMaps and "Checking interior samples on all saved maps..." or "Checking interior samples on this map...") end
+            if A.Read(IsControlKeyDown)==true then startCleanup()
+            elseif state.mapID then startCleanup(state.mapID) end
         end)
-        m.cleanPoints:SetEnabled(not journal.readOnly)
+        m.cleanPoints:SetEnabled(not journal.readOnly and not journal.subzones.cleaning)
         U.Tip(m.cleanPoints,"Simplify automatic survey points, including edge points, within a 5-yard outline tolerance on this map; Ctrl+Click for all maps. Protects narrow passages, shared borders, crossings and manual points. Compact coverage remembers removed positions, including edges, without blocking new observations beyond the simplified boundary or in another area. Recording stays at 25 yards. The last cleanup breakdown appears below after a run.")
         m.cleanPoints:HookScript('OnEnter',function(self)
-            if GameTooltip and self.lastCleanup then
+            if GameTooltip and c.lastCleanup then
                 GameTooltip:AddLine('Last cleanup',1,0.82,0.14)
-                GameTooltip:AddLine(self.lastCleanup,1,1,1,true);GameTooltip:Show()
+                GameTooltip:AddLine(c.lastCleanup,1,1,1,true);GameTooltip:Show()
             end
         end)
         -- Keep the survey controls together within the existing header height.

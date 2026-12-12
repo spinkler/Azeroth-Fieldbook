@@ -1,4 +1,5 @@
 local _, ns = ...
+local DOT_TEXTURE="Interface\\AddOns\\AzerothFieldbook\\Artwork\\GatheringDot.png"
 local A=ns.Angling
 
 function ns.CreateAnglingMap(parent,journal,onSelect,getFilters,onNavigate)
@@ -34,6 +35,7 @@ function ns.CreateAnglingMap(parent,journal,onSelect,getFilters,onNavigate)
     end
     function adapter:Get(id) local e=journal.db.spots[id];return e and not e.removed and marker(e) or selectedWater(id) end
     function adapter:List(_,mapID)
+        if journal.db.items[selectedID] then return {} end
         local filters=A.Copy(getFilters());filters.mapID=mapID;filters.query="";filters.status="all"
         local out={};for _,e in ipairs(journal:List("waters",filters)) do if e.kind=="spot" and e.mapID==mapID then out[#out+1]=marker(e) end end
         local water=selectedWater(selectedID);if water and water.mapID==mapID then out[#out+1]=water end
@@ -42,11 +44,64 @@ function ns.CreateAnglingMap(parent,journal,onSelect,getFilters,onNavigate)
     function adapter:Layer() return true end
     function adapter:WeatherText() return "" end
     local map=ns.CreateAtlasMap(parent,adapter,onSelect,function() end,onNavigate)
+    map.catchDots={}
+    local function showCatch(dot)
+        if not GameTooltip or not dot.position then return end
+        local p=dot.position
+        GameTooltip:SetOwner(dot,"ANCHOR_LEFT");GameTooltip:SetText(A.Safe(dot.itemName))
+        GameTooltip:AddLine(A.PositionLabel(p),0.75,0.8,0.8,true)
+        GameTooltip:AddLine(p.quantity.." caught at this spot",1,1,1,true)
+        local areaLines={}
+        for _,water in pairs(p.waters) do
+            local missing=water.quantity-water.located
+            if missing>0 then
+                areaLines[#areaLines+1]=string.format("%d caught in %s (%d without a recorded spot)",
+                    water.quantity,A.Safe(water.name),missing)
+            end
+        end
+        table.sort(areaLines)
+        for _,line in ipairs(areaLines) do GameTooltip:AddLine(line,0.75,0.8,0.8,true) end
+        GameTooltip:AddLine("Last caught here "..ns.AtlasUI.Date(p.last),1,1,1,true)
+        GameTooltip:Show()
+    end
+    local function hideCatch(dot)
+        if GameTooltip and GameTooltip:IsOwned(dot) then GameTooltip:Hide() end
+    end
+    local function drawCatchDots(item,mapID)
+        local points=item and map.available and journal:CatchPositions(item,mapID,getFilters()) or {}
+        for i,p in ipairs(points) do
+            local dot=map.catchDots[i]
+            if not dot then
+                dot=CreateFrame("Frame",nil,map.canvas)
+                dot:SetSize(10,10)
+                local outline=dot:CreateTexture(nil,"ARTWORK")
+                outline:SetAllPoints();outline:SetTexture(DOT_TEXTURE);outline:SetVertexColor(0,0,0)
+                local texture=dot:CreateTexture(nil,"OVERLAY")
+                texture:SetPoint("CENTER");texture:SetSize(8,8);texture:SetTexture(DOT_TEXTURE)
+                texture:SetVertexColor(1,0.82,0.14)
+                dot:SetScript("OnEnter",showCatch);dot:SetScript("OnLeave",hideCatch);dot:SetScript("OnHide",hideCatch)
+                dot:SetMouseClickEnabled(false);dot:SetMouseMotionEnabled(true)
+                map.catchDots[i]=dot
+            end
+            p.precision="player"
+            dot.position,dot.itemName=p,item.name
+            dot:ClearAllPoints();dot:SetPoint("CENTER",map.canvas,"TOPLEFT",p.x/10000*map:GetWidth(),-p.y/10000*map:GetHeight())
+            dot:Show()
+        end
+        for i=#points+1,#map.catchDots do
+            local dot=map.catchDots[i];dot:Hide();dot.position,dot.itemName=nil,nil
+        end
+        if item and #points==0 and (map.available or not mapID) then
+            map.empty:SetText(mapID and "No fishing coordinates for this catch in the current view." or "No recorded catch zones match this selection.")
+            map.empty:Show()
+        end
+    end
     local render=map.Render
     function map:Render(mapID,selected)
         selectedID=selected
         local caption=render(self,mapID,selected)
         if not self.available then self.empty:SetText("Map artwork unavailable.\nYour fishing records and notes remain in the index.") end
+        drawCatchDots(journal.db.items[selected],mapID)
         for _,pin in ipairs(self.pins or {}) do
             if pin.group and pin:IsShown() then
                 pin:RegisterForClicks("LeftButtonUp","RightButtonUp")

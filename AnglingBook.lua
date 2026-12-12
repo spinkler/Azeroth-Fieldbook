@@ -4,6 +4,7 @@ local A,U,R=ns.Angling,ns.AtlasUI,ns.AnglingReports
 local ROW_HEIGHT,LIST_HEIGHT=38,440
 local VISIBLE_ROWS=math.ceil(LIST_HEIGHT/ROW_HEIGHT)+1
 local function dateLabel(stamp) return U.Date(stamp) end
+local function currentMapID() return A.Read(C_Map and C_Map.GetBestMapForUnit,"player") end
 local function itemIcon(e)
     local icon=e.itemID and A.Read(C_Item and C_Item.GetItemIconByID or GetItemIcon,e.itemID)
     if A.Integer(icon,1,2147483647) then return icon end
@@ -103,7 +104,7 @@ function ns.CreateAnglingBook(journal,tracking,shell)
         state.view=view;self:ClosePanel()
         local s=self:State();if not s.mapID then local p=A.Location(A.CurrentLocation());s.mapID,s.mapZone=p.mapID,p.zone end
         self.rendering=true;self.main.search:SetText(self:State().query);self.rendering=false
-        self:Refresh();self.main.details:SetVerticalScroll(self:State().detailScroll or 0)
+        self:Refresh(true);self.main.details:SetVerticalScroll(self:State().detailScroll or 0)
     end
     function c:Select(id,focus)
         local e=journal:Get(id);if not e then return end
@@ -115,7 +116,7 @@ function ns.CreateAnglingBook(journal,tracking,shell)
         elseif s.selected~=id then s.focusFact,s.focusItem=nil,nil end
         s.selected=id
         local place=e
-        if e.kind=="pool" or e.kind=="item" then place=journal:Links(e,"locations",self:Filters())[1] or e end
+        if e.kind=="pool" then place=journal:Links(e,"locations",self:Filters())[1] or e end
         if place.mapID then s.mapID,s.mapZone=place.mapID,place.zone end
         local rows=journal:List(view,self:Filters());local found
         for i,r in ipairs(rows) do if r.id==id then found=i end end
@@ -130,7 +131,7 @@ function ns.CreateAnglingBook(journal,tracking,shell)
             if top<scroll then s.indexScroll=top
             elseif top+ROW_HEIGHT>scroll+LIST_HEIGHT then s.indexScroll=top+ROW_HEIGHT-LIST_HEIGHT end
         end
-        s.detailScroll=0;self.main.details:SetVerticalScroll(0);self:ClosePanel();self:Refresh()
+        s.detailScroll=0;self.main.details:SetVerticalScroll(0);self:ClosePanel();self:Refresh(true)
     end
     function c:Details(e)
         if not e then return {"Your fishing journal starts with what you observe or deliberately record.",
@@ -187,7 +188,9 @@ function ns.CreateAnglingBook(journal,tracking,shell)
             lines[#lines+1]="\n"..w.name.." • "..A.SourceLabels[fact.source]..(fact.poolID and ": "..journal:Get(fact.poolID).name or "")
             lines[#lines+1]=provenance
             lines[#lines+1]="Source association: "..fact.association.." • "..fact.events.." catch events."
-            if fact.lastPosition then lines[#lines+1]="Latest "..A.PositionLabel(fact.lastPosition) end
+            local position=fact.lastPosition
+            if e.kind=="item" then position=fact.items[e.id].lastPosition end
+            if position then lines[#lines+1]="Latest "..A.PositionLabel(position) end
             local localItems={};for id,value in pairs(fact.items) do localItems[#localItems+1]=journal:Get(id).name.." ×"..value.quantity.." ("..value.occurrences.." events)" end
             table.sort(localItems)
             for _,item in ipairs(localItems) do lines[#lines+1]=item end
@@ -261,7 +264,7 @@ function ns.CreateAnglingBook(journal,tracking,shell)
         for i=#blocks+1,#m.detailRows do m.detailRows[i]:Hide() end
         m.detailHeight=y
     end
-    function c:Refresh()
+    function c:Refresh(focusCatch)
         if not self.main or self.refreshing then return end;self.refreshing=true
         local m,s=self.main,self:State();local rows=journal:List(state.view,self:Filters())
         local scroll=math.max(0,math.min(s.indexScroll or 0,math.max(0,#rows*ROW_HEIGHT-LIST_HEIGHT)))
@@ -283,8 +286,27 @@ function ns.CreateAnglingBook(journal,tracking,shell)
         m.filters:SetSelected(s.currentZone==true or s.knowledge~="all" or s.source~="all" or s.status~="all")
         for key,b in pairs(m.views) do b:SetEnabled(key~=state.view) end
         local e=self:SelectedEntry()
+        local showingCatches=state.view=="catches"
+        m.zone:SetShown(not showingCatches);m.catchZone:SetShown(showingCatches)
+        if showingCatches then
+            local zones,id=journal:CatchZones(e,s,s.mapID)
+            if (focusCatch or (e and not s.mapID)) and (id or e) then s.mapID,s.mapZone=id,zones[id] end
+            local choices={}
+            for mapID,name in pairs(zones) do choices[#choices+1]={mapID=mapID,name=A.Safe(name)} end
+            table.sort(choices,function(a,b)
+                if a.name~=b.name then return a.name<b.name end
+                return a.mapID<b.mapID
+            end)
+            if focusCatch then m.catchZoneMenu.offset=0;m.catchZoneMenu:Hide() end
+            m.catchZoneMenu:Refresh(choices)
+            m.catchZone:SetEnabled(#choices>0)
+            m.currentZone:SetShown(zones[currentMapID()]~=nil)
+        else
+            m.catchZoneMenu:Hide();m.currentZone:Hide()
+        end
         if not tracking.observingHover then m.map:Render(s.mapID,s.selected) end
-        m.zone:SetText(A.Safe(s.mapZone or "Choose zone"));m.session:SetText(A.Safe(tracking:SessionText()))
+        local zoneControl=showingCatches and m.catchZone or m.zone
+        zoneControl:SetText(A.Safe(s.mapZone or "Choose zone"));m.session:SetText(A.Safe(tracking:SessionText()))
         m.heading:SetText(e and A.Safe(e.name) or "Your fishing field notes")
         self:RenderDetails(e)
         self:LayoutDetails(m.notesProgress or 0)
@@ -506,7 +528,7 @@ function ns.CreateAnglingBook(journal,tracking,shell)
                     for _,choice in ipairs(values) do
                         local value=choice[1]
                         local item=group:CreateCheckbox(choice[2],function() return s[key]==value or (value==false and not s[key]) end,function()
-                            s[key]=value;s.offset=0;s.indexScroll=0;c:Refresh()
+                            s[key]=value;s.offset=0;s.indexScroll=0;c:Refresh(true)
                         end)
                         item:SetResponse(MenuResponse.Refresh)
                     end
@@ -519,7 +541,7 @@ function ns.CreateAnglingBook(journal,tracking,shell)
                 root:CreateDivider()
                 local clear=root:CreateButton("Clear",function()
                     s.currentZone=false;s.knowledge="all";s.source="all";s.status="all";s.query="";s.offset=0;s.indexScroll=0
-                    m.search:SetText("");c:Refresh()
+                    m.search:SetText("");c:Refresh(true)
                 end)
                 clear:SetResponse(MenuResponse.Refresh)
             end)
@@ -527,7 +549,7 @@ function ns.CreateAnglingBook(journal,tracking,shell)
         m.filters.ResetFilters=function()
             local s=c:State()
             s.currentZone=false;s.knowledge="all";s.source="all";s.status="all";s.query="";s.offset=0;s.indexScroll=0
-            m.search:SetText("");c:Refresh()
+            m.search:SetText("");c:Refresh(true)
         end
         U.StyleSelection(m.filters)
         m.filters:SetScript("OnEnter",function(self)
@@ -584,13 +606,27 @@ function ns.CreateAnglingBook(journal,tracking,shell)
                 c:Refresh();return ok,err
             end)
         end)
-        m.zone=U.ZoneMenu(m,342,-174,256,function()
-            local ids={c:State().mapID};for _,water in pairs(journal.db.waters) do if water.mapID then ids[#ids+1]=water.mapID end end;return ids
-        end,function(id,name)
+        local function showZone(id,name)
             local s=c:State();s.mapID,s.mapZone=id,name;m.map:Invalidate();c:Refresh()
-        end,function()
-            local p=A.Location(A.CurrentLocation());local s=c:State();s.mapID,s.mapZone=p.mapID,p.zone;m.map:Invalidate();c:Refresh()
+        end
+        local zoneWidth=256
+        m.zone=U.ZoneMenu(m,342,-174,zoneWidth,function()
+            local ids={c:State().mapID};for _,water in pairs(journal.db.waters) do if water.mapID then ids[#ids+1]=water.mapID end end;return ids
+        end,showZone,function()
+            local p=A.Location(A.CurrentLocation());showZone(p.mapID,p.zone)
         end)
+        m.catchZone,m.catchZoneMenu=ns.FieldbookUI.LocationDropdown(m,342,-174,zoneWidth,function(zone)
+            showZone(zone.mapID,zone.name)
+        end)
+        shell:AddBackgroundLayer(m.catchZoneMenu.paper,0.504*0.34,0.504*0.34,0.504*0.34,true,true)
+        ns.FieldbookUI.DismissOnOutsideClick(m.catchZoneMenu,m.catchZone)
+        m.currentZone=U.Button(m,"Current Zone",0,0,132,function()
+            local id=currentMapID()
+            local zones=journal:CatchZones(c:SelectedEntry(),c:State())
+            if zones[id] then m.catchZoneMenu:Hide();showZone(id,zones[id]) end
+        end)
+        m.currentZone:ClearAllPoints()
+        m.currentZone:SetPoint("LEFT",m.catchZone,"RIGHT",8,0)
         m.session=U.ReadArea(m,342,-125,580,41)
         m.session.text:SetJustifyH("LEFT")
         m.assign=U.Button(m,"Assign selected pool",342,-91,172,function()
@@ -661,17 +697,18 @@ function ns.CreateAnglingBook(journal,tracking,shell)
         c.eventLog=ns.CreateAnglingEventLog(journal,shell)
         shell:SetSectionPages("angling",{eventLog=c.eventLog})
         content:SetScript("OnHide",function()
+            m.catchZoneMenu:Hide()
             m.notesOverlay:SetScript("OnUpdate",nil);c:LayoutDetails(m.notesExpanded and 1 or 0)
             c:State().detailScroll=m.details:GetVerticalScroll();m.map:SuspendPlayer();m.search:ClearFocus()
             for _,p in pairs(c.panels) do for _,input in ipairs(p.inputs or {}) do input:ClearFocus() end end
             if GameTooltip then GameTooltip:Hide() end
         end)
         local p=A.Location(A.CurrentLocation());local s=c:State();if not s.mapID then s.mapID,s.mapZone=p.mapID,p.zone end
-        c:Refresh();m.details:SetVerticalScroll(s.detailScroll or 0)
+        c:Refresh(true);m.details:SetVerticalScroll(s.detailScroll or 0)
         if journal.readOnly then c:Message("Newer Almanac schema: read-only; saved data is untouched.") end
     end
     shell:RegisterSection("angling",{title="Angler’s Almanac",icon="Interface\\Icons\\Trade_Fishing",frameName="AzerothFieldbookAnglingSection",build=build,
-        help=A.VISION.."\n\n|cffffd100Waters, Pool Types, Catches|r\nBrowse fishing places under Waters, known pools under Pool Types, or items under Catches. Search names, zones and notes, and use the funnel beside search to narrow the list. Sources / spots shows where a selected catch was recorded; map pins select remembered places.\n\n"..
+        help=A.VISION.."\n\n|cffffd100Waters, Pool Types, Catches|r\nBrowse fishing places under Waters, known pools under Pool Types, or items under Catches. Search names, zones and notes, and use the funnel beside search to narrow the list. Select a catch to see dots at your recorded fishing positions. Nearby catches share a dot. Hover to see how many individual fish or items you caught there. Pick a recorded zone from the dropdown, or use Current Zone when it appears. Use Sources / spots for source details.\n\n"..
             "|cffffd100Fishing observations|r\nCollected, readable fishing loot records automatically, even with the Almanac closed. Catches with no assigned source stay unclassified. Assign selected pool and Assign open water label future catches with your chosen session source; that choice is your assertion, not automatic identification. Movement, zone changes, other casts or a long pause clear the assignment.\n\n"..
             "|cffffd100Discovery and deletion|r\nHover a recognizable pool tooltip to record a zone sighting. This adds no coordinates and does not assign catches to that pool. Use Pool sighting if the tooltip is not recognized. Delete beside Share hides the selected entry on the current page. A new observation can rediscover it immediately; deletion never blacklists a record. Choose Filters > Show > Removed, select the entry and use Restore to bring it back manually. Catch history is retained for all deleted entries.\n\n"..
             "|cffffd100Remembering and correcting|r\nRemember spot and Pool sighting save your approximate player position, not the exact pool location. Notes / edit saves notes and can rename remembered spots. Merge spot below the Waters list combines duplicate spots in the same waters and pool type, preserving their notes and history.\n\n"..

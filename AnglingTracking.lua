@@ -237,7 +237,8 @@ function ns.CreateAnglingTracking(journal)
             for _,key in ipairs({"base","modifier","temporary","effective"}) do
                 if skill[key]~=cast.skill[key] then cast.skill.effective=nil;break end
             end
-            cast.context=journal:Context(cast.position,cast.assignment,"observed",cast.skill)
+            local position=A.Position(current) and current or cast.position
+            cast.context=journal:Context(position,cast.assignment,"observed",cast.skill)
         end
         local count=A.Read(GetNumLootItems)
         if not A.Integer(count,0,50) then return end

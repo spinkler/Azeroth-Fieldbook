@@ -164,6 +164,82 @@ class AnglingDataTests(unittest.TestCase):
             px=0/0;py=5;assert(not A.Location(A.CurrentLocation()).x)
         ''')
 
+    def test_legacy_item_positions_survive_new_catches_and_history_rollover(self):
+        self.lua.execute('''
+            local fact=observe('legacy');local fish=j:List('catches')[1]
+            local entry=fact.items[fish.id];entry.positions=nil
+            j=ns.CreateAnglingJournal(saved)
+            local migrated=snapshot(saved)
+            local points=j:CatchPositions(fish,101,{})
+            assert(#points==1 and points[1].x==2500 and points[1].quantity==3)
+            j=ns.CreateAnglingJournal(saved);assert(snapshot(saved)==migrated)
+            px=0;py=0;observe('unknown')
+            px=0.8;py=0.4
+            for i=1,A.HISTORY_LIMIT+1 do now=now+1;observe('far'..i) end
+            j=ns.CreateAnglingJournal(saved);points=j:CatchPositions(fish,101,{})
+            assert(#points==2 and points[1].x==2500 and points[1].quantity==3)
+            assert(points[2].x==8000 and points[2].quantity==3*(A.HISTORY_LIMIT+1))
+            assert(saved.history[1].token~='legacy' and A.Count(saved.spots)==0)
+            -- A source's last position may belong to a different item.
+            entry.positions=nil;entry.lastPosition=nil
+            assert(#j:CatchPositions(fish,101,{})==0 and A.Position(fact.lastPosition))
+        ''')
+
+    def test_event_count_dots_recover_stack_quantities_once_and_keep_retry_at_original_spot(self):
+        self.lua.execute('''
+            local function haul(token,n)
+                return observe(token,nil,nil,nil,'observed',{{itemID=1001,name='Fish',quantity=n}})
+            end
+            local fact=haul('first',2)
+            now=now+1;px=0.2545;haul('partial',3)
+            now=now+1;px=0.256;haul('second-spot',4)
+            now=now+1;px=0;py=0;haul('unplaced',7)
+            local fish=j:List('catches')[1];local entry=fact.items[fish.id]
+            for _,p in ipairs(entry.positions) do p.quantity=nil end
+            j=ns.CreateAnglingJournal(saved)
+            local points=j:CatchPositions(fish,101,{})
+            -- The partial window is within range of both old anchors. Replaying
+            -- the positioned loot in order keeps the complete stack together.
+            assert(#points==2 and points[1].quantity==5 and points[2].quantity==4)
+            local area=points[1].waters[fact.waterID]
+            assert(area.quantity==16 and area.located==9)
+            local migrated=snapshot(saved);j=ns.CreateAnglingJournal(saved)
+            assert(snapshot(saved)==migrated)
+            px=0.25;py=0.75;now=now+1;haul('another',1)
+            px=0.256;haul('another',4);haul('another',4)
+            points=j:CatchPositions(fish,101,{})
+            assert(points[1].quantity==9 and points[2].quantity==4 and entry.quantity==20)
+        ''')
+
+    def test_partial_stack_keeps_its_original_dot_when_a_closer_dot_appears(self):
+        self.lua.execute('''
+            local function haul(token,x,quantity)
+                px=x
+                return observe(token,nil,nil,nil,'observed',{{itemID=1001,name='Fish',quantity=quantity}})
+            end
+            haul('anchor',0.25,1)
+            haul('partial',0.254,2)
+            haul('other-bank',0.257,1)
+            j=ns.CreateAnglingJournal(saved)
+            haul('partial',0.257,5);haul('partial',0.257,5)
+            local points=j:CatchPositions(j:List('catches')[1],101,{})
+            assert(#points==2 and points[1].quantity==6 and points[2].quantity==1)
+            assert(points[1].count==2 and points[2].count==1)
+        ''')
+
+    def test_legacy_last_position_uses_the_last_items_quantity_from_retained_history(self):
+        self.lua.execute('''
+            local fact=observe('first',nil,nil,nil,'observed',{{itemID=1001,name='Fish',quantity=2}})
+            now=now+1;px=0.80
+            observe('last',nil,nil,nil,'observed',{{itemID=1001,name='Fish',quantity=4}})
+            local fish=j:List('catches')[1];fact.items[fish.id].positions=nil
+            saved.recent={};saved.recentOrder={}
+            j=ns.CreateAnglingJournal(saved);local points=j:CatchPositions(fish,101,{})
+            assert(#points==1 and points[1].x==8000 and points[1].quantity==4)
+            local water=points[1].waters[fact.waterID]
+            assert(water.quantity==6 and water.located==4)
+        ''')
+
     def test_hover_merge_chains_survive_reload_and_repair_legacy_lookup(self):
         self.lua.execute('''
             local p=A.CurrentLocation();p.subzone=''
@@ -367,6 +443,24 @@ class AnglingCaptureTests(unittest.TestCase):
             t:OnEvent('LOOT_OPENED',false,false);t:OnEvent('LOOT_SLOT_CLEARED',1);t:OnEvent('LOOT_SLOT_CLEARED',2)
             local fish=j:List('catches')[1];local s=j:Summary(fish)
             assert(s.events==1 and s.items[fish.id].quantity==5 and s.items[fish.id].occurrences==1)
+            local points=j:CatchPositions(fish,101,{})
+            assert(#points==1 and points[1].count==1 and points[1].quantity==5)
+        ''')
+
+    def test_obtained_items_keep_the_loot_position_across_partial_updates(self):
+        self.lua.execute('''
+            px=0;py=0;begin('loot-position')
+            px=0.21;py=0.43
+            loot={{itemID=1001,name='Fish',quantity=3},{itemID=2001,name='Boot',quantity=1}}
+            fire('LOOT_READY',true)
+            fire('LOOT_SLOT_CLEARED',1);fire('LOOT_CLOSED')
+            px=0.61;fire('LOOT_OPENED',false,false);fire('LOOT_SLOT_CLEARED',2);fire('LOOT_CLOSED')
+            for _,item in ipairs(j:List('catches')) do
+                local points=j:CatchPositions(item,101,{})
+                assert(#points==1 and points[1].x==2100 and points[1].y==4300 and points[1].count==1)
+                assert(points[1].quantity==(item.itemID==1001 and 3 or 1))
+            end
+            assert(#j:List('catches')==2 and total()==1)
         ''')
 
     def test_interruption_timeout_reload_and_unreadable_signals(self):
@@ -902,6 +996,126 @@ class AnglingUITests(unittest.TestCase):
             end end
             assert(c:State().mapID==102 and m.zone:GetText()=='Loch Modan')
             assert(snapshot(saved.aggregates)==before and A.Count(saved.pools)==0)
+        ''')
+
+    def test_search_and_select_catch_draws_only_its_areas_and_recorded_zone_choices(self):
+        self.lua.execute('''
+            local yellowtail={{itemID=1001,name='Raw Spotted Yellowtail',quantity=2}}
+            px=0.249;catch('pier',yellowtail)
+            px=0.251;assert(t:Assign('open'));catch('same-pier',yellowtail)
+            px=0.70;catch('other-shore',yellowtail)
+            px=0.90;catch('boot',{{itemID=2001,name='Old boot',quantity=1}})
+            local named=spot('Remembered spot')
+            mapID=102;now=now+1;px=0.249;catch('hills',yellowtail)
+            mapID=100;catch('continent-boot',{{itemID=2001,name='Old boot',quantity=1}})
+            click(m.views.catches);m.search:SetText('Yellowtail')
+            for _,row in ipairs(m.rows) do
+                if row.id and j:Get(row.id).name=='Raw Spotted Yellowtail' then click(row);break end
+            end
+            local fish=j:Get(c:State().selected)
+            assert(fish.name=='Raw Spotted Yellowtail' and c:State().mapID==102 and m.search:GetText()=='Yellowtail')
+            assert(#m.map.catchDots==1 and m.map.catchDots[1].position.quantity==2)
+            local enumerations=0;C_Map.GetMapChildrenInfo=function() enumerations=enumerations+1;return {} end
+            click(m.catchZone)
+            local menu=m.catchZoneMenu;local zones=menu.rows
+            assert(menu:IsShown() and enumerations==0 and not m.zone:IsShown() and not m.currentZone:IsShown())
+            local currentZoneAnchor=m.currentZone.point
+            assert(m.catchZone:GetWidth()==256 and menu:GetWidth()==256)
+            assert(currentZoneAnchor[1]=='LEFT' and currentZoneAnchor[2]==m.catchZone)
+            assert(currentZoneAnchor[3]=='RIGHT' and currentZoneAnchor[4]==8)
+            assert(zones[1]:GetText()=='Synthetic coast' and zones[2]:GetText()=='Synthetic hills' and not zones[3]:IsShown())
+            click(zones[1])
+            assert(not menu:IsShown() and c:State().selected==fish.id and m.catchZone:GetText()=='Synthetic coast')
+            local dots=m.map.catchDots;assert(#dots==2 and dots[1]:IsShown() and dots[2]:IsShown())
+            local seen={};for _,dot in ipairs(dots) do seen[dot.position.quantity]=dot end
+            assert(seen[4].position.x==2490 and seen[2].position.x==7000)
+            seen[4].scripts.OnEnter(seen[4]);assert(GameTooltip:GetText()==fish.name)
+            assert(GameTooltip.lines[2].text=='4 caught at this spot' and seen[4].mouseClick==false)
+            local outline,fill
+            for _,texture in ipairs(objects) do
+                if texture.kind=='Texture' and texture.parent==seen[4] then
+                    if texture.vertexColor[1]==0 then outline=texture else fill=texture end
+                end
+            end
+            assert(outline.texture==fill.texture and outline.vertexColor[2]==0 and outline.vertexColor[3]==0)
+            assert(fill:GetWidth()==8 and seen[4]:GetWidth()==10)
+            for _,pin in ipairs(m.map.pins) do assert(not pin:IsShown()) end
+            assert(not m.details.text:GetText():find('90.00',1,true))
+            choose(choose(openMenu(m.filters),'Source'),'Open water')
+            assert(dots[1].position.quantity==2 and not dots[2]:IsShown())
+            click(m.catchZone);assert(zones[1]:IsShown() and not zones[2]:IsShown())
+            choose(choose(openMenu(m.filters),'Source'),'All sources')
+            click(m.catchZone);click(zones[2])
+            assert(dots[1].position.quantity==2 and not dots[2]:IsShown() and dots[2].position==nil)
+            mapID=101;fire('ZONE_CHANGED_NEW_AREA')
+            assert(m.currentZone:IsShown() and m.currentZone:GetText()=='Current Zone')
+            assert(m.catchZone:GetWidth()==256 and m.currentZone.point==currentZoneAnchor)
+            click(m.currentZone)
+            assert(c:State().selected==fish.id and c:State().mapID==101 and not c:State().currentZone)
+            mapID=102;fire('ZONE_CHANGED_NEW_AREA')
+            assert(m.currentZone:IsShown() and c:State().mapID==101)
+            choose(choose(openMenu(m.filters),'Source'),'Open water')
+            assert(not m.currentZone:IsShown(),'Hills has no Yellowtail under this source filter')
+            c:Select(named.id)
+            assert(not m.currentZone:IsShown() and not dots[1]:IsShown() and m.map.pins[1]:IsShown())
+        ''')
+
+    def test_catch_menu_without_selection_and_zones_with_no_coordinates(self):
+        self.lua.execute('''
+            spot('Spot only');click(m.views.catches)
+            assert(not m.catchZone:IsEnabled() and not m.currentZone:IsShown())
+            mapID=102;px=0;py=0;catch('no-position');mapID=101
+            fire('ZONE_CHANGED_NEW_AREA');click(m.catchZone)
+            local menu=m.catchZoneMenu
+            assert(menu:IsShown() and menu.rows[1]:GetText()=='Synthetic hills' and not menu.rows[2]:IsShown())
+            click(m.rows[1]);assert(c:State().mapID==102 and #m.map.catchDots==0)
+            assert(m.map.empty:IsShown() and m.map.empty:GetText():find('No fishing coordinates',1,true))
+            -- If map metadata is unavailable, the recorded zone is still selectable.
+            C_Map.GetMapInfo=function() return nil end;mapID=102;fire('ZONE_CHANGED_NEW_AREA')
+            assert(m.currentZone:IsShown())
+            click(m.catchZone);click(menu.rows[1])
+            assert(m.catchZone:GetText()=='Synthetic hills')
+            click(m.views.waters);assert(openMenu(m.zone).children[1].label=='Current Zone')
+        ''')
+
+    def test_historical_tooltip_shows_water_total_and_located_fish(self):
+        self.lua.execute('''
+            function GetSubZoneText() return 'Theramore Isle' end
+            local item={{itemID=1001,name='Raw Spotted Yellowtail',quantity=1}}
+            for i=1,10 do now=now+1;px=i/20;catch('old'..i,item) end
+            local fish=j:List('catches')[1];local fact=j:Facts(fish,'personal')[1].fact
+            fact.items[fish.id].positions=nil
+            for _,event in pairs(saved.recent) do event.position=nil end
+            ns.CreateAnglingJournal(saved)
+            c:Select(fish.id)
+            local dot=m.map.catchDots[1];dot.scripts.OnEnter(dot)
+            assert(#m.map.catchDots==1 and dot.position.quantity==1)
+            assert(GameTooltip.lines[3].text=='10 caught in Theramore Isle — Synthetic coast (9 without a recorded spot)')
+            item[1].quantity=3;catch('new',item);dot.scripts.OnEnter(dot)
+            assert(dot.position.quantity==4 and GameTooltip.lines[2].text=='4 caught at this spot')
+            assert(GameTooltip.lines[3].text=='13 caught in Theramore Isle — Synthetic coast (9 without a recorded spot)')
+        ''')
+
+    def test_reported_waters_offer_a_zone_without_borrowing_a_spot_position(self):
+        self.lua.execute('''
+            local sender=ns.CreateAnglingJournal({})
+            local p=A.CurrentLocation()
+            local pier=assert(sender:Remember({name='Reported pier',location=p}))
+            local context=sender:Context(p,{source='open',spotID=pier.id},'observed')
+            sender:RecordCatch('other-player',context,{{itemID=1001,name='Fish',quantity=1}})
+            local report=assert(R.Build(sender,sender:List('catches')[1].id,'personal',false))
+            assert(report.facts[1].items[1].positions==nil and import(j,report))
+            mapID=102;catch('personal',{{itemID=1001,name='Fish',quantity=1}})
+            click(m.views.catches);click(m.rows[1])
+            assert(m.map.catchDots[1]:IsShown() and c:State().mapID==102)
+            choose(choose(openMenu(m.filters),'Knowledge'),'Reported')
+            click(m.catchZone)
+            local menu=m.catchZoneMenu
+            assert(menu.rows[1]:GetText()=='Synthetic coast' and not menu.rows[2]:IsShown() and not m.currentZone:IsShown())
+            assert(c:State().mapID==101 and not m.map.catchDots[1]:IsShown() and m.map.empty:IsShown())
+            for _,pin in ipairs(m.map.pins or {}) do assert(not pin:IsShown()) end
+            choose(choose(openMenu(m.filters),'Knowledge'),'Personal')
+            assert(c:State().mapID==102 and m.map.catchDots[1]:IsShown())
         ''')
 
     def test_catch_icons_and_native_tooltips_in_both_lists(self):

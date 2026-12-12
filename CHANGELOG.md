@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.54.0 - 2026-12-12
+
+- The Azeroth Fieldbook login pop-up shows the suggested zone’s current automatic survey point count alongside its cleanup threshold. Cancel dismisses the reminder for that login. Select **Do not notify me again** to disable future reminders. The pop-up gives the Options path for turning them back on.
+- Cleanup completion messages now name each zone whose reminder threshold rose, show its old and new thresholds, and report how many automatic survey points remained after cleanup.
+- Traveller’s Atlas now checks zone points briefly at login by default. Each zone starts with a threshold of 1,024 automatic survey points. If cleanup leaves it at or above its threshold, that zone’s threshold rises by 128, up to 2,048. Choose to clean the suggested zone or all saved zones, or cancel. Cleanup starts after a reminder to stand still. Chat highlights completion in green and incomplete runs in amber. The setting is under Options → Journals → Traveller’s Atlas.
+- In Angler’s Almanac, select a fish or other item under **Catches** to see where you caught it. Nearby catches share a yellow dot with a black outline. Hover for the coordinates, the number of individual fish or items caught there and the last catch date.
+- The **Catches** zone dropdown uses the Bestiary’s paged list of zone buttons and shows only zones with matching catches. The compact selector leaves a fixed space beside it for **Current Zone**, which appears when your current zone has matching catches.
+- Catch locations survive the recent-history limit. For older records, the tooltip also shows the total for the named waters and how many fish lack an individual spot.
+- The Atlas only prompts again after a zone gains more eligible points, and whole-Fieldbook backups preserve cleanup reminder counts and thresholds.
+- Fishing uses the position observed at the start of loot capture when available. Bestiary locations and Almanac catches share the paged zone picker.
+- Expanded automated coverage for catch counts, older fishing records, zone selection, account-wide Atlas settings and cleanup reminders. Updated the fishing and Atlas guides.
+
 ## v0.53.0 - 2026-12-12
 
 - The Bestiary records at most one position per individual while it remembers the sighting. Once it sees a creature in combat, it skips that individual's location even after the fight ends, including the run back to its spawn point. Earlier observations, other individuals of the same type, creature discovery and kill credit are unaffected.

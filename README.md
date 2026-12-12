@@ -1,4 +1,4 @@
-# Azeroth Fieldbook 0.53.0 (Pre-1.0)
+# Azeroth Fieldbook 0.54.0 (Pre-1.0)
 
 Bestiary Options includes a master AFB tooltip switch (on by default) and separate
 spell observation/ID chat feedback (off by default). Player debuffs and Loss of
@@ -255,7 +255,13 @@ in the yellow detail title without a duplicate heading in the description.
 The Almanac starts with no fishing knowledge. **Waters**, **Pool Types**, and
 **Catches** browse the same character-owned observations. Search recorded names,
 places and notes; cycle the compact zone, source, knowledge and activity filters.
-Use **Sources / spots** on a caught item to find where you caught it before.
+Select an item under **Catches** to see dots at your recorded fishing positions.
+Nearby catches share a dot. Hover for the coordinates, the number of individual
+fish or items caught at that spot and the last catch date. When older catches
+have only a water name, the tooltip also shows the total for those waters.
+The zone dropdown lists the zones recorded for that item as individual buttons.
+**Current Zone** appears beside it when your current zone has matching catches. Use
+**Sources / spots** to see which waters or pools those catches came from.
 
 - Readable fishing loot records acquired
   item slots in the background, including autoloot and non-fish items. Quantities
@@ -407,7 +413,20 @@ observed automatically.
   cross-over points. Cross-over recording keeps its separate ten-yard rule. The Atlas polls every
   quarter second and continues recording as the survey grows. At 1,024 interior points,
   the Atlas suggests cleanup once per map. Discovery chat notifications also show
-  the notice when enabled. Clean Redundant Points
+  the notice when enabled. **Options → Journals → Traveller's Atlas → Check zone points on login**
+  starts on. At login, a zone with at least 1,024 automatic, non-excluded interior
+  points can trigger a cleanup suggestion. The **Azeroth Fieldbook** pop-up shows
+  the zone’s current eligible point count and its cleanup threshold. Choose
+  **This zone** or **All zones** to continue. **Cancel** on either dialog skips
+  this login. Select **Do not notify me again** to disable future reminders.
+  Turn **Check zone points on login** back on in Options to restore them.
+  Confirm when you can stand still and watch chat for the green
+  **[Cleanup complete]** message or an amber **[Cleanup incomplete]**. If a
+  cleaned zone still meets its threshold, that zone’s threshold rises by 128,
+  up to 2,048. For each increase, the completion message names the zone, gives
+  the old and new thresholds, and shows how many eligible automatic survey points
+  remained after cleanup. A login reminder requires both reaching the zone’s threshold
+  and gaining points since its last cleanup. Clean Redundant Points
   stores each compacted coordinate in eight characters and applies a five-yard
   tolerance to both outlines.
   Recording queues lightweight updates; indexing, geometry and drawing are spread

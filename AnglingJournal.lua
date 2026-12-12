@@ -39,6 +39,34 @@ function A.PositionLabel(p)
     local labels={player="Player fishing position (approximate)",exact="Observed pool position",approximate="Player-placed approximate position"}
     return (labels[p.precision] or "Approximate position")..string.format(": %.2f, %.2f",p.x/100,p.y/100)
 end
+local function catchPositionOnMap(p,mapID)
+    return A.Position(p) and p.mapID==mapID and (p.x~=0 or p.y~=0)
+end
+local CATCH_RADIUS=50 -- Half a point on the displayed 0–100 zone coordinates.
+local function catchPointIndex(points,p,requireUnique)
+    local nearest,nearestDistance
+    for i,point in ipairs(points) do
+        local dx,dy=p.x-point.x,p.y-point.y
+        local distance=dx*dx+dy*dy
+        if point.mapID==p.mapID and distance<=CATCH_RADIUS*CATCH_RADIUS then
+            if requireUnique and nearest then return end
+            if not nearest or distance<nearestDistance then nearest,nearestDistance=i,distance end
+        end
+    end
+    return nearest
+end
+local function addCatchPosition(points,p,last,count,quantity,index)
+    index=index or catchPointIndex(points,p) or #points+1
+    local point=points[index]
+    if not point then
+        point={mapID=p.mapID,x=p.x,y=p.y,last=last,count=0,quantity=0}
+        points[index]=point
+    end
+    point.count=point.count+count
+    point.quantity=point.quantity+quantity
+    point.last=math.max(point.last,last)
+    return point,index
+end
 function A.Skill(value)
     local out={}
     for _,k in ipairs({"base","modifier","temporary","effective","equipment","lure"}) do
@@ -65,6 +93,63 @@ local function poolIdentity(pool)
     local name=A.Name(pool.name);if name then return "name:"..A.Key(pool.locale or A.Read(GetLocale) or "unknown",name) end
 end
 A.ItemIdentity=itemIdentity;A.PoolIdentity=poolIdentity
+local function restorePositionQuantities(db,fact,id,entry,mapID)
+    local points=entry.positions
+    local latestOnly=not points
+    if latestOnly then
+        local p=entry.lastPosition
+        if not catchPositionOnMap(p,mapID) then return end
+        points={{mapID=mapID,x=p.x,y=p.y,last=entry.last,count=1}}
+        entry.positions=points
+    end
+    if not points[1] or points[1].quantity then return end
+    -- Earlier dots counted loot events. Each such event proves at least one
+    -- item here. If every event belongs to one dot, its full quantity is known.
+    local positionedEvents=0
+    for _,p in ipairs(points) do
+        p.quantity=p.count
+        positionedEvents=positionedEvents+p.count
+    end
+    if entry.quantity==entry.occurrences then return end
+    if #points==1 and points[1].count==entry.occurrences then
+        points[1].quantity=entry.quantity
+        return
+    end
+    local latestMatches,latestQuantity=0,nil
+    local replay,replayedEvents={},0
+    local function recover(event,quantity)
+        if event.aggregateID~=fact.id or not quantity then return end
+        if event.at==entry.last then
+            latestMatches=latestMatches+1
+            if latestOnly or not event.position then latestQuantity=quantity end
+        end
+        if not latestOnly and catchPositionOnMap(event.position,mapID) then
+            addCatchPosition(replay,event.position,event.at,1,quantity)
+            replayedEvents=replayedEvents+1
+            if quantity>1 then
+                local p=points[catchPointIndex(points,event.position,true)]
+                if p then p.quantity=p.quantity+quantity-1 end
+            end
+        end
+    end
+    local item=db.items[id]
+    local key=item and itemIdentity(item)
+    for _,token in ipairs(db.recentOrder) do
+        local event=db.recent[token]
+        if event then recover(event,event.items[key]) end
+    end
+    -- Complete receipts can reconstruct whole stacks even where dot radii overlap.
+    if replayedEvents==positionedEvents then entry.positions=replay;return end
+    for _,event in ipairs(db.history) do
+        if not db.recent[event.token] then recover(event,event.items[id]) end
+    end
+    -- Pre-dot loot windows had quantities but no coordinates. Only the
+    -- uniquely matching last event can use the item's retained last position.
+    if latestMatches==1 and latestQuantity and latestQuantity>1 and catchPositionOnMap(entry.lastPosition,mapID) then
+        local p=points[catchPointIndex(points,entry.lastPosition,true)]
+        if p then p.quantity=p.quantity+latestQuantity-1 end
+    end
+end
 local function aggregateKey(context)
     return A.Key(context.waterID,context.spotID,context.poolID,context.source,context.association,context.method,context.contributor)
 end
@@ -177,6 +262,12 @@ function ns.CreateAnglingJournal(saved)
     db.schema=A.SCHEMA;db.serial=A.Integer(db.serial,0,999999999) and db.serial or 0
     if not A.Text(db.origin,100) then db.origin=tostring(A.Now()).."-"..math.random(1,999999999) end
     A.PrepareOrigins(db);A.PrepareLoreReferences(db);A.PrepareContributorReferences(db)
+    for _,fact in pairs(db.aggregates) do
+        local water=db.waters[fact.waterID]
+        if water and water.mapID then
+            for id,entry in pairs(fact.items or {}) do restorePositionQuantities(db,fact,id,entry,water.mapID) end
+        end
+    end
     local function reindexAggregates()
         local keys={}
         -- Keep the destination's current aggregate when a merge creates matching
@@ -448,7 +539,7 @@ function ns.CreateAnglingJournal(saved)
             if not key or not A.Integer(item.quantity,1,1000000) then return nil,"Invalid caught item or quantity." end
             quantities[key]=(quantities[key] or 0)+item.quantity;info[key]=item
         end
-        local ledger=db.recent[token];local stamp=context.at or A.Now()
+        local ledger=db.recent[token];local stamp=ledger and ledger.at or context.at or A.Now()
         if not A.Integer(stamp,0,9999999999) then return nil,"Invalid observation time." end
         local aggregate
         if ledger then
@@ -466,7 +557,7 @@ function ns.CreateAnglingJournal(saved)
                 aggregate.origin=newOrigin(db,aggregate.id,context.method,A.Player())
                 db.aggregates[aggregate.id]=aggregate;db.aggregateKeys[key]=aggregate.id
             end
-            ledger={aggregateID=aggregate.id,items={},at=stamp};db.recent[token]=ledger
+            ledger={aggregateID=aggregate.id,items={},at=stamp,position=A.Copy(context.position)};db.recent[token]=ledger
             bounded(db.recentOrder,token,A.RECENT_LIMIT+1)
             if #db.recentOrder>A.RECENT_LIMIT then db.recent[table.remove(db.recentOrder,1)]=nil end
             aggregate.events=aggregate.events+1;aggregate.first=math.min(aggregate.first,stamp);aggregate.last=math.max(aggregate.last,stamp)
@@ -495,14 +586,24 @@ function ns.CreateAnglingJournal(saved)
                 local newlyPersonal=not previous or not previous.personal or not next(previous.personal)
                 local item=self:Ensure("item",info[key],context.method,stamp)
                 local entry=aggregate.items[item.id] or {quantity=0,occurrences=0,first=stamp,last=stamp}
-                aggregate.items[item.id]=entry;entry.quantity=entry.quantity+quantity-prior
-                if prior==0 then entry.occurrences=entry.occurrences+1 end
+                local gained=quantity-prior
+                aggregate.items[item.id]=entry;entry.quantity=entry.quantity+gained
+                if prior==0 then
+                    entry.occurrences=entry.occurrences+1
+                    if stamp>=entry.last then entry.lastPosition=A.Copy(ledger.position) end
+                end
+                if catchPositionOnMap(ledger.position,db.waters[aggregate.waterID].mapID) then
+                    entry.positions=entry.positions or {}
+                    -- Keep further items from a reopened window on the original dot.
+                    ledger.pointIndices=ledger.pointIndices or {}
+                    local _,index=addCatchPosition(entry.positions,ledger.position,stamp,prior==0 and 1 or 0,gained,ledger.pointIndices[key])
+                    ledger.pointIndices[key]=index
+                end
                 entry.first=math.min(entry.first,stamp);entry.last=math.max(entry.last,stamp)
-                entry.lastPosition=A.Copy(context.position)
                 for _,h in ipairs(db.history) do if h.token==token then h.items[item.id]=quantity end end
                 for _,s in ipairs(db.sessions) do if s.id==ledger.sessionID then
                     if newlyPersonal then s.newItems=s.newItems+1 end
-                    s.items[item.id]=(s.items[item.id] or 0)+quantity-prior
+                    s.items[item.id]=(s.items[item.id] or 0)+gained
                 end end
                 ledger.items[key]=quantity;changed=true
             end
@@ -530,12 +631,12 @@ function ns.CreateAnglingJournal(saved)
         return entry and ((entry.kind=="water" and fact.waterID==entry.id) or (entry.kind=="spot" and fact.spotID==entry.id)
             or (entry.kind=="pool" and fact.source=="pool" and fact.poolID==entry.id) or (entry.kind=="item" and fact.items[entry.id]~=nil))
     end
-    function j:Facts(entry,knowledge,filters)
+    local function matchingFacts(entry,knowledge,filters)
         local rows={};filters=filters or {}
         local function collect(store,reported)
             for _,fact in pairs(store) do
                 local water=db.waters[fact.waterID]
-                if self:Matches(fact,entry) and (not filters.mapID or (water and water.mapID==filters.mapID))
+                if (not entry or j:Matches(fact,entry)) and (not filters.mapID or (water and water.mapID==filters.mapID))
                     and (not filters.waterID or fact.waterID==filters.waterID)
                     and (not filters.source or filters.source=="all" or filters.source==fact.source) then
                     rows[#rows+1]={fact=fact,reported=reported}
@@ -545,6 +646,49 @@ function ns.CreateAnglingJournal(saved)
         if knowledge~="reported" then collect(db.aggregates,false) end
         if knowledge~="personal" then collect(db.reported,true) end
         table.sort(rows,function(a,b) return a.fact.id<b.fact.id end);return rows
+    end
+    function j:Facts(entry,knowledge,filters)
+        return entry and matchingFacts(entry,knowledge,filters) or {}
+    end
+    function j:CatchZones(item,filters,preferredMapID)
+        local zones={};local bestID,bestRank,bestTime
+        for _,row in ipairs(matchingFacts(item,filters.knowledge,{source=filters.source})) do
+            local fact=row.fact
+            local water=db.waters[fact.waterID]
+            if water and water.mapID then
+                local id=water.mapID
+                zones[id]=water.zone
+                local entry=item and fact.items[item.id]
+                local positioned=entry and not row.reported and entry.positions and #entry.positions>0
+                local rank=(positioned and 2 or 0)+(id==preferredMapID and 1 or 0)
+                local stamp=entry and entry.last or fact.last
+                if not bestID or rank>bestRank or (rank==bestRank and stamp>bestTime) then
+                    bestID,bestRank,bestTime=id,rank,stamp
+                end
+            end
+        end
+        return zones,bestID
+    end
+    function j:CatchPositions(item,mapID,filters)
+        local points,waters={},{}
+        if not item or not mapID or filters.knowledge=="reported" then return points end
+        for _,row in ipairs(matchingFacts(item,"personal",{mapID=mapID,source=filters.source})) do
+            local fact=row.fact
+            local entry=fact.items[item.id]
+            local water=waters[fact.waterID]
+            if not water then
+                water={name=db.waters[fact.waterID].name,quantity=0,located=0}
+                waters[fact.waterID]=water
+            end
+            water.quantity=water.quantity+entry.quantity
+            for _,p in ipairs(entry.positions or {}) do
+                local point=addCatchPosition(points,p,p.last,p.count,p.quantity)
+                water.located=water.located+p.quantity
+                point.waters=point.waters or {}
+                point.waters[fact.waterID]=water
+            end
+        end
+        return points
     end
     function j:Summary(entry,filters)
         local result={events=0,recordedEvents=0,items={},reportedEvents=0,reportedItems={},locations={}}
