@@ -45,6 +45,98 @@ function U.Label(parent,text,x,y,width,font)
     elseif font and font:find("Disable",1,true) then label:SetTextColor(0.55,0.57,0.57) end
     return label
 end
+-- Allocate the chart on first hover and reuse its bars and tick labels.
+local function levelChart(owner)
+    local panel=CreateFrame("Frame",nil,owner,"BackdropTemplate")
+    panel:SetFrameStrata("TOOLTIP");panel:SetClampedToScreen(true);panel:EnableMouse(false)
+    panel:SetPoint("TOPRIGHT",owner,"BOTTOMRIGHT",0,-5)
+    panel:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",
+        edgeSize=12,insets={left=2,right=2,top=2,bottom=2}})
+    panel:SetBackdropColor(0.04,0.035,0.025,0.98);panel:SetBackdropBorderColor(0.55,0.42,0.21,1)
+    panel:SetWidth(308)
+    panel.title=U.Label(panel,"",14,-12,280,"GameFontNormal")
+    panel.plot=CreateFrame("Frame",nil,panel)
+    local plot=panel.plot
+    plot:SetPoint("TOPLEFT",panel.title,"BOTTOMLEFT",0,-9);plot:SetSize(280,80)
+    plot.bars={};plot.ticks={}
+    plot.peak=U.Label(plot,"",0,4,28,"GameFontHighlightSmall")
+    plot.peak:SetJustifyH("RIGHT")
+    U.Label(plot,"0",0,-54,28,"GameFontHighlightSmall"):SetJustifyH("RIGHT")
+    for _,y in ipairs({0,30,60}) do
+        local rule=plot:CreateTexture(nil,"BACKGROUND")
+        rule:SetPoint("TOPLEFT",32,-y);rule:SetSize(248,1)
+        rule:SetColorTexture(1,0.9,0.7,y==60 and 0.45 or 0.15)
+    end
+    panel.low=U.Label(panel,"",0,0,280,"GameFontHighlight")
+    panel.high=U.Label(panel,"",0,0,280,"GameFontHighlight")
+    panel.low:ClearAllPoints();panel.low:SetPoint("TOPLEFT",plot,"BOTTOMLEFT",0,-6)
+    panel.high:ClearAllPoints();panel.high:SetPoint("TOPLEFT",panel.low,"BOTTOMLEFT",0,-4)
+    return panel
+end
+local function levelName(label,item)
+    local extra=item.count>1 and (" (+"..(item.count-1).." more)") or ""
+    return "|cff80d0ff"..label.."   "..item.level.."|r   "..(item.name or "Unknown creature")..extra
+end
+local function drawLevels(panel,chart)
+    local plot=panel.plot
+    plot:SetShown(chart~=nil);panel.low:SetShown(chart~=nil);panel.high:SetShown(chart~=nil)
+    if not chart then
+        panel.title:SetText("No creature levels observed here yet.")
+        panel:SetHeight(24+panel.title:GetStringHeight())
+        return
+    end
+    local first,last=chart.lowest.level,chart.highest.level
+    local span=last-first+1
+    local step=math.ceil(span/60)
+    local bins,peak={},0
+    for level,count in pairs(chart.counts) do
+        local i=math.floor((level-first)/step)+1
+        bins[i]=(bins[i] or 0)+count
+        peak=math.max(peak,bins[i])
+    end
+    panel.title:SetText(step==1 and "Bestiary entries by level" or ("Recorded levels  •  "..step.." levels per bar"))
+    plot.peak:SetText(peak)
+    local n=math.ceil(span/step)
+    local pitch=248/n
+    local stride=math.ceil((last>=100 and 38 or 24)/pitch)
+    for i=1,math.max(n,#plot.bars) do
+        local bar,tick=plot.bars[i],plot.ticks[i]
+        if not bar then
+            bar=plot:CreateTexture(nil,"ARTWORK");bar:SetColorTexture(128/255,208/255,1,1)
+            tick=U.Label(plot,"",0,0,40,"GameFontHighlightSmall");tick:SetJustifyH("CENTER")
+            plot.bars[i],plot.ticks[i]=bar,tick
+        end
+        local x=32+(i-0.5)*pitch
+        bar:Hide();tick:Hide()
+        if bins[i] then
+            bar:ClearAllPoints();bar:SetPoint("BOTTOM",plot,"TOPLEFT",x,-60)
+            bar:SetSize(math.min(24,pitch-2),math.max(2,60*bins[i]/peak));bar:Show()
+        end
+        if i==n or ((i-1)%stride==0 and n-i>=stride) then
+            tick:ClearAllPoints();tick:SetPoint("TOP",plot,"TOPLEFT",x,-63)
+            tick:SetText(i==n and last or first+(i-1)*step);tick:Show()
+        end
+    end
+    panel.low:SetText(levelName("Lowest",chart.lowest))
+    panel.high:SetText(levelName("Highest",chart.highest))
+    panel:SetHeight(123+panel.title:GetStringHeight()+panel.low:GetStringHeight()+panel.high:GetStringHeight())
+end
+function U.LevelHover(parent,text,map)
+    local hover=CreateFrame("Frame",nil,parent)
+    hover:SetAllPoints(text)
+    function hover:ShowLevels(chart)
+        self.chart=self.chart or levelChart(self)
+        drawLevels(self.chart,chart);self.chart:Show()
+    end
+    hover:SetScript("OnEnter",function(self)
+        local _,_,chart=map.observedLevelRange(map.displayedMapID,true)
+        self:ShowLevels(chart)
+    end)
+    local function hide(self) if self.chart then self.chart:Hide() end end
+    hover:SetScript("OnLeave",hide);hover:SetScript("OnHide",hide)
+    hover:SetMouseClickEnabled(false);hover:SetMouseMotionEnabled(true)
+    return hover
+end
 function U.SavedIcon(saved)
     local texture=saved and "Interface\\Buttons\\UI-CheckBox-Check" or "Interface\\Buttons\\UI-CheckBox-Up"
     return "|T"..texture..":14:14:0:0|t "

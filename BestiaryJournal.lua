@@ -122,6 +122,23 @@ local function monsterEmoteBehaviour(message, sender)
     if helpCallVerbs[verb] then return "Calls allies" end
 end
 
+-- A global range (including a locked snapshot or a report) cannot identify
+-- the levels at one location. Only count local sightings for zone displays.
+function ns.BestiaryZoneLevelRange(entry,zone,counts)
+    if not entry or not entry.personalEncountered or not (entry.locations or {})[zone] then return end
+    local levels=type(entry.levelsByZone)=="table" and entry.levelsByZone[zone]
+    if type(levels)~="table" then return end
+    local low,high
+    for level,seen in pairs(levels) do
+        if seen==true and type(level)=="number" and level>=1 and level<=1000 and level==math.floor(level) then
+            low=low and math.min(low,level) or level
+            high=high and math.max(high,level) or level
+            if counts then counts[level]=(counts[level] or 0)+1 end
+        end
+    end
+    return low,high
+end
+
 function ns.CreateBestiaryJournal(db, identify, trackingDB)
     trackingDB = trackingDB or db
     trackingDB.bestiary = type(trackingDB.bestiary) == "table" and trackingDB.bestiary or {}
@@ -273,6 +290,16 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         if entry.subzones[zone][sub] then return false end
         entry.subzones[zone][sub]=true;return true
     end
+    local function saveZoneLevel(entry,zone,level)
+        if not number(level) or level>1000 or not str(zone) or not (entry.locations or {})[zone] then return false end
+        local zones=entry.levelsByZone or {}
+        local levels=zones[zone] or {}
+        if levels[level] then return false end
+        levels[level]=true
+        zones[zone]=levels
+        entry.levelsByZone=zones
+        return true
+    end
     function journal:MigrateLocations()
         -- The reported Sentinel Tower case is identifiable when Westfall was
         -- also recorded. Other names require an observed, unambiguous association.
@@ -294,6 +321,12 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
                 local personal=(entry.locations or {})[sub]
                 if personal then
                     entry.locations[sub]=nil;entry.locations[zone]=true
+                    if entry.levelsByZone and entry.levelsByZone[sub] then
+                        for level,seen in pairs(entry.levelsByZone[sub]) do
+                            if seen then saveZoneLevel(entry,zone,level) end
+                        end
+                        entry.levelsByZone[sub]=nil
+                    end
                     addSubzone(entry,zone,sub);changed=true
                 end
                 local locked=entry.lockedBasic and entry.lockedBasic.locations
@@ -396,14 +429,29 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         if onAutomaticRecorded then onAutomaticRecorded(message,details) end
     end
     local firstEncounterHistory={}
+    local recoverLevels=not db.zoneLevelHistoryApplied and not db.ignoreEncounterHistory
+    local discoveryTitles={["New discovery!"]=true,["Entry observed"]=true,["Entry restored"]=true,["New Location Observed"]=true}
     for _,event in ipairs(journal:GetEventLog().entries) do
         local details=event.details
+        -- Only a single personal event can establish an old zone/level pair.
+        -- Do not combine separate sightings, global ranges or shared reports.
+        if recoverLevels and type(details)=="table" and discoveryTitles[details.title] and number(details.creatureID) then
+            local entry=journal.entries[details.creatureID]
+            -- Pre-ledger entries become personal during initializePoints below.
+            if entry and (entry.personalEncountered or type(trackingDB.bestiary.points)~="table")
+                and not trackingDB.bestiary.deletedEntries[details.creatureID] then
+                saveZoneLevel(entry,details.location,details.level)
+            end
+        end
         -- Only a scored personal discovery identifies a first encounter. Casts,
         -- later levels/locations and received reports cannot supply this date.
         if type(details)=="table" and details.title=="New discovery!" and details.points==1 and number(details.creatureID) then
             firstEncounterHistory[details.creatureID]=ns.EarliestEncounterTime(firstEncounterHistory[details.creatureID],event.timestamp)
         end
     end
+    -- The event log is character-local and survives journal resets. Never
+    -- replay it into later entries or a different tracking scope.
+    db.zoneLevelHistoryApplied=true
     local function award(self, entry, amount, reason, observation)
         if amount > 0 then ledger.earned = ledger.earned + amount end
         if amount > 0 and onPointsRecorded then onPointsRecorded(entry,amount,reason,observation) end
@@ -506,7 +554,9 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
             and not observation.entryAnnouncement then
             self.onDiscoveryRecorded(entry, observation)
         end
-        if newLevel or newZone then self:Touch() end
+        local paired=zone and saveZoneLevel(entry,zone,level)
+        if paired then self.zoneLevelRevision=(self.zoneLevelRevision or 0)+1 end
+        if paired or newLevel or newZone then self:Touch() end
     end
     function journal:GetTotals()
         local count = 0
@@ -1040,7 +1090,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
     local locationCapture=setmetatable({}, {__mode="k"})
     function journal:HasMappedGUID(guid)
         local sighting=str(guid) and seenGUIDs[guid]
-        return sighting and sighting.mapped==true or false
+        return sighting and sighting.mappedZone~=nil or false
     end
     local function rememberCombat(unit,guid,id)
         -- An evading NPC can drop combat long before reaching home. Keep this
@@ -1056,28 +1106,39 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         local sighting=str(guid) and seenGUIDs[guid]
         return sighting and sighting.seenInCombat==true or false
     end
+    local function needsLevel(entry,zone,level)
+        local known=entry.levelsByZone and entry.levelsByZone[zone]
+        return level and level<=1000 and not (known and known[level])
+    end
     local function prototypeObservation(self,entry,unit,guid,observation)
         local L=ns.CreatureLocations
         if not L or not L.prototypeEnabled then return end
         -- Switching targets, hovering the same spawn or crossing a zone must
         -- not produce a trail, even if the creature is no longer in combat.
-        if self:HasMappedGUID(guid) or self:HasCombatSighting(guid) or creatureID(guid)~=entry.id then return end
+        if self:HasCombatSighting(guid) or creatureID(guid)~=entry.id then return end
+        local mappedZone=seenGUIDs[guid] and seenGUIDs[guid].mappedZone
+        local level=observation.level
+        if mappedZone and not needsLevel(entry,mappedZone,level) then return end
         local at=now()
         if not at then return end
         local state=locationCapture[entry]
         if state and at>=state.at and at-state.at<1 then return end
         state=state or {};locationCapture[entry]=state;state.at=at
-        -- Location capture has its own cadence. Ordinary creature/combat scans
-        -- continue, but do no range or border work for stationary captures.
+        -- A newly readable level still needs full proximity and border checks,
+        -- even at a stationary point. It must not create a second map pin.
         local last=state.last
-        if last then
+        local levelOnly=mappedZone
+        if last and not mappedZone then
             local candidate=L.Observation()
             if not candidate then return end
             if last.mapID==candidate.mapID then
                 if not candidate.width or not candidate.height then return end
                 local dx=(candidate.point.x-last.point.x)*candidate.width/10000
                 local dy=(candidate.point.y-last.point.y)*candidate.height/10000
-                if dx*dx+dy*dy<100 then return end
+                if dx*dx+dy*dy<100 then
+                    if not needsLevel(entry,last.zoneName,level) then return end
+                    levelOnly=last.zoneName
+                end
             end
         end
         local result,sample=L.CheckObservation(unit,guid)
@@ -1085,7 +1146,9 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         if not sample then return end
         -- Even a previously saved coordinate fixes this individual's location.
         -- Failed range and map checks leave it eligible for a later observation.
-        sightingFor(guid,entry.id).mapped=true
+        if mappedZone and mappedZone~=sample.zoneName then return end
+        sightingFor(guid,entry.id).mappedZone=sample.zoneName
+        if levelOnly==sample.zoneName then return sample.zoneName end
         state.last=sample
         observation.locationQualified=true
         local zone=sample.zoneName
@@ -1953,6 +2016,8 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         query = (query or ""):lower()
         lootSearchName = lootSearchName or self.GetLootSearchName
         local locationFilterActive = type(locations) == "table" and next(locations) ~= nil
+        local zone=locationFilterActive and next(locations)
+        if zone and next(locations,zone) then zone=nil end
         local itemMatches = {}
         local function matchesLoot(loot)
             if not loot or not loot.items then return false end
@@ -1993,17 +2058,19 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
                     and locationMatch
                     and (name:lower():find(query, 1, true) or basic.category:lower():find(query, 1, true)
                         or matchesLoot(entry.loot)) then
+                    local low,high=basic.levelMin,basic.levelMax
+                    if viewedMapID or zone then low,high=ns.BestiaryZoneLevelRange(entry,zone) end
                     local sortValue=name:lower()
                     if sortField=="kills" then sortValue=entry.kills or 0
-                    elseif sortField=="maxLevel" then sortValue=self:IsSkull(id) and math.huge or basic.levelMax
-                    elseif sortField=="minLevel" then sortValue=basic.levelMin
+                    elseif sortField=="maxLevel" then sortValue=high or (self:IsSkull(id) and math.huge or nil)
+                    elseif sortField=="minLevel" then sortValue=low
                     elseif sortField=="firstEncountered" then sortValue=self:GetFirstEncounteredAt(id) end
                     local row={ id = id, name = name, review = review, sortValue=sortValue }
                     if viewedMapID then
-                        -- Use the same locked or shared details as the book and its filters.
                         row.category=basic.category
-                        row.levelMin,row.levelMax=basic.levelMin,basic.levelMax
+                        row.levelMin,row.levelMax=low,high
                         row.personalEncountered=entry.personalEncountered
+                        row.skull=not low and entry.personalEncountered and not basic.levelMin
                     end
                     rows[#rows + 1] = row
                 end

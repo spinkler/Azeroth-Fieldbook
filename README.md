@@ -1,4 +1,4 @@
-# Azeroth Fieldbook 0.54.0 (Pre-1.0)
+# Azeroth Fieldbook 0.55.0 (Pre-1.0)
 
 Bestiary Options includes a master AFB tooltip switch (on by default) and separate
 spell observation/ID chat feedback (off by default). Player debuffs and Loss of
@@ -432,9 +432,23 @@ observed automatically.
   Recording queues lightweight updates; indexing, geometry and drawing are spread
   across frames. The previous completed shading remains visible while updating,
   and observations on another map do not rebuild the displayed map.
-- **Observed Weather** lists weather types encountered in the selected Atlas zone.
-  Observations accumulate while playing, even with the Atlas closed, and persist
-  per character. Unvisited zones remain empty; unavailable weather is not recorded.
+- **Observed Weather** lists the conditions you’ve encountered in the selected zone,
+  even while the Atlas was closed. On your current map, the latest reading
+  appears in AFB cyan. The percentage shows the strength of the current weather. Hover
+  over **Observed Weather** to see the lowest and highest intensity recorded
+  for each weather type in the selected zone.
+  The Atlas records light, moderate and heavy rain, snow and sandstorms.
+  Rain at 85% or higher is labelled **Rainstorm**. The game doesn’t report thunder
+  separately. Earlier records keep their general labels until you observe a
+  specific intensity. Weather history follows your Atlas account-wide setting.
+- Hover over **Observed levels** to see a small bar chart and the names of the
+  lowest- and highest-level creatures. Each bar counts personal Bestiary entries
+  observed at that level in the selected zone, excluding critters. Repeated
+  sightings at the same level count once. The Bestiary keeps its overall range.
+  On first load, Fieldbook checks this character’s discovery log for sightings
+  that recorded both a level and a location. Other older entries gain local
+  levels as you encounter those creatures again and their locations qualify.
+  **Unknown** means the Atlas has no confirmed levels for that zone yet.
 - **Expeditions** stores longer journals with dates, zone associations and links.
   **Linked notes** attaches the selected discovery to new or existing expeditions.
   **Connections** links Atlas records or existing Bestiary / Gatherer's Compendium
@@ -724,7 +738,11 @@ session restores the drawer. Changing zones clears the selected overlay.
 ## Bestiary
 
 Search the Bestiary drawer by name or filter by creature type, rank and pending review.
-The list shows faction and rank icons alongside each creature’s level range.
+The list shows faction and rank icons alongside each creature’s level range
+in the displayed zone. A question mark means the zone has no confirmed reading.
+The Bestiary page labels the overall range separately and shows local levels
+beside the location names. Filter to one zone to display and sort by its
+recorded levels. Hover over a location to check its levels and subzones.
 WoW colours each end of the range by difficulty relative to your level.
 The parchment follows **Dark Mode** and **Background brightness**.
 **Tracking** switches between observations and historical kills.

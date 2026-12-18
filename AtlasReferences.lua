@@ -7,23 +7,39 @@ function ns.CreateAtlasReferences(bestiary,getGathering,shell)
     local adapters={}
     local result={adapters=adapters}
     function result:Register(id,adapter) adapters[id]=adapter end
-    function result:ObservedLevelRange(mapID)
+    function result:ObservedLevelRange(mapID,withDistribution)
         local info=A.Read(C_Map and C_Map.GetMapInfo,mapID)
         local zone=type(info)=="table" and info.name
         if not A.Text(zone,160) or not bestiary then return end
         local minimum,maximum
-        -- Include the full saved range of personally encountered creatures.
-        for _,entry in pairs(bestiary.entries or {}) do
-            if entry.personalEncountered and entry.category~="Critter"
-                and (entry.locations or {})[zone] then
-                local low,high=entry.levelMin,entry.levelMax
-                if A.Integer(low,1,1000) and A.Integer(high,low,1000) then
+        local chart=withDistribution and {counts={}}
+        local function extreme(key,level,name,replace)
+            local item=chart[key]
+            if replace then
+                chart[key]={level=level,name=name,count=1}
+            elseif item.level==level then
+                item.count=item.count+1
+                if name and (not item.name or name<item.name) then item.name=name end
+            end
+        end
+        -- The Bestiary's overall range can span several zones. Both the
+        -- header and the chart use only levels observed in this zone.
+        for id,entry in pairs(bestiary.entries or {}) do
+            if entry.category~="Critter" then
+                local low,high=ns.BestiaryZoneLevelRange(entry,zone,chart and chart.counts)
+                if low then
+                    if chart then
+                        local name=bestiary.GetCreatureName and bestiary:GetCreatureName(id) or entry.name
+                        if not A.Text(name,160) then name=nil end
+                        extreme("lowest",low,name,not minimum or low<minimum)
+                        extreme("highest",high,name,not maximum or high>maximum)
+                    end
                     minimum=minimum and math.min(minimum,low) or low
                     maximum=maximum and math.max(maximum,high) or high
                 end
             end
         end
-        return minimum,maximum
+        return minimum,maximum,minimum and chart or nil
     end
 
     result:Register("bestiary",{title="Bestiary",list=function()

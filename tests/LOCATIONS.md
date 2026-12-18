@@ -36,8 +36,18 @@ coordinates; tag eligibility, pet credit and kill rewards continue.
   or a map change is required for another individual. Rejected positions
   retry after the interval so moving inland or approaching the target can recover.
   Ordinary entry discovery and combat observations keep their existing cadence.
-- Stationary accepted captures do no repeated range checks, border lookups or
-  writes. Existing coordinates receive no timestamp-only refresh. New eligible
+- A readable effective level and a qualifying location from the same observation
+  add a flag to the personal entry's `levelsByZone[zone][level]`. Locked entries
+  can gain local observations while retaining their locked global range. A
+  missing level can trigger a fresh range and border check at a stationary
+  point, including a skull that becomes readable. A mapped GUID is restricted
+  to its original zone and never adds a second pin. Level flags earn no points.
+- The character's first load checks individual discovery events for a matching
+  creature, saved location and positive level in the same event. The
+  `zoneLevelHistoryApplied` flag prevents replay after deletion or a scope switch.
+  Account imports union the flags. Both backup formats preserve them.
+- Stationary accepted captures of known levels do no repeated range checks,
+  border lookups or writes. Existing coordinates receive no timestamp-only refresh. New eligible
   captures check the current position; no moved-position safe result is reused.
   Eviction sorts occur only when a newly inserted point exceeds the storage cap.
 - Terminal kill notifications, corpse targeting, pending credit and living resets

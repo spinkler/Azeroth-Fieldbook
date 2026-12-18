@@ -296,20 +296,49 @@ Maps are 99% of the v0.12.15 dimensions. The four recovered pixels increase
 selected-entry detail height. The map shadow added in v0.12.16 was removed in
 v0.12.17. Twelve index rows remain with closer spacing.
 
-Observed Weather lists accumulated types for the selected map. The Atlas observes
-the player's actual map on world entry, zone changes and WEATHER_CHANGED, storing
-one first-observed timestamp per weather type/map in its own character database.
-It works with the Atlas closed, never infers Clear from unavailable data, and
-respects future-schema read-only protection. Weather is not shared in reports.
+Observed Weather lists accumulated conditions for the selected map. The Atlas
+samples the player's actual map on startup, world entry, zone changes,
+WEATHER_CHANGED and opening the Atlas. It works with the Atlas closed, never
+infers Clear from unavailable data, and respects future-schema read-only protection.
+Weather is not shared in reports.
+
+Each map retains its original first-observed timestamps by type. Optional
+`bands[kind][band]` flags merge across characters on account import. For rain,
+snow and sandstorms, positive intensity up to 1 is rounded to a whole percentage
+(minimum 1%). Light is below 33%, moderate is 33–66% and heavy starts at 67%.
+Rain at 85% or higher is called Rainstorm. These are Fieldbook labels. The API
+does not identify thunder. Unreadable, zero or invalid intensity records only
+the type. The cyan highlight and percentage are transient and clear on a failed
+weather read.
+
+Hovering over the observation line shows each measured weather type's minimum
+and maximum percentages for the displayed map. Only measured values update
+`ranges[kind]`. A single reading sets both endpoints. Older bands alone supply
+no endpoints. Account imports combine the lowest minimum and highest maximum
+for each map and type. The hover frame passes clicks through to the map.
 
 API contract checked against matching Blizzard client documentation:
 [WeatherScriptDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/bd2470aed543f72697a044e989285b6c83e63f73/Interface/AddOns/Blizzard_APIDocumentationGenerated/WeatherScriptDocumentation.lua)
 and sibling WeatherConstantsDocumentation.lua (types 0–4).
 
-Live checks: observe rain, browse another zone, return and reload to verify history;
-confirm observations while Atlas is closed; check lower details at the
-normal UI scale. Automated tests cover map separation, accumulated types, reload,
-API failure, future schemas and absent artwork.
+In game, observe changing rain strength and compare the percentage with
+`/dump C_Weather.GetCurrentWeather()`. Browse another zone and check that the
+current marker disappears. Return and reload to verify history. Confirm observations
+while the Atlas is closed and check wrapping alongside Observed levels.
+
+## Observed levels
+
+Hover over the separate level label to see the distribution for the selected
+map. The range and chart both count distinct levels from `levelsByZone[zone]`
+for personal non-critter entries with the selected zone in their locations.
+Ignore global level ranges, independent discovery credit and shared reports.
+Missing observations stay empty. A new qualified pair refreshes the open Atlas.
+Ties show the first name in lexical order and a count of the others. The chart
+reuses up to 60 bars, grouping wider spans.
+
+Check a single-level zone, a wide range, and an empty map in game. Move between
+weather and levels with long weather history and enlarged text. Check that each
+hover opens only its own tooltip, leaves map clicks available and closes on exit.
 
 ## v0.13.15 — self-discovered sub-zones
 

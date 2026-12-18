@@ -66,7 +66,7 @@ ENV = r'''
 
 def new_atlas(ui=False, settings=None):
     lua = new_ui_client([
-        'Scrollbars.lua', 'CreatureLocations.lua', 'FieldbookShell.lua',
+        'Scrollbars.lua', 'CreatureLocations.lua', 'BestiaryJournal.lua', 'FieldbookShell.lua',
         'GatheringJournal.lua', 'GatheringModels.lua', *ATLAS_MODULES,
     ])
     lua.execute(ENV)

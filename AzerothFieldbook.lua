@@ -592,8 +592,8 @@ local function addTooltip(tooltip)
         if #immunities > 0 then
             tooltip:AddLine("Immune: " .. table.concat(immunities, ", "), 1, 0.65, 0.5, true)
         end
-        if #behaviours>0 then
-            tooltip:AddLine(table.concat(behaviours, ", "),0.72,0.80,0.72,true)
+        if #behaviours > 0 then
+            tooltip:AddLine("• " .. table.concat(behaviours, ", "), 0.72, 0.94, 0.81, true)
         end
         if showKills then
             tooltip:AddLine("Kills: " .. kills,1,0.82,0.14)

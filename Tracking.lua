@@ -126,7 +126,7 @@ local function mergeEntry(target, source)
     end
     -- Automatic evidence remains historical even while its checkbox is off.
     mergeMissing(target.behaviourSources,source.behaviourSources)
-    for _, field in ipairs({"locations", "subzones", "offenses", "resistances", "immunities", "ignoredTypeImmunities", "ignoredAbilities"}) do
+    for _, field in ipairs({"locations", "subzones", "levelsByZone", "offenses", "resistances", "immunities", "ignoredTypeImmunities", "ignoredAbilities"}) do
         target[field] = target[field] or {}
         mergeMissing(target[field], source[field])
     end
@@ -245,7 +245,8 @@ function ns.InitializeTracking(settings)
     if not account.importedCharacters[key] then
         -- Normalize copies with the journal's existing migrations. No live
         -- observations, announcements or messaging occur during this import.
-        local sourceDB = {bestiary=copy(settings.bestiary or {}),eventLog=settings.eventLog}
+        -- The live journal applies paired event history once after store selection.
+        local sourceDB = {bestiary=copy(settings.bestiary or {}),eventLog=settings.eventLog,zoneLevelHistoryApplied=true}
         ns.CreateBestiaryJournal(sourceDB, function() end)
         local mergedDB = {bestiary=copy(account.bestiary or {})}
         local combined = ns.CreateBestiaryJournal(mergedDB, function() end)

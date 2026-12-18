@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.55.0 - 2026-12-18
+
+- The Bestiary separates overall levels from the levels recorded beside each location. The world map drawer and single-zone Bestiary filters now use the local range. A question mark indicates missing local observations.
+- Traveller’s Atlas now uses levels observed in the selected zone for **Observed levels**. Hover for a bar chart with the names of the lowest- and highest-level creatures and the number of ties. Fieldbook recovers matching levels and locations from individual discovery events and fills gaps during future encounters. The Bestiary keeps each creature’s overall range. Account imports and backups preserve the new observations.
+- Traveller’s Atlas now remembers the strengths of rain, snow and sandstorms you’ve encountered in each zone. Hover over **Observed Weather** to see the minimum and maximum intensity recorded for each type in the selected zone. The current weather and its intensity percentage appear in AFB cyan on your current map. **Rainstorm** means rain at 85% intensity or higher. The game doesn’t report thunder separately.
+- Bestiary behaviour traits such as “Flees at low health” now stand out in creature tooltips with a leading bullet and brighter mint text.
+- Other addons’ world map icons, including OneForAll’s, now move up when the Fieldbook shortcuts they attach to are hidden.
+- The Traveller’s Atlas login reminder now uses plain `>` separators in the Options path so they display correctly in the game font.
+- Updated the guide and added regression tests for weather history, zone levels, account imports, backups, tooltip colours, map buttons and the login reminder.
+
 ## v0.54.0 - 2026-12-12
 
 - The Azeroth Fieldbook login pop-up shows the suggested zone’s current automatic survey point count alongside its cleanup threshold. Cancel dismisses the reminder for that login. Select **Do not notify me again** to disable future reminders. The pop-up gives the Options path for turning them back on.

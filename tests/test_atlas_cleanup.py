@@ -263,7 +263,7 @@ class AtlasCleanupTests(unittest.TestCase):
             local heading='|cffffd100Azeroth Fieldbook|r'
             assert(message:find(heading,1,true)==1)
             assert(message:find('Synthetic hills has 1,201 automatic survey points (cleanup threshold 1,152)',1,true))
-            assert(message:find('Options → Journals → Traveller’s Atlas → Check zone points on login',1,true))
+            assert(message:find('Options > Journals > Traveller’s Atlas > Check zone points on login',1,true))
             optOut:SetChecked(true);click(optOut)
             optOut:SetChecked(false);click(optOut)
             cancel();nextLogin()

@@ -238,7 +238,7 @@ function ns.CreateWorldMapJournalDrawer(map,journal,shortcutInset,openEntry)
         local critter=creature and item.category=="Critter"
         row.critterIcon:SetShown(critter)
         if creature then
-            local known=item.levelMin or item.personalEncountered
+            local known=item.levelMin or item.skull
             row.levels:SetText(known and ns.BestiaryLevelRangeText(item) or "?")
             local levelWidth=item.levelMin and math.ceil(row.levels:GetStringWidth()) or 18
             local inset=row:LayoutCreatureIcons(item.id,5+levelWidth+6)

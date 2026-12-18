@@ -814,6 +814,10 @@ class AtlasUITests(unittest.TestCase):
                 [6]={personalEncountered=true,category='Beast',levelMin=30,levelMax=32,locations={['Synthetic hills']=true}},
             }}
             local adapter=ns.CreateAtlasReferences(best,nil,shell)
+            assert(adapter:ObservedLevelRange(101)==nil,'Global level ranges cannot establish a zone level')
+            for _,e in pairs(best.entries) do
+                e.levelsByZone={[next(e.locations)]={[e.levelMin]=true,[e.levelMax]=true}}
+            end
             local before=snapshot(best)
             assert(select(1,adapter:ObservedLevelRange(101))==10 and select(2,adapter:ObservedLevelRange(101))==20)
             assert(select(1,adapter:ObservedLevelRange(102))==30 and select(2,adapter:ObservedLevelRange(102))==32)
@@ -822,16 +826,227 @@ class AtlasUITests(unittest.TestCase):
             assert(snapshot(best)==before,'Atlas ranges never mutate Bestiary records')
             m.map.observedLevelRange=function(id) return adapter:ObservedLevelRange(id) end
             c:SetZone(101,'Synthetic coast')
-            local prefix='|cffffd100Observed Weather:|r No weather observed yet. |cffffd100Observed levels:|r '
-            assert(m.map.observationText:GetText()==prefix..'10–20')
+            local prefix='|cffffd100Observed levels:|r '
+            assert(m.map.levelsText:GetText()==prefix..'10–20')
             c:SetZone(102,'Synthetic hills')
-            assert(m.map.observationText:GetText()==prefix..'30–32')
+            assert(m.map.levelsText:GetText()==prefix..'30–32')
             best.entries[6]=nil;c:Refresh()
-            assert(m.map.observationText:GetText()==prefix..'Unknown')
-            best.entries[1].levelMax=24;c:SetZone(101,'Synthetic coast')
-            assert(m.map.observationText:GetText()==prefix..'10–24')
+            assert(m.map.levelsText:GetText()==prefix..'Unknown')
+            best.entries[1].levelsByZone['Synthetic coast'][24]=true;c:SetZone(101,'Synthetic coast')
+            assert(m.map.levelsText:GetText()==prefix..'10–24')
             best.entries[1]=nil;best.entries[2].levelMin=20;c:Refresh()
-            assert(m.map.observationText:GetText()==prefix..'20')
+            assert(m.map.levelsText:GetText()==prefix..'20')
+        """)
+
+    def test_level_hover_distributions_and_extremes(self):
+        for name in ['SharingReport.lua', 'BestiaryJournal.lua']:
+            self.lua.execute((ROOT/name).read_text(encoding='utf-8'), 'AzerothFieldbook', self.lua.globals().ns)
+        self.lua.execute("""
+            local db={}
+            local best=ns.CreateBestiaryJournal(db,function() return 42 end)
+            local function creature(id,name,low,high,zone)
+                local entry=best:Ensure(id,false,name)
+                entry.locations={[zone or 'Synthetic coast']=true}
+                entry.levelsByZone={[zone or 'Synthetic coast']={[low]=true,[high]=true}}
+                entry.levelMin,entry.levelMax=low,high
+                return entry
+            end
+            local wolf=creature(42,'Wolf',10,14)
+            wolf.levelsByZone['Synthetic coast'][12]=true
+            wolf.locations['Synthetic hills']=true
+            wolf.levelsByZone['Synthetic hills']={[33]=true}
+            wolf.levelMax=33
+            db.bestiary.points.credits[42].levels={[8]=true,[10]=true,[12]=true,[14]=true,[20]=true}
+            creature(43,'Bear',10,10)
+            creature(44,'Fox',12,12)
+            creature(45,'Rat',1,1).category='Critter'
+            creature(46,'Rumour',60,60).personalEncountered=false
+            creature(47,'Hawk',33,33,'Synthetic hills')
+            local adapter=ns.CreateAtlasReferences(best,nil,shell)
+            local before=snapshot(db)
+            local lo,hi,chart=adapter:ObservedLevelRange(101,true)
+            assert(lo==10 and hi==14 and chart.lowest.name=='Bear' and chart.highest.name=='Wolf')
+            assert(chart.counts[10]==2 and chart.counts[12]==2 and chart.counts[14]==1)
+            assert(not chart.counts[11] and not chart.counts[13] and not chart.counts[8] and not chart.counts[20])
+            m.map.observedLevelRange=function(...) return adapter:ObservedLevelRange(...) end
+            c:SetZone(101,'Synthetic coast')
+            local hover=m.map.levelHover
+            assert(not hover.chart and hover~=m.weatherHover and not hover:IsMouseClickEnabled() and hover:IsMouseMotionEnabled())
+            hover.scripts.OnEnter(hover)
+            local panel=hover.chart
+            assert(panel:IsShown() and panel.clamped and not panel:IsMouseEnabled())
+            assert(panel.low:GetText():find('Bear (+1 more)',1,true) and panel.high:GetText():find('Wolf'))
+            local plot=panel.plot
+            assert(plot.peak:GetText()=='2' and plot.bars[1]:GetHeight()==2*plot.bars[5]:GetHeight())
+            assert(not plot.bars[2]:IsShown() and plot.ticks[5]:GetText()=='14')
+            wolf.levelsByZone['Synthetic coast'][16]=true
+            eventJournal.zoneLevelRevision=1
+            m.scripts.OnUpdate(m,.01)
+            assert(m.map.levelsText:GetText():find('10–16',1,true) and plot.bars[7]:IsShown())
+            wolf.levelsByZone['Synthetic coast'][16]=nil
+            c:SetZone(102,'Synthetic hills')
+            assert(panel.low:GetText():find('Hawk') and panel.high:GetText():find('Hawk'))
+            assert(plot.ticks[1]:GetText()=='33' and not plot.bars[3]:IsShown())
+            c:SetZone(100,'Synthetic continent')
+            assert(not plot:IsShown() and not panel.low:IsShown() and panel.title:GetText():find('No creature'))
+            hover.scripts.OnLeave(hover);assert(not panel:IsShown())
+            assert(snapshot(db)==before,'Hover must not edit Bestiary discoveries')
+            best.entries[42].levelMax=1000
+            best.entries[42].levelsByZone['Synthetic coast'][1000]=true
+            c:SetZone(101,'Synthetic coast');hover.scripts.OnEnter(hover)
+            assert(hover.chart==panel and #plot.bars<=60 and plot:IsShown())
+            hover.scripts.OnHide(hover);assert(not panel:IsShown())
+        """)
+
+    def test_account_healing_ward_keeps_unlocated_57_out_of_all_three_zones(self):
+        self.lua.execute((ROOT/'Tracking.lua').read_text(encoding='utf-8'), 'AzerothFieldbook', self.lua.globals().ns)
+        self.lua.execute("""
+            local account={importedCharacters={[1]=true,[2]=true},nextCharacter=2}
+            AzerothFieldbookAccountDB=account
+            local source=ns.CreateBestiaryJournal(account,function() end)
+            local ward=source:Ensure(3560,false,'Healing Ward')
+            ward.locations={Darkshore=true,['Arathi Highlands']=true,Badlands=true}
+            ward.levelMin,ward.levelMax=17,57
+            local function event(title,level,location)
+                return {details={creatureID=3560,title=title,level=level,location=location}}
+            end
+            local function login(key,events)
+                local db={accountTrackingKey=key,accountWideTracking=true,eventLog={entries=events}}
+                return ns.CreateBestiaryJournal(db,function() end,ns.InitializeTracking(db))
+            end
+            local best=login(1,{event('New discovery!',33,'Arathi Highlands'),
+                event('New Location Observed',40,'Badlands'),event('First kill!')})
+            local zones={'Darkshore','Arathi Highlands','Badlands'}
+            C_Map.GetMapInfo=function(id) return {name=zones[id]} end
+            assert(not ns.CreateAtlasReferences(best,nil,shell):ObservedLevelRange(1))
+            best=login(2,{event('New Location Observed',17,'Darkshore')})
+            local adapter=ns.CreateAtlasReferences(best,nil,shell)
+            for id,level in ipairs({17,33,40}) do
+                local low,high,chart=adapter:ObservedLevelRange(id,true)
+                assert(low==level and high==level and chart.counts[level]==1 and not chart.counts[57])
+                assert(chart.highest.name=='Healing Ward' and chart.lowest.name=='Healing Ward')
+            end
+            assert(ward.levelMax==57)
+        """)
+
+    def test_recover_only_paired_discoveries_once_for_existing_entries(self):
+        for name in ['SharingReport.lua', 'BestiaryJournal.lua']:
+            self.lua.execute((ROOT/name).read_text(encoding='utf-8'), 'AzerothFieldbook', self.lua.globals().ns)
+        self.lua.execute("""
+            local db={}
+            local best=ns.CreateBestiaryJournal(db,function() return 42 end)
+            local ward=best:Ensure(42,false,'Healing Ward')
+            ward.locations={['Synthetic coast']=true,['Synthetic hills']=true}
+            ward.levelMin,ward.levelMax=17,57
+            local function log(id,title,level,zone)
+                best:RecordEvent('test',{creatureID=id,title=title,level=level,location=zone})
+            end
+            log(42,'New discovery!',17,'Synthetic coast')
+            log(42,'New Location Observed',57,'Synthetic hills')
+            log(42,'New Location Observed',-1,'Synthetic coast')
+            log(42,'New Location Observed',55,nil)
+            log(42,'New Location Observed',nil,'Synthetic coast')
+            log(42,'New Location Observed',27,'Unknown zone')
+            log(42,'Shared report',48,'Synthetic coast')
+            log(99,'New discovery!',17,'Synthetic coast')
+            db.zoneLevelHistoryApplied=nil
+            local points=snapshot(db.bestiary.points)
+            best=ns.CreateBestiaryJournal(db,function() return 42 end)
+            local adapter=ns.CreateAtlasReferences(best,nil,shell)
+            local lo,hi,chart=adapter:ObservedLevelRange(101,true)
+            assert(lo==17 and hi==17 and chart.lowest.name=='Healing Ward' and chart.counts[17]==1)
+            lo,hi=adapter:ObservedLevelRange(102)
+            assert(lo==57 and hi==57 and ward.levelMin==17 and ward.levelMax==57)
+            assert(not ward.levelsByZone['Unknown zone'] and not best.entries[99])
+            assert(snapshot(db.bestiary.points)==points)
+            assert(best:DeleteEntry(42))
+            UnitExists=function() return false end
+            local fresh=best:Ensure(42,false,'Healing Ward',{level=19})
+            fresh.locations={['Synthetic coast']=true}
+            best=ns.CreateBestiaryJournal(db,function() return 42 end)
+            assert(not best.entries[42].levelsByZone,'Retained events must not revive deleted observations')
+        """)
+
+    def test_weather_intensity_history_and_current_reading(self):
+        self.lua.execute("""
+            saved.weather[101]={[0]=12,[1]=13}
+            assert(j:WeatherText(101)=='Clear, Rain')
+            local info={type=1}
+            C_Weather={GetCurrentWeather=function() return info end}
+            local function rain(value,expected)
+                info.intensity=value
+                c.weatherObserver.scripts.OnEvent(c.weatherObserver,'WEATHER_CHANGED')
+                assert(j:WeatherText(101)=='Clear, '..expected,j:WeatherText(101))
+                assert(m.map.observationText:GetText():find(expected,1,true))
+                assert(saved.weather[101][1]==13)
+            end
+            rain(.91,'|cff80d0ffRainstorm (91%)|r')
+            rain(.85,'|cff80d0ffRainstorm (85%)|r')
+            local before=snapshot(saved.weather)
+            rain(.89,'|cff80d0ffRainstorm (89%)|r')
+            assert(snapshot(saved.weather)==before)
+            rain(.32,'|cff80d0ffLight rain (32%)|r, Rainstorm')
+            rain(.67,'Light rain, |cff80d0ffHeavy rain (67%)|r, Rainstorm')
+            rain(.33,'Light rain, |cff80d0ffModerate rain (33%)|r, Heavy rain, Rainstorm')
+            rain(1,'Light rain, Moderate rain, Heavy rain, |cff80d0ffRainstorm (100%)|r')
+            local restored=ns.CreateAtlasJournal(saved)
+            assert(restored:WeatherText(101)=='Clear, Light rain, Moderate rain, Heavy rain, Rainstorm')
+            local low,high=restored:WeatherRange(101,1)
+            assert(low==32 and high==100)
+            info={type=2,intensity=.9};j:ObserveWeather()
+            info={type=3,intensity=.4};j:ObserveWeather()
+            assert(j:WeatherText(101):find('Heavy snow, |cff80d0ffModerate sandstorm (40%)|r',1,true))
+        """)
+
+    def test_weather_hover_shows_selected_zone_extremes(self):
+        self.lua.execute("""
+            local hover=m.weatherHover
+            assert(hover:IsMouseMotionEnabled() and not hover:IsMouseClickEnabled())
+            saved.weather[101]={[1]=10,bands={[1]={[3]=true}}}
+            hover.scripts.OnEnter(hover)
+            assert(GameTooltip:IsOwned(hover) and GameTooltip:IsShown())
+            assert(GameTooltip.lines[1].text=='No intensity readings for this zone yet.')
+            local info={type=1,intensity=.79}
+            C_Weather={GetCurrentWeather=function() return info end}
+            local function update(kind,value)
+                info.type,info.intensity=kind,value
+                c.weatherObserver.scripts.OnEvent(c.weatherObserver,'WEATHER_CHANGED')
+            end
+            update(1,.79)
+            assert(GameTooltip.lines[1].text=='|cffffd100Rain|r    Min 79%    Max 79%')
+            update(1,.73);update(1,.82);update(1,.80)
+            assert(GameTooltip.lines[1].text=='|cffffd100Rain|r    Min 73%    Max 82%')
+            assert(m.map.observationText:GetText():find('|cff80d0ffHeavy rain (80%)|r',1,true))
+            update(2,.26);update(2,.4)
+            assert(GameTooltip.lines[2].text=='|cffffd100Snow|r    Min 26%    Max 40%')
+            hover.scripts.OnLeave(hover);assert(not GameTooltip:IsShown())
+            mapID=102;update(3,.61)
+            assert(not GameTooltip:IsShown())
+            hover.scripts.OnEnter(hover);assert(#GameTooltip.lines==2)
+            c:SetZone(102,'Synthetic hills')
+            hover.scripts.OnEnter(hover)
+            assert(#GameTooltip.lines==1 and GameTooltip.lines[1].text=='|cffffd100Sandstorm|r    Min 61%    Max 61%')
+            hover.scripts.OnHide(hover);assert(not GameTooltip:IsShown())
+            GameTooltip:SetOwner(m.map,'ANCHOR_LEFT');GameTooltip:SetText('Other');GameTooltip:Show()
+            update(3,.3);hover.scripts.OnLeave(hover)
+            assert(GameTooltip:IsShown() and GameTooltip:GetText()=='Other')
+        """)
+
+    def test_weather_unreadable_intensity_keeps_type_only(self):
+        self.lua.execute("""
+            local info={type=1}
+            C_Weather={GetCurrentWeather=function() return info end}
+            issecretvalue=function(v) return v==.98 end
+            for _,v in ipairs({0,-1,1.01,0/0,'high',.98}) do
+                info.intensity=v;j:ObserveWeather()
+                assert(j:WeatherText(101)=='|cff80d0ffRain|r' and not saved.weather[101].bands and not j:WeatherRange(101,1))
+            end
+            info.intensity=.95;j:ObserveWeather()
+            info=setmetatable({type=1},{__index=function() error('unavailable') end})
+            j:ObserveWeather()
+            assert(j:WeatherText(101)=='Rainstorm, |cff80d0ffRain|r')
+            info={type=0,intensity=1};j:ObserveWeather()
+            assert(j:WeatherText(101)=='|cff80d0ffClear|r, Rainstorm')
         """)
 
     def test_weather_history_selected_zone(self):
@@ -839,29 +1054,30 @@ class AtlasUITests(unittest.TestCase):
             local info={type=1,intensity=0.65}
             C_Weather={GetCurrentWeather=function() return info end}
             c.weatherObserver.scripts.OnEvent()
-            assert(j:WeatherText(101)=='Rain')
+            assert(j:WeatherText(101)=='|cff80d0ffModerate rain (65%)|r')
             c:SetZone(102,'Different viewed zone')
             local header=m.map.observationText
-            local levels=' |cffffd100Observed levels:|r Unknown'
-            assert(header:GetText()=='|cffffd100Observed Weather:|r No weather observed yet.'..levels)
+            assert(m.map.levelsText:GetText()=='|cffffd100Observed levels:|r Unknown')
+            assert(header:GetText()=='|cffffd100Observed Weather:|r No weather observed yet.')
             info={type=0};c.weatherObserver.scripts.OnEvent()
-            assert(j:WeatherText(101)=='Clear, Rain')
+            assert(j:WeatherText(101)=='|cff80d0ffClear|r, Moderate rain')
             shell:ShowSection('test')
             mapID=102;info={type=2};c.weatherObserver.scripts.OnEvent()
             shell:ShowSection('atlas')
-            assert(header:GetText()=='|cffffd100Observed Weather:|r Snow'..levels)
+            assert(header:GetText()=='|cffffd100Observed Weather:|r |cff80d0ffSnow|r')
             c:SetZone(101,'Synthetic coast')
-            assert(header:GetText()=='|cffffd100Observed Weather:|r Clear, Rain'..levels)
+            assert(header:GetText()=='|cffffd100Observed Weather:|r Clear, Moderate rain')
             mapID=101
             for kind=2,4 do
                 info={type=kind};c.weatherObserver.scripts.OnEvent()
             end
-            assert(header.wordWrap and not header.height and header.points[2][2]==m.map)
-            local allWeather='Clear, Rain, Snow, Sandstorm, Other weather'
-            assert(header:GetText()=='|cffffd100Observed Weather:|r '..allWeather..levels)
+            assert(header.wordWrap and not header.height and header.points[2][2]==m.map.levelsText)
+            local allWeather='Clear, Moderate rain, Snow, Sandstorm, Other weather'
+            assert(header:GetText()=='|cffffd100Observed Weather:|r Clear, Moderate rain, Snow, Sandstorm, |cff80d0ffOther weather|r')
             local before=snapshot(saved.weather)
             C_Weather.GetCurrentWeather=function() error('unavailable') end
             c.weatherObserver.scripts.OnEvent()
+            assert(header:GetText()=='|cffffd100Observed Weather:|r '..allWeather)
             C_Weather=nil;c.weatherObserver.scripts.OnEvent()
             assert(snapshot(saved.weather)==before,'Unavailable weather must not record clear skies')
             local restored=ns.CreateAtlasJournal(saved)

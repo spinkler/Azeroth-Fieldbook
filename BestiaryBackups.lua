@@ -130,7 +130,7 @@ local entry=record({id=positive,name=names,category=names,rank=names,levelMin=po
     factionAffiliation=enum({Alliance=true,Horde=true}),
     factionQuestObjective=positive,
     disposition=enum({Hostile=true,Neutral=true}),
-    killLocations=locationSamples,observationLocations=locationSamples,
+    killLocations=locationSamples,observationLocations=locationSamples,levelsByZone=map(names,levels),
     firstEncounteredAt=timestamp,
     loot=record({samples=natural,items=map(positive,record({quantity=natural,drops=natural},{"quantity","drops"})),
         recent=array(record({guid=names,items=map(positive,natural)},{"guid","items"}))},{"samples","items","recent"}),

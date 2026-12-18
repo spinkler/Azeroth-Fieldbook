@@ -54,6 +54,46 @@ def prototype_client():
 
 
 class LocationPrototypeTests(unittest.TestCase):
+    def test_zone_levels_require_qualified_observations_even_for_known_creatures(self):
+        lua=prototype_client()
+        lua.execute('''
+            item40Range=false;units.target.effective=57
+            fire('PLAYER_TARGET_CHANGED')
+            assert(entry().levelMax==57 and not entry().levelsByZone)
+            entry().locations['Test zone']=true
+            entry().locations['Adjacent zone']=true
+            item40Range=true;units.target.effective=17;captureTick()
+            local levels=entry().levelsByZone
+            assert(levels['Test zone'][17] and not levels['Test zone'][57])
+            journal:SetEntryConfirmed(42,true)
+            units.target.guid='Creature-0-1-2-3-42-second'
+            units.target.effective=19;captureTick()
+            assert(levels['Test zone'][19] and count(observations().points)==1)
+            assert(entry().levelMin==17 and entry().levelMax==57 and points()==0)
+            mapID=38;C_Map.GetMapInfoAtPosition=function() return C_Map.GetMapInfo(38) end
+            units.target.effective=57;captureTick()
+            assert(not levels['Adjacent zone'] and not levels['Test zone'][57],'Never follow the same spawn across zones')
+            units.target.guid='Creature-0-1-2-3-42-third';captureTick()
+            assert(levels['Adjacent zone'][57] and count(levels['Adjacent zone'])==1)
+            assert(count(levels['Test zone'])==2)
+            fire('ADDON_LOADED','AzerothFieldbook')
+            assert(entry().levelsByZone['Adjacent zone'][57] and not entry().levelsByZone['Test zone'][57])
+        ''')
+
+    def test_mapped_skull_needs_fresh_checks_for_a_readable_level(self):
+        lua=prototype_client()
+        lua.execute('''
+            units.target.effective=-1;fire('PLAYER_TARGET_CHANGED')
+            assert(entry().locations['Test zone'] and not entry().levelsByZone)
+            item40Range=false;units.target.effective=24;captureTick()
+            assert(not entry().levelsByZone)
+            item40Range=true;captureTick()
+            assert(entry().levelsByZone['Test zone'][24] and journal.prototypeLocationStats.added==1)
+            units.target.combat=true;units.target.effective=25;captureTick()
+            units.target.combat=false;captureTick()
+            assert(not entry().levelsByZone['Test zone'][25])
+        ''')
+
     def test_stationary_capture_does_no_repeat_range_border_writes_or_sorting(self):
         lua=prototype_client()
         lua.execute('''

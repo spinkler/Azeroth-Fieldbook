@@ -55,6 +55,11 @@ function ns.BestiaryLevelRangeText(basic)
     end
     return text
 end
+local function zoneLevelText(entry,zone)
+    local low,high=ns.BestiaryZoneLevelRange(entry,zone)
+    if not low then return "?" end
+    return ns.BestiaryLevelRangeText({levelMin=low,levelMax=high})
+end
 -- Blizzard_Minimap/Mainline/Minimap.lua: Minimap_Update's zone-name palette.
 local territoryColors={friendly={r=0.1,g=1,b=0.1},hostile={r=1,g=0.1,b=0.1},
     arena={r=1,g=0.1,b=0.1},contested={r=1,g=0.7,b=0},sanctuary={r=0.41,g=0.8,b=0.94}}
@@ -1113,7 +1118,14 @@ local ink = { 0.75, 0.8, 0.8 }
         local nameColour=colourName and dispositionColours[basic.disposition]
         book.title:SetTextColor(nameColour and nameColour.r or 1,nameColour and nameColour.g or 0.82,nameColour and nameColour.b or 0.14)
         book.titleHover.scrollingName:SetTextColor(book.title:GetTextColor())
-        local levels = "Level Range: " .. ns.BestiaryLevelRangeText(basic)
+        local filteredZone=getFilteredZone()
+        local levels
+        if filteredZone then
+            levels=filteredZone.." levels: "..zoneLevelText(e,filteredZone)
+        else
+            local prefix=next(basic.locations or {}) and "Overall Level Range: " or "Level Range: "
+            levels=prefix..ns.BestiaryLevelRangeText(basic)
+        end
         local status = { basic.category }
         if not colourName and basic.disposition=="Hostile" then
             status[#status+1]=colorText("Hostile",FACTION_BAR_COLORS and FACTION_BAR_COLORS[2] or FACTION_RED_COLOR)
@@ -1145,7 +1157,11 @@ local ink = { 0.75, 0.8, 0.8 }
             book.locationNames[i]=location
             local territory=journal.GetLocationTerritory and journal:GetLocationTerritory(location)
             if territory then locations[i]=colorText(location,territoryColors[territory] or NORMAL_FONT_COLOR) end
-            locations[i]="|Hafbzone:"..i.."|h"..locations[i].."|h"
+            local suffix=""
+            if location~=filteredZone and (#locations>1 or e.levelsByZone) then
+                suffix=" ("..zoneLevelText(e,location)..")"
+            end
+            locations[i]="|Hafbzone:"..i.."|h"..locations[i]..suffix.."|h"
         end
         if #locations > 0 then status[#status + 1] = "Locations: " .. table.concat(locations, ", ") end
         local function schoolSummary(field)
@@ -1939,6 +1955,9 @@ local ink = { 0.75, 0.8, 0.8 }
             local names=journal:GetSubzones(selected,zone)
             if #names==0 then GameTooltip:AddLine("No subzones recorded.",1,1,1,true) end
             for _,name in ipairs(names) do GameTooltip:AddLine(name,1,1,1,true) end
+            local localLevels=zoneLevelText(journal.entries[selected],zone)
+            GameTooltip:AddLine(localLevels=="?" and "No level recorded here yet." or
+                ("Levels observed here: "..localLevels),1,1,1,true)
             GameTooltip:Show()
         end)
         book.summaryArea:SetScript("OnHyperlinkLeave",function() if GameTooltip then GameTooltip:Hide() end end)

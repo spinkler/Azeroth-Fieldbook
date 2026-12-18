@@ -66,6 +66,7 @@ class BackupTests(unittest.TestCase):
             local j,db,store,e=fresh()
             e.pickpocketLoot={samples=1,items={[123]={quantity=2,drops=1}},recent={{guid='Cast-1',items={[123]=2}}}}
             e.tameable=true;e.tameabilitySource='gameTooltip'
+            e.levelsByZone={['Loch Modan']={[10]=true}}
             e.beastLore={level=10,observed=now,rows={{left='Diet:',right='Meat'}}}
             e.beastLoreSource='gameTooltip'
             e.unchangedKills=9;e.rank='Rare'
@@ -83,6 +84,7 @@ class BackupTests(unittest.TestCase):
             local decoded=assert(ns.BestiaryBackups.Decode('  '..encoded..'\\n'))
             eq(ns.BestiaryBackups.Encode(decoded),encoded)
             eq(decoded.bestiary.entries[42].pickpocketLoot.items[123].quantity,2)
+            assert(decoded.bestiary.entries[42].levelsByZone['Loch Modan'][10])
             eq(decoded.bestiary.entries[42].pickpocketLoot.recent[1].guid,'Cast-1')
             eq(decoded.bestiary.entries[42].idNotes.text,e.idNotes.text)
             assert(decoded.bestiary.entries[42].confirmed and decoded.bestiary.entries[42].tameable)

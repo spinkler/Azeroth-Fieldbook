@@ -109,16 +109,27 @@ function ns.InitializeWorldMapJournalButtons(journal,shell,ledger,gathering)
         end
         GameTooltip:Show()
     end
+    local function setTop(button,offset)
+        if offset==button.lastTop then return end
+        button:ClearAllPoints()
+        button:SetPoint("TOPLEFT",viewport,"TOPLEFT",GAP,-offset)
+        button.lastTop=offset
+    end
     local function place()
-        local offsets=#active>0 and freeSlots(map,viewport,ownButtons,#active)
+        local offsets=map:IsShown() and freeSlots(map,viewport,ownButtons,math.max(1,#active)) or {}
         for i,button in ipairs(active) do
             local offset=offsets[i]
-            if offset and offset~=button.lastTop then
-                button:ClearAllPoints()
-                button:SetPoint("TOPLEFT",viewport,"TOPLEFT",GAP,-offset)
-            end
-            button.lastTop=offset
+            if offset then setTop(button,offset) end
             button:SetShown(offset~=nil)
+        end
+        -- Hidden frames still anchor other addons. Align their bottoms with
+        -- the last visible shortcut, or just above the first free slot.
+        if offsets[1] then
+            local top=#active>0 and offsets[#offsets] or offsets[1]-GAP-SIZE
+            for _,shortcut in ipairs(shortcuts) do
+                local button=shortcut.button
+                if button and not button:IsShown() then setTop(button,top) end
+            end
         end
         -- Resolve the drawer after the map and shortcut visibility have settled.
         -- A reopened map can briefly have no zone or no room for the button.

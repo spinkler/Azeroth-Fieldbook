@@ -32,12 +32,33 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
         if c.main and c.main.map:IsVisible() then c.main.map:RenderSubzones() end
         c.worldSubzones:Refresh()
     end)
-    -- Weather is a per-zone collection of encountered types, independent of
-    -- which map is open. Keep only first observations, not a running history.
+    -- Observe the player's zone even while browsing a different map.
+    local function showWeatherRange(hover)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(hover,"ANCHOR_CURSOR")
+        GameTooltip:SetText("Observed weather intensity")
+        local found=false
+        for kind=1,3 do
+            local low,high=journal:WeatherRange(c.main.map.displayedMapID,kind)
+            if low then
+                GameTooltip:AddLine(string.format("|cffffd100%s|r    Min %d%%    Max %d%%",A.weatherTypes[kind],low,high),1,1,1)
+                found=true
+            end
+        end
+        if not found then GameTooltip:AddLine("No intensity readings for this zone yet.",1,1,1) end
+        GameTooltip:Show()
+    end
+    local function hideWeatherRange(hover)
+        if GameTooltip and GameTooltip:IsOwned(hover) then GameTooltip:Hide() end
+    end
     c.weatherObserver=CreateFrame("Frame")
     c.weatherObserver:SetScript("OnEvent",function(_,event,initialLogin)
         journal:ObserveWeather()
         if c.main then c.main.map:UpdateWeather() end
+        local hover=c.main and c.main.weatherHover
+        if hover and GameTooltip and GameTooltip:IsShown() and GameTooltip:IsOwned(hover) then
+            showWeatherRange(hover)
+        end
         if event=="PLAYER_ENTERING_WORLD" and initialLogin==true then c:CheckPointsOnLogin() end
     end)
     for _,event in ipairs({"PLAYER_ENTERING_WORLD","ZONE_CHANGED_NEW_AREA","ZONE_CHANGED","WEATHER_CHANGED"}) do
@@ -137,7 +158,7 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
                 end
             end
             StaticPopupDialogs[choice]={
-                text=heading.."%s has %s. Cleaning redundant points can reduce map processing while preserving surveyed borders.\n\nTurn reminders back on in Options → Journals → Traveller’s Atlas → Check zone points on login.",
+                text=heading.."%s has %s. Cleaning redundant points can reduce map processing while preserving surveyed borders.\n\nTurn reminders back on in Options > Journals > Traveller’s Atlas > Check zone points on login.",
                 button1="This zone",button2=CANCEL or "Cancel",button3="All zones",
                 OnAccept=function() confirmScope(id) end,
                 OnAlt=function() confirmScope(nil) end,
@@ -590,7 +611,12 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
         m.capacityHover:SetScript('OnLeave',function() if GameTooltip then GameTooltip:Hide() end end)
         m:HookScript('OnShow',function() storageElapsed=30 end)
         m:HookScript('OnHide',function() ns.AtlasSubzones.Cancel(storageJob);storageJob=nil end)
+        local zoneLevelRevision=eventJournal and eventJournal.zoneLevelRevision
         m:HookScript('OnUpdate',function(_,dt)
+            if eventJournal and zoneLevelRevision~=eventJournal.zoneLevelRevision then
+                zoneLevelRevision=eventJournal.zoneLevelRevision
+                m.map:UpdateWeather()
+            end
             storageElapsed=(storageElapsed or 0)+dt
             if storageElapsed>=30 then storageElapsed=0;refreshStorage() end
         end)
@@ -728,16 +754,32 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
         m.layerMenu:SetParent(m.map);m.layerMenu:ClearAllPoints()
         m.layerMenu:SetPoint("TOPLEFT",m.map,"TOPLEFT",8,-8)
         m.layerMenu:SetFrameLevel(m.map:GetFrameLevel()+25)
-        m.map.observedLevelRange=function(mapID) return adapters:ObservedLevelRange(mapID) end
-        local observationText=U.Label(m.layerMenu,"",0,0,0,"GameFontHighlightSmall")
+        m.map.observedLevelRange=function(mapID,details) return adapters:ObservedLevelRange(mapID,details) end
+        local function observationLabel()
+            local label=U.Label(m.layerMenu,"",0,0,0,"GameFontHighlightSmall")
+            label:ClearAllPoints()
+            label:SetShadowColor(0,0,0,0.85);label:SetShadowOffset(1,-1)
+            local font,size,flags=label:GetFont()
+            if font and size then label:SetFont(font,size+2,flags) end
+            return label
+        end
+        local levelsText=observationLabel()
+        levelsText:SetPoint("TOPRIGHT",m.map,"TOPRIGHT",-8,-13)
+        levelsText:SetWordWrap(false)
+        m.map.levelsText=levelsText
+        m.map.levelHover=U.LevelHover(m.layerMenu,levelsText,m.map)
+        local observationText=observationLabel()
         m.map.observationText=observationText
-        observationText:ClearAllPoints()
         observationText:SetPoint("TOPLEFT",m.layerMenu,"TOPRIGHT",8,-5)
-        observationText:SetPoint("TOPRIGHT",m.map,"TOPRIGHT",-8,-13)
+        observationText:SetPoint("TOPRIGHT",levelsText,"TOPLEFT",-8,0)
         observationText:SetWordWrap(true)
-        observationText:SetShadowColor(0,0,0,0.85);observationText:SetShadowOffset(1,-1)
-        local font,size,flags=observationText:GetFont()
-        if font and size then observationText:SetFont(font,size+2,flags) end
+        m.weatherHover=CreateFrame("Frame",nil,m.layerMenu)
+        m.weatherHover:SetAllPoints(observationText)
+        m.weatherHover:SetScript("OnEnter",showWeatherRange)
+        m.weatherHover:SetScript("OnLeave",hideWeatherRange)
+        m.weatherHover:SetScript("OnHide",hideWeatherRange)
+        m.weatherHover:SetMouseClickEnabled(false)
+        m.weatherHover:SetMouseMotionEnabled(true)
 
         m.milestoneNotice=U.Label(m.layerMenu,"",0,0,0,"GameFontNormalSmall")
         m.milestoneNotice:ClearAllPoints()
@@ -746,7 +788,11 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
         m.milestoneNotice:SetWordWrap(true)
         m.milestoneNotice:SetShadowColor(0,0,0,1);m.milestoneNotice:SetShadowOffset(1,-1)
         m.milestoneNotice:Hide()
-        m:HookScript("OnShow",function() showMilestone(state.mapID) end)
+        m:HookScript("OnShow",function()
+            journal:ObserveWeather()
+            m.map:UpdateWeather()
+            showMilestone(state.mapID)
+        end)
         m:HookScript("OnHide",function() m.milestoneNotice:Hide();m.milestoneMap=nil end)
         m.notesOverlay=CreateFrame("Frame",nil,m)
         m.notesOverlay:SetSize(580,113);m.notesOverlay:SetFrameLevel(m:GetFrameLevel()+30)

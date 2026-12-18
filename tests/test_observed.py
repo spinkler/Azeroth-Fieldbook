@@ -59,7 +59,10 @@ C_Spell = {GetSpellName = function(id)
 end}
 GameTooltip = { lines = {} }
 function GameTooltip:GetUnit() return 'Test creature', 'mouseover' end
-function GameTooltip:AddLine(s) self.lines[#self.lines+1] = s end
+function GameTooltip:AddLine(text,r,g,b,wrap)
+    self.lines[#self.lines+1]=text
+    self.colours=self.colours or {};self.colours[#self.lines]={r,g,b,wrap}
+end
 TooltipDataProcessor = {AddTooltipPostCall = function(_, fn) tooltipHook = fn end}
 Enum = {TooltipDataType = {Unit = 1}}
 function count()
@@ -394,19 +397,22 @@ entry.rumours={{kind='behaviour',value='Summons'}}
 AzerothFieldbookDB.showKillCountTooltips=false
 entry.abilities['Observed trap'].showInTooltip=false
 GameTooltip.lines={};tooltipHook(GameTooltip)
-check(#GameTooltip.lines==1 and GameTooltip.lines[1]=='Flees at low health, Melee, Patrols','behaviour tooltip option defaults on')
+check(#GameTooltip.lines==1 and GameTooltip.lines[1]=='• Flees at low health, Melee, Patrols','behaviour tooltip option defaults on')
+local traitColour=GameTooltip.colours[1]
+check(traitColour[1]==0.72 and traitColour[2]==0.94 and traitColour[3]==0.81 and traitColour[4],
+    'behaviour traits use bright mint and wrap within the tooltip')
 AzerothFieldbookDB.showBehaviourTooltips=true
 GameTooltip.lines={};tooltipHook(GameTooltip)
-check(#GameTooltip.lines==1 and GameTooltip.lines[1]=='Flees at low health, Melee, Patrols',
+check(#GameTooltip.lines==1 and GameTooltip.lines[1]=='• Flees at low health, Melee, Patrols',
     'checked traits display alone on locked entries; dispositions, unchecked marks and rumours stay excluded')
 entry.behaviours.Melee=false;entry.disposition='Neutral'
 GameTooltip.lines={};tooltipHook(GameTooltip)
-check(GameTooltip.lines[1]=='Flees at low health, Patrols','unchecked traits disappear without exposing disposition')
+check(GameTooltip.lines[1]=='• Flees at low health, Patrols','unchecked traits disappear without exposing disposition')
 entry.abilities['Observed trap'].showInTooltip=true
 AzerothFieldbookDB.showKillCountTooltips=true
 GameTooltip.lines={};tooltipHook(GameTooltip)
 check(#GameTooltip.lines==3 and GameTooltip.lines[1]=='Observed trap'
-    and GameTooltip.lines[2]=='Flees at low health, Patrols' and GameTooltip.lines[3]=='Kills: 1',
+    and GameTooltip.lines[2]=='• Flees at low health, Patrols' and GameTooltip.lines[3]=='Kills: 1',
     'behaviour traits coexist with selected abilities and kill count')
 AzerothFieldbookDB.showBehaviourTooltips=false
 GameTooltip.lines={};tooltipHook(GameTooltip)
@@ -447,7 +453,7 @@ entry.abilities['Observed trap'].showInTooltip=true
 GameTooltip.lines={};tooltipHook(GameTooltip)
 check(#GameTooltip.lines==5 and GameTooltip.lines[1]=='Observed trap'
     and GameTooltip.lines[2]=='Resists: Frost' and GameTooltip.lines[3]=='Immune: Fear'
-    and GameTooltip.lines[4]=='Patrols' and GameTooltip.lines[5]=='Kills: 1',
+    and GameTooltip.lines[4]=='• Patrols' and GameTooltip.lines[5]=='Kills: 1',
     'defenses coexist with abilities, behaviours and kill counts without spacer or header clutter')
 entry.resistances={};entry.immunities={};entry.behaviours={};entry.rumours={};entry.category='Humanoid'
 AzerothFieldbookDB.showExpectedImmunities=false;AzerothFieldbookDB.showBehaviourTooltips=false
@@ -468,10 +474,6 @@ function GameTooltip:IsShown() return shown end
 function GameTooltip:SetUnit(unit)
     check(unit=='mouseover','refresh retains hovered unit')
     self.lines={};self.colours={};tooltipHook(self)
-end
-function GameTooltip:AddLine(text,r,g,b,wrap)
-    self.lines[#self.lines+1]=text
-    self.colours=self.colours or {};self.colours[#self.lines]={r,g,b,wrap}
 end
 GameTooltip:SetUnit('mouseover')
 check(GameTooltip.lines[1]=='|T12345:16:16:0:0|t Observed trap','icon precedes resolved name')

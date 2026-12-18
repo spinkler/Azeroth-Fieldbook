@@ -62,6 +62,26 @@ class AccountSectionTests(unittest.TestCase):
             assert(AzerothFieldbookAccountDB.bestiary==nil)
         ''')
 
+    def test_atlas_weather_combines_intensities_without_current_reading(self):
+        lua=new_atlas();account(lua)
+        lua.execute('''
+            local a,b={},{}
+            local info={type=1,intensity=.2}
+            C_Weather={GetCurrentWeather=function() return info end}
+            ns.CreateAtlasJournal(a):ObserveWeather()
+            info.intensity=.95
+            ns.CreateAtlasJournal(b):ObserveWeather()
+            ns.SelectSectionStorage('atlas',a);scope(2)
+            local merged=ns.SelectSectionStorage('atlas',b)
+            assert(ns.CreateAtlasJournal(merged):WeatherText(101)=='Light rain, Rainstorm')
+            local low,high=ns.CreateAtlasJournal(merged):WeatherRange(101,1)
+            assert(low==20 and high==95)
+            assert(select(2,ns.CreateAtlasJournal(a):WeatherRange(101,1))==20)
+            assert(ns.CreateAtlasJournal(b):WeatherRange(101,1)==95)
+            assert(ns.CreateAtlasJournal(a):WeatherText(101)=='Light rain')
+            assert(ns.CreateAtlasJournal(b):WeatherText(101)=='Rainstorm')
+        ''')
+
     def test_atlas_conflicting_ids_keep_connections(self):
         lua=new_atlas();account(lua)
         lua.execute('''

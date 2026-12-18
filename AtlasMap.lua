@@ -324,11 +324,13 @@ function ns.CreateAtlasMap(parent,journal,onSelect,onPlace,onNavigate)
     end
     function map:UpdateWeather()
         if not self.observationText then return end
-        local low,high
-        if self.observedLevelRange then low,high=self.observedLevelRange(displayedMapID) end
+        local hover=self.levelHover
+        local showing=hover.chart and hover.chart:IsShown()
+        local low,high,chart=self.observedLevelRange(displayedMapID,showing)
         local levels=low and (low==high and string.format("%d",low) or string.format("%d–%d",low,high)) or "Unknown"
-        self.observationText:SetText("|cffffd100Observed Weather:|r "..journal:WeatherText(displayedMapID)
-            .." |cffffd100Observed levels:|r "..levels)
+        self.observationText:SetText("|cffffd100Observed Weather:|r "..journal:WeatherText(displayedMapID))
+        self.levelsText:SetText("|cffffd100Observed levels:|r "..levels)
+        if showing then hover:ShowLevels(chart) end
     end
     local player=CreateFrame("Frame",nil,canvas)
     player:SetAllPoints();player:SetFrameLevel(map:GetFrameLevel()+5);player:EnableMouse(false)

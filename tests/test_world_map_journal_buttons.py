@@ -777,7 +777,8 @@ class WorldMapJournalButtonTests(unittest.TestCase):
                 if level<playerLevel then return {r=0,g=1,b=0} end
                 return {r=1,g=1,b=0}
             end
-            e.levelMin=20;e.levelMax=25
+            e.levelMin=20;e.levelMax=57
+            e.levelsByZone={['Test zone']={[20]=true,[25]=true}}
         ''')
         self.open_drawer()
         self.lua.execute('''
@@ -788,32 +789,35 @@ class WorldMapJournalButtonTests(unittest.TestCase):
             playerLevel=25;tick()
             eq(r.levels:GetText(),'|cff00ff0020|r-|cffffff0025|r')
             eq(calls,4);eq(j.revision,revision);assert(r.selected:IsShown())
-            e.levelMax=20;j:Touch();tick()
+            e.levelsByZone['Test zone'][25]=nil;j:Touch();tick()
             eq(r.levels:GetText(),'|cff00ff0020|r');eq(calls,5)
-            GetCreatureDifficultyColor=nil;e.levelMax=22;j:Touch();tick()
+            GetCreatureDifficultyColor=nil;e.levelsByZone['Test zone'][22]=true;j:Touch();tick()
             eq(r.levels:GetText(),'20-22')
         ''')
 
-    def test_drawer_uses_journal_ranges_and_distinguishes_skulls_from_unknown_levels(self):
+    def test_drawer_uses_only_zone_levels_and_distinguishes_skulls_from_unknown_levels(self):
         self.lua.execute((locations.ROOT / 'SharingReport.lua').read_text(encoding='utf-8'),
                          'AzerothFieldbook', self.lua.globals().ns)
         self.lua.execute('''
             ns.InstallSharingRecords(j)
-            e.levelMin=15;e.levelMax=17;j:SetEntryConfirmed(42,true)
+            e.levelMin=17;e.levelMax=57;j:SetEntryConfirmed(42,true)
+            e.levelsByZone={['Test zone']={[17]=true},['Other zone']={[57]=true}}
             e.levelMin=12;e.levelMax=13
         ''')
         self.open_drawer()
         self.lua.execute('''
-            local r=row(42);eq(r.levels:GetText(),'15-17')
+            local r=row(42);eq(r.levels:GetText(),'17')
+            e.levelsByZone['Test zone']=nil;j:Touch();tick();eq(r.levels:GetText(),'?')
+            e.levelsByZone['Test zone']={[17]=true};j:Touch();tick()
             local other=j:Ensure(43,true,'Unknown creature');other.locations['Test zone']=true
             j:Touch();tick();search:SetText('Unknown');eq(row(43),r);eq(r.levels:GetText(),'?')
             other.sharedReports={{levelMin=18,levelMax=21,locations={'Test zone'}}}
-            j:Touch();tick();eq(r.levels:GetText(),'18-21')
+            j:Touch();tick();eq(r.levels:GetText(),'?')
             other.sharedReports=nil
             j:Ensure(43,false,'Unknown creature');tick()
             assert(r.levels:GetText():find('UI-TargetingFrame-Skull',1,true))
             eq(r.text:GetWidth(),r:GetWidth()-7-5-18-6)
-            search:SetText('');eq(row(42),r);eq(r.levels:GetText(),'15-17')
+            search:SetText('');eq(row(42),r);eq(r.levels:GetText(),'17')
         ''')
 
     def test_critter_badge_uses_the_book_category_and_resets_on_reused_rows(self):
@@ -822,6 +826,7 @@ class WorldMapJournalButtonTests(unittest.TestCase):
         self.lua.execute('''
             ns.InstallSharingRecords(j)
             e.category='Critter';e.levelMin=1;e.levelMax=1;j:SetEntryConfirmed(42,true)
+            e.levelsByZone={['Test zone']={[1]=true}}
             e.category='Beast'
         ''')
         self.open_drawer()
@@ -864,6 +869,7 @@ class WorldMapJournalButtonTests(unittest.TestCase):
         self.lua.execute('''
             local horde=j:Ensure(3732,false,'Forsaken Seeker')
             horde.locations['Test zone']=true;horde.rank='Rare';horde.levelMin=52;horde.levelMax=53
+            horde.levelsByZone={['Test zone']={[52]=true,[53]=true}}
             local ally=j:Ensure(43,false,'Alliance scout')
             ally.locations['Test zone']=true;ally.rank='Rare Elite';j:MarkFactionAffiliation(43,'Alliance',73)
             local elite=j:Ensure(44,false,'Elite wolf');elite.locations['Test zone']=true;elite.rank='Elite'
@@ -1038,6 +1044,35 @@ class WorldMapJournalButtonTests(unittest.TestCase):
             first:Hide();tick();assert(icon:IsShown() and coin:IsShown() and leaf:IsShown())
             eq(icon.point[5],-4);eq(coin.point[5],-38);eq(leaf.point[5],-72)
             assert(not first.point and not second.point)
+        ''')
+
+    def test_follower_moves_up_when_shortcuts_hide_and_back_down_when_they_return(self):
+        self.lua.execute('''
+            local above=CreateFrame('Button',nil,view)
+            function above:GetRect() return 104,268,30,132 end
+            browse(2)
+            -- OneForAll keeps this anchor while browsing other maps.
+            local follower=CreateFrame('Button',nil,view)
+            follower:SetPoint('TOP',leaf,'BOTTOM',2,-3)
+            function follower:GetRect()
+                local _,anchor,_,_,dy=self:GetPoint()
+                return 108,400+anchor.point[5]-anchor:GetHeight()+dy-27,27,27
+            end
+            local function check(top)
+                local _,bottom,_,height=follower:GetRect()
+                eq(bottom+height,top)
+                eq(select(2,follower:GetPoint()),leaf)
+            end
+            check(163)
+            browse(1)
+            assert(not icon:IsShown() and not coin:IsShown() and not leaf:IsShown())
+            check(265)
+            browse(2);check(163)
+            j:SetWorldMapGatheringButton(false);check(197)
+            shell:SetSectionEnabled('merchants',false);check(231)
+            j:SetWorldMapBestiaryButton(false);check(265)
+            above:Hide();browse(1);check(397)
+            j:SetWorldMapGatheringButton(true);browse(2);check(363)
         ''')
 
     def test_shortcuts_stay_put_when_another_button_follows_the_lowest(self):

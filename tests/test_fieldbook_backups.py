@@ -130,6 +130,8 @@ class WholeFieldbookBackupTests(unittest.TestCase):
         lua.execute(r'''
             AzerothFieldbookDB.unknown={[-2.5]=1/3,[false]='raw\0bytes',utf8='熊'}
             AzerothFieldbookDB.bestiaryBackups={saved={{old='excluded'}}}
+            AzerothFieldbookDB.zoneLevelHistoryApplied=true
+            AzerothFieldbookAccountDB.bestiary.entries[42].levelsByZone={Darkshore={[17]=true},Badlands={[57]=true}}
             local before=capture();wire=assert(B.Capture());unchanged(before,'capture')
             saved=assert(B.Decode(wire));assert(B.Encode(saved)==wire)
             assert(B.CanRestore(saved));unchanged(before,'decode and preflight')

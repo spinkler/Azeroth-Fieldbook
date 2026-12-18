@@ -3,6 +3,26 @@ local _, ns = ...
 -- Atlas owns its schema, identities, settings and labels.
 local A={SCHEMA=1,MAX_RECORDS=5000,MAX_EXPEDITIONS=1000,MAX_STOPS=100}
 A.weatherTypes={[0]="Clear",[1]="Rain",[2]="Snow",[3]="Sandstorm",[4]="Other weather"}
+-- Intensity bands are Fieldbook descriptions. The client has no thunder flag.
+local weatherBands={
+    [1]={"Light rain","Moderate rain","Heavy rain","Rainstorm"},
+    [2]={"Light snow","Moderate snow","Heavy snow"},
+    [3]={"Light sandstorm","Moderate sandstorm","Heavy sandstorm"},
+}
+local function weatherLabel(name,active,percent)
+    if not active then return name end
+    return "|cff80d0ff"..name..(percent and (" ("..percent.."%)") or "").."|r"
+end
+local function weatherStrength(kind,info)
+    if not weatherBands[kind] then return end
+    local intensity=A.Read(function() return info.intensity end)
+    if not A.Number(intensity,0,1) or intensity==0 then return end
+    local percent=math.max(1,math.floor(intensity*100+0.5))
+    if percent<33 then return 1,percent end
+    if percent<67 then return 2,percent end
+    if kind==1 and percent>=85 then return 4,percent end
+    return 3,percent
+end
 ns.Atlas=A
 A.categories={
     {id="cave",label="Cave / Entrance",short="Caves",icon="Interface\\Icons\\Spell_Shadow_Twilight"},
@@ -18,6 +38,35 @@ A.category={};for _,c in ipairs(A.categories) do A.category[c.id]=c end
 function A.Public(v) return not (issecretvalue and issecretvalue(v)) end
 function A.Number(v,lo,hi) return A.Public(v) and type(v)=="number" and v>=lo and v<=hi end
 function A.Integer(v,lo,hi) return A.Number(v,lo,hi) and v==math.floor(v) end
+local function weatherRange(zone,kind)
+    local ranges=type(zone)=="table" and zone.ranges
+    local range=type(ranges)=="table" and ranges[kind]
+    if type(range)=="table" and A.Integer(range.min,1,100) and A.Integer(range.max,range.min,100) then
+        return range.min,range.max
+    end
+end
+local function extendWeatherRange(zone,kind,low,high)
+    local oldLow,oldHigh=weatherRange(zone,kind)
+    if oldLow then
+        local range=zone.ranges[kind]
+        range.min,range.max=math.min(oldLow,low),math.max(oldHigh,high)
+    else
+        if type(zone.ranges)~="table" then zone.ranges={} end
+        zone.ranges[kind]={min=low,max=high}
+    end
+end
+-- Account imports already union the type and band keys. Combine numeric
+-- endpoints explicitly when both characters sampled the same weather.
+function A.MergeWeatherRanges(target,source)
+    for id,zone in pairs(source or {}) do
+        if type(target[id])=="table" then
+            for kind=1,3 do
+                local low,high=weatherRange(zone,kind)
+                if low then extendWeatherRange(target[id],kind,low,high) end
+            end
+        end
+    end
+end
 function A.Text(v,max,empty)
     return A.Public(v) and type(v)=="string" and #v<=max and (empty or v:find("%S")~=nil)
         and not v:find("[|%z\1-\8\11\12\14-\31\127]")
@@ -258,7 +307,10 @@ function ns.CreateAtlasJournal(saved)
         return string.format('Archive: ~%.2f MiB',bytes/1048576),
             string.format('%d estimated saved-data bytes\n%d survey points • %d crossing points\n%d estimated point bytes • %.0f bytes per point on average\n%d compact coverage positions • %d estimated coverage bytes\nIncludes the active Atlas store: discoveries, expeditions, sub-zone samples, coverage, weather, references and settings. Excludes separate backups and inactive character stores. Estimated Lua formatting; actual SavedVariables file size and memory usage differ. Updates while this page is open.',bytes,surveys,crossings,pointBytes,count>0 and pointBytes/count or 0,coverageCount,coverageBytes)
     end
+    -- Only the latest successful reading can be marked as current. Never save it.
+    local currentMap,currentKind,currentBand,currentPercent
     function j:ObserveWeather()
+        currentMap,currentKind,currentBand,currentPercent=nil,nil,nil,nil
         if ns.IsFieldbookSectionEnabled and not ns.IsFieldbookSectionEnabled("atlas") then return end
         if self.readOnly then return end
         local mapID=A.Read(C_Map and C_Map.GetBestMapForUnit,"player")
@@ -271,13 +323,41 @@ function ns.CreateAtlasJournal(saved)
             zone={};saved.weather[mapID]=zone
         end
         if not A.Integer(zone[kind],0,9999999999) then zone[kind]=A.Now() end
+        currentMap,currentKind=mapID,kind
+        currentBand,currentPercent=weatherStrength(kind,info)
+        if currentBand then
+            -- Preserve the original type timestamps. Nested sets also merge
+            -- across characters using the account store's missing-key import.
+            if type(zone.bands)~="table" then zone.bands={} end
+            if type(zone.bands[kind])~="table" then zone.bands[kind]={} end
+            zone.bands[kind][currentBand]=true
+            extendWeatherRange(zone,kind,currentPercent,currentPercent)
+        end
+    end
+    function j:WeatherRange(mapID,kind)
+        if self.readOnly or not A.Integer(mapID,1,2147483647) or not weatherBands[kind] then return end
+        return weatherRange(saved.weather[mapID],kind)
     end
     function j:WeatherText(mapID)
         local zone=not self.readOnly and A.Integer(mapID,1,2147483647) and saved.weather[mapID]
         local labels={}
         if type(zone)=="table" then
             for kind=0,4 do
-                if A.Integer(zone[kind],0,9999999999) then labels[#labels+1]=A.weatherTypes[kind] end
+                if A.Integer(zone[kind],0,9999999999) then
+                    local active=mapID==currentMap and kind==currentKind
+                    local seen=type(zone.bands)=="table" and zone.bands[kind]
+                    local before=#labels
+                    if weatherBands[kind] and type(seen)=="table" then
+                        for band,name in ipairs(weatherBands[kind]) do
+                            if seen[band]==true then
+                                labels[#labels+1]=weatherLabel(name,active and band==currentBand,currentPercent)
+                            end
+                        end
+                    end
+                    if #labels==before or (active and not currentBand) then
+                        labels[#labels+1]=weatherLabel(A.weatherTypes[kind],active)
+                    end
+                end
             end
         end
         return #labels>0 and table.concat(labels,", ") or "No weather observed yet."

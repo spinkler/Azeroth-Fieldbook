@@ -146,6 +146,7 @@ local function mergeAtlas(target,source,key)
         end
     end
     target.weather=target.weather or {};missing(target.weather,source.weather)
+    ns.Atlas.MergeWeatherRanges(target.weather,source.weather)
     if ns.AtlasEntrances then ns.AtlasEntrances.MergeStores(target,source,key) end
     for field,value in pairs(source) do if target[field]==nil then target[field]=copy(value) end end
     return ids

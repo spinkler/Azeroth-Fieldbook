@@ -26,6 +26,7 @@ function open(db)
     return ns.CreateBestiaryJournal(db,function() end,selected),selected
 end
 alice=character(25,'Fireball',9,'Elwynn')
+alice.bestiary.entries[42].levelsByZone={Elwynn={[9]=true}}
 alice.bestiary.entries[42].autoLocked=true
 alice.bestiary.entries[42].idNotes={spells={1,2},text='Alice notes'}
 alice.bestiary.entries[42].damage[9]={low=5,high=10,reports=1}
@@ -53,6 +54,7 @@ eq(select(2,again:GetTotals()),3,'reload does not add historical points twice')
 eq(alice.accountTrackingKey,key)
 
 bob=character(25,'Frostbolt',11,'Westfall')
+bob.bestiary.entries[42].levelsByZone={Westfall={[11]=true}}
 bob.bestiary.entries[42].autoLocked=true
 bob.bestiary.entries[42].pickpocketLoot={samples=1,items={[123]={quantity=3,drops=1}},recent={}}
 bob.uiScale=1.25
@@ -74,6 +76,9 @@ assert(b.entries[42].offenses.Fire and b.entries[42].resistances.Frost)
 eq(b.entries[42].beastLore.rows[1].right,'Fish');eq(b.entries[42].beastLoreSource,'gameTooltip')
 assert(b.entries[42].beastLore~=bob.bestiary.entries[42].beastLore and not b.entries[42].beastLoreSender)
 assert(b.entries[42].locations.Elwynn and b.entries[42].locations.Westfall)
+local byZone=b.entries[42].levelsByZone
+assert(byZone.Elwynn[9] and byZone.Westfall[11] and not byZone.Elwynn[11] and not byZone.Westfall[9])
+assert(not alice.bestiary.entries[42].levelsByZone.Westfall)
 eq(b.entries[42].levelMin,9);eq(b.entries[42].levelMax,11)
 eq(b:GetBasicInfo(42).name,'Locked snapshot','merging retains an existing locked page snapshot')
 eq(#b.entries[42].idNotes.spells,3);eq(b.entries[42].idNotes.text,'Alice notes\nBob notes')

@@ -32,6 +32,24 @@ def client():
 
 
 class LevelDifficultyTests(unittest.TestCase):
+    def test_healing_ward_overall_range_is_never_used_for_a_zone(self):
+        lua=client()
+        lua.execute('''
+            e.name='Healing Ward';e.levelMin=17;e.levelMax=57
+            e.locations={Darkshore=true,Badlands=true,['Arathi Highlands']=true,Desolace=true}
+            e.levelsByZone={Darkshore={[17]=true},Badlands={[40]=true},['Arathi Highlands']={[33]=true}}
+            book:Refresh()
+            local function plain() return (summary():gsub('|c%x%x%x%x%x%x%x%x',''):gsub('|r','')) end
+            assert(plain():find('Overall Level Range: 17-57',1,true))
+            assert(plain():find('Darkshore (17)',1,true) and plain():find('Badlands (40)',1,true))
+            assert(plain():find('Arathi Highlands (33)',1,true) and plain():find('Desolace (?)',1,true))
+            section.listFilterButton.ResetFilters('Darkshore')
+            assert(plain():find('Darkshore levels: 17',1,true) and not plain():find('57',1,true))
+            section.listFilterButton.ResetFilters('Desolace')
+            assert(plain():find('Desolace levels: ?',1,true) and not plain():find('57',1,true))
+            assert(e.levelMin==17 and e.levelMax==57)
+        ''')
+
     def test_native_bands_and_independent_range_endpoints(self):
         lua=client()
         lua.execute('''
