@@ -767,7 +767,9 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
         levelsText:SetPoint("TOPRIGHT",m.map,"TOPRIGHT",-8,-13)
         levelsText:SetWordWrap(false)
         m.map.levelsText=levelsText
-        m.map.levelHover=U.LevelHover(m.layerMenu,levelsText,m.map)
+        m.map.levelHover=U.LevelHover(m.layerMenu,levelsText,m.map,function(chart,item)
+            if not adapters:OpenLevelCreature(chart,item) then c:Message("Bestiary entry unavailable.") end
+        end)
         local observationText=observationLabel()
         m.map.observationText=observationText
         observationText:SetPoint("TOPLEFT",m.layerMenu,"TOPRIGHT",8,-5)

@@ -874,28 +874,85 @@ class AtlasUITests(unittest.TestCase):
             assert(not hover.chart and hover~=m.weatherHover and not hover:IsMouseClickEnabled() and hover:IsMouseMotionEnabled())
             hover.scripts.OnEnter(hover)
             local panel=hover.chart
-            assert(panel:IsShown() and panel.clamped and not panel:IsMouseEnabled())
-            assert(panel.low:GetText():find('Bear (+1 more)',1,true) and panel.high:GetText():find('Wolf'))
+            assert(panel:IsShown() and panel.clamped and panel:IsMouseEnabled())
+            assert(panel.low:GetText():find('|Hafblevel:43|hBear|h|r (+1 more)',1,true))
+            assert(panel.data.lowest.id==43 and panel.data.highest.id==42)
+            assert(panel.high:GetText():find('Wolf'))
+            hover.scripts.OnLeave(hover);panel.scripts.OnUpdate(panel,.05)
+            assert(panel:IsShown(),'Allow the cursor to cross from header to graph')
+            panel.scripts.OnEnter(panel)
+            assert(panel:IsShown() and not panel.scripts.OnUpdate)
+            panel.scripts.OnLeave(panel);hover.scripts.OnEnter(hover)
+            assert(panel:IsShown() and not panel.scripts.OnUpdate)
             local plot=panel.plot
             assert(plot.peak:GetText()=='2' and plot.bars[1]:GetHeight()==2*plot.bars[5]:GetHeight())
             assert(not plot.bars[2]:IsShown() and plot.ticks[5]:GetText()=='14')
+            local function hint(frame,id,name)
+                frame.scripts.OnHyperlinkEnter(frame,'afblevel:'..id)
+                assert(GameTooltip:IsShown() and GameTooltip:IsOwned(panel) and GameTooltip:GetText()==name)
+                assert(GameTooltip.lines[1].text:find('Click to open Bestiary Locations for Synthetic coast',1,true))
+                frame.scripts.OnHyperlinkLeave(frame)
+                assert(not GameTooltip:IsShown())
+            end
+            hint(panel,43,'Bear');hint(panel,42,'Wolf')
+            local list=panel.list
+            assert(not list:IsShown())
+            local function inspect(i)
+                local bar=plot.bars[i]
+                assert(bar:IsShown() and bar:IsMouseMotionEnabled())
+                bar.scripts.OnEnter(bar)
+                if bar.scripts.OnUpdate then bar.scripts.OnUpdate(bar,.12) end
+                assert(panel.selected==bar and list:IsShown() and bar.fill.colorTexture[1]==1)
+                return list.names:GetText()
+            end
+            local names=inspect(3)
+            assert(list.heading:GetText():find('Level 12   •   2 entries',1,true))
+            assert(names:find('|Hafblevel:44|hFox|h',1,true)<names:find('|Hafblevel:42|hWolf|h',1,true))
+            assert(not names:find('Bear') and not names:find('Hawk'))
+            hint(list.body,44,'Fox')
+            local crossed=plot.bars[5]
+            crossed.scripts.OnEnter(crossed);crossed.scripts.OnUpdate(crossed,.04)
+            crossed.scripts.OnLeave(crossed)
+            assert(not crossed.scripts.OnUpdate and list.names:GetText()==names)
+            panel.scripts.OnLeave(panel)
+            panel.IsMouseOver=function() return true end
+            panel.scripts.OnUpdate(panel,.25)
+            assert(panel:IsShown() and list:IsShown(),'Keep links accessible while a child has focus')
+            panel.IsMouseOver=nil
+            assert(inspect(1):find('Bear') and plot.bars[3].fill.colorTexture[1]<1)
             wolf.levelsByZone['Synthetic coast'][16]=true
             eventJournal.zoneLevelRevision=1
             m.scripts.OnUpdate(m,.01)
             assert(m.map.levelsText:GetText():find('10–16',1,true) and plot.bars[7]:IsShown())
+            assert(list:IsShown() and list.names:GetText():find('Bear'))
             wolf.levelsByZone['Synthetic coast'][16]=nil
             c:SetZone(102,'Synthetic hills')
+            assert(not list:IsShown() and not panel.selected)
             assert(panel.low:GetText():find('Hawk') and panel.high:GetText():find('Hawk'))
             assert(plot.ticks[1]:GetText()=='33' and not plot.bars[3]:IsShown())
             c:SetZone(100,'Synthetic continent')
             assert(not plot:IsShown() and not panel.low:IsShown() and panel.title:GetText():find('No creature'))
-            hover.scripts.OnLeave(hover);assert(not panel:IsShown())
+            panel.scripts.OnLeave(panel);panel.scripts.OnUpdate(panel,.25)
+            assert(not panel:IsShown() and not panel.scripts.OnUpdate)
             assert(snapshot(db)==before,'Hover must not edit Bestiary discoveries')
             best.entries[42].levelMax=1000
             best.entries[42].levelsByZone['Synthetic coast'][1000]=true
             c:SetZone(101,'Synthetic coast');hover.scripts.OnEnter(hover)
             assert(hover.chart==panel and #plot.bars<=60 and plot:IsShown())
-            hover.scripts.OnHide(hover);assert(not panel:IsShown())
+            local grouped=inspect(1)
+            assert(grouped:find('10|r') and grouped:find('12|r') and grouped:find('14|r'))
+            assert(not grouped:find('11|r') and not grouped:find('13|r'))
+            assert(select(2,grouped:gsub('|Hafblevel:42|h',''))==3)
+            for i=100,139 do creature(i,'Pack '..i,12,12) end
+            hover.scripts.OnEnter(hover)
+            assert(list.scroll.ScrollBar:IsShown() and list.names:GetText():find('Pack 139'))
+            list.body.scripts.OnMouseWheel(list.body,-1)
+            assert(list.scroll:GetVerticalScroll()>0)
+            inspect(#plot.bars)
+            assert(list.scroll:GetVerticalScroll()==0 and not list.scroll.ScrollBar:IsShown())
+            list.body.scripts.OnHyperlinkEnter(list.body,'afblevel:42')
+            hover.scripts.OnHide(hover)
+            assert(not panel:IsShown() and not GameTooltip:IsShown() and not list:IsShown())
         """)
 
     def test_account_healing_ward_keeps_unlocated_57_out_of_all_three_zones(self):

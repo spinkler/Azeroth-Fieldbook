@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.56.0 - 2026-12-19
+
+- The **Observed levels** graph in Traveller’s Atlas stays open as you move onto it. Hover over a bar to highlight it and see an alphabetical list of creatures observed at that level in the selected zone. Long lists scroll, and bars covering several levels show the exact level beside each name.
+- Hover over any gold creature name, including **Lowest** and **Highest**, to see where the link leads. Click to open that creature’s Bestiary **Locations** page on the Atlas zone you were viewing, even if you haven’t recorded coordinates there.
+- Updated the Atlas guide and added tests for chart interactions, zone-specific lists and navigation to creatures that share a name.
+
 ## v0.55.0 - 2026-12-18
 
 - The Bestiary separates overall levels from the levels recorded beside each location. The world map drawer and single-zone Bestiary filters now use the local range. A question mark indicates missing local observations.

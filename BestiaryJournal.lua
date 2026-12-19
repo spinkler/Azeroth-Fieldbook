@@ -124,7 +124,7 @@ end
 
 -- A global range (including a locked snapshot or a report) cannot identify
 -- the levels at one location. Only count local sightings for zone displays.
-function ns.BestiaryZoneLevelRange(entry,zone,counts)
+function ns.BestiaryZoneLevelRange(entry,zone,onLevel,id)
     if not entry or not entry.personalEncountered or not (entry.locations or {})[zone] then return end
     local levels=type(entry.levelsByZone)=="table" and entry.levelsByZone[zone]
     if type(levels)~="table" then return end
@@ -133,7 +133,7 @@ function ns.BestiaryZoneLevelRange(entry,zone,counts)
         if seen==true and type(level)=="number" and level>=1 and level<=1000 and level==math.floor(level) then
             low=low and math.min(low,level) or level
             high=high and math.max(high,level) or level
-            if counts then counts[level]=(counts[level] or 0)+1 end
+            if onLevel then onLevel(level,id) end
         end
     end
     return low,high

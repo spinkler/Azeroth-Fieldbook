@@ -337,8 +337,16 @@ Ties show the first name in lexical order and a count of the others. The chart
 reuses up to 60 bars, grouping wider spans.
 
 Check a single-level zone, a wide range, and an empty map in game. Move between
-weather and levels with long weather history and enlarged text. Check that each
-hover opens only its own tooltip, leaves map clicks available and closes on exit.
+weather and levels with long weather history and enlarged text. The header
+passes clicks to the map. Move from the level label onto the graph and back.
+Hover a bar and check its highlight and alphabetical list. Grouped bars show
+the exact level for each entry. Move down to the list and scroll to the last
+name. Switch bars and confirm the new list starts at the top. Check the click
+hint appears and clears on gold names in the list and both extreme rows.
+Leave the chart to dismiss it. In a zone away from the player, click names
+in all three places and check that the Bestiary opens the matching ID with
+Locations showing the Atlas map. Repeat with a creature that has no coordinates
+in that zone.
 
 ## v0.13.15 — self-discovered sub-zones
 

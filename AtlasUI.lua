@@ -45,11 +45,135 @@ function U.Label(parent,text,x,y,width,font)
     elseif font and font:find("Disable",1,true) then label:SetTextColor(0.55,0.57,0.57) end
     return label
 end
+local function creatureLink(item)
+    return item.name and ("|cffffd100|Hafblevel:"..item.id.."|h"..item.name.."|h|r") or "Unknown creature"
+end
+local function hideCreatureHint(panel)
+    if GameTooltip and GameTooltip:IsOwned(panel) then GameTooltip:Hide() end
+end
+local function levelLinks(frame,panel,openCreature)
+    local function resolve(link)
+        local id=type(link)=="string" and tonumber(link:match("^afblevel:(%d+)$"))
+        local item=panel.data and panel.data.byID[id]
+        if item and item.name then return item end
+    end
+    frame:SetHyperlinksEnabled(true)
+    frame:SetScript("OnHyperlinkEnter",function(_,link)
+        local item=resolve(link)
+        if not item or not GameTooltip then return end
+        GameTooltip:SetOwner(panel,"ANCHOR_CURSOR")
+        GameTooltip:SetText(item.name)
+        GameTooltip:AddLine("Click to open Bestiary Locations for "..panel.data.zone,0.5,0.82,1,true)
+        GameTooltip:Show()
+    end)
+    frame:SetScript("OnHyperlinkLeave",function() hideCreatureHint(panel) end)
+    frame:SetScript("OnHyperlinkClick",function(self,link,_,button)
+        if button~="LeftButton" then return end
+        local chart,item=panel.data,resolve(link)
+        if not item then return end
+        panel:Hide()
+        openCreature(chart,item)
+    end)
+end
+local function levelList(panel,openCreature)
+    local list=CreateFrame("Frame",nil,panel)
+    list:SetPoint("TOPLEFT",panel.high,"BOTTOMLEFT",0,-10);list:SetWidth(280)
+    list.heading=U.Label(list,"",0,0,280,"GameFontNormal")
+    local scroll,body=U.Scroll(list,0,0,256,144)
+    scroll:ClearAllPoints();scroll:SetPoint("TOPLEFT",list.heading,"BOTTOMLEFT",0,-6)
+    list.scroll,list.body=scroll,body
+    list.names=U.Label(body,"",0,0,256,"GameFontHighlight")
+    list.names:SetWordWrap(true);list.names:SetSpacing(4)
+    levelLinks(body,panel,openCreature)
+    local function wheel(_,delta)
+        hideCreatureHint(panel)
+        local limit=body:GetHeight()-scroll:GetHeight()
+        scroll:SetVerticalScroll(math.max(0,math.min(limit,scroll:GetVerticalScroll()-delta*36)))
+    end
+    scroll:SetScript("OnMouseWheel",wheel)
+    body:EnableMouseWheel(true);body:SetScript("OnMouseWheel",wheel)
+    list:Hide()
+    return list
+end
+-- Keep the last bar selected so the cursor can travel down to its links.
+local function showLevelList(panel,bar,offset)
+    local chart,list=panel.data,panel.list
+    hideCreatureHint(panel)
+    if panel.selected then panel.selected.fill:SetColorTexture(128/255,208/255,1,1) end
+    panel.selected=bar
+    bar.fill:SetColorTexture(1,0.82,0.14,1)
+    local grouped=bar.first~=bar.last
+    local lines={}
+    local function byName(a,b)
+        local left,right=chart.byID[a].name or "",chart.byID[b].name or ""
+        if left==right then return a<b end
+        return left<right
+    end
+    for level=bar.first,bar.last do
+        local ids=chart.members[level]
+        if ids then
+            table.sort(ids,byName)
+            local prefix=grouped and ("|cff80d0ff"..level.."|r   ") or ""
+            for _,id in ipairs(ids) do lines[#lines+1]=prefix..creatureLink(chart.byID[id]) end
+        end
+    end
+    local range=grouped and ("Levels "..bar.first.."–"..bar.last) or ("Level "..bar.first)
+    list.heading:SetText(range.."   •   "..#lines..(#lines==1 and " entry" or " entries"))
+    list.names:SetText(table.concat(lines,"\n"))
+    local height=list.names:GetStringHeight()+4
+    list.body:SetHeight(height);list.scroll:SetHeight(math.min(144,height))
+    list:SetHeight(list.heading:GetStringHeight()+6+list.scroll:GetHeight())
+    panel:SetHeight(panel.baseHeight+10+list:GetHeight())
+    list:Show()
+    list.scroll:UpdateScrollChildRect();list.scroll:RefreshScrollBar()
+    list.scroll:SetVerticalScroll(math.min(offset or 0,height-list.scroll:GetHeight()))
+end
+local function levelBar(panel)
+    local bar=CreateFrame("Frame",nil,panel.plot)
+    bar.fill=bar:CreateTexture(nil,"ARTWORK");bar.fill:SetAllPoints(bar)
+    -- Ignore brief crossings of adjacent bars on the way to the list.
+    local elapsed
+    local function cancel(self) self:SetScript("OnUpdate",nil) end
+    local function dwell(self,dt)
+        elapsed=elapsed+dt
+        if elapsed<0.1 then return end
+        cancel(self)
+        showLevelList(panel,self)
+    end
+    bar:SetScript("OnEnter",function(self)
+        if not panel.selected then showLevelList(panel,self)
+        elseif panel.selected~=self then elapsed=0;self:SetScript("OnUpdate",dwell) end
+    end)
+    bar:SetScript("OnLeave",cancel);bar:SetScript("OnHide",cancel)
+    return bar
+end
 -- Allocate the chart on first hover and reuse its bars and tick labels.
-local function levelChart(owner)
+local function levelChart(owner,openCreature)
     local panel=CreateFrame("Frame",nil,owner,"BackdropTemplate")
-    panel:SetFrameStrata("TOOLTIP");panel:SetClampedToScreen(true);panel:EnableMouse(false)
-    panel:SetPoint("TOPRIGHT",owner,"BOTTOMRIGHT",0,-5)
+    panel:SetFrameStrata("TOOLTIP");panel:SetClampedToScreen(true);panel:EnableMouse(true)
+    panel:SetPoint("TOPRIGHT",owner,"BOTTOMRIGHT",0,0)
+    -- Child bars and the scroll frame can take mouse focus from the chart.
+    local elapsed
+    local function dismiss(self,dt)
+        elapsed=elapsed+dt
+        if elapsed<0.18 then return end
+        if owner:IsMouseOver() or self:IsMouseOver() then elapsed=0;return end
+        self:Hide()
+    end
+    local function leave()
+        elapsed=0
+        panel:SetScript("OnUpdate",dismiss)
+    end
+    owner:SetScript("OnLeave",leave)
+    owner:SetMouseClickEnabled(false)
+    panel:SetScript("OnEnter",function(self) self:SetScript("OnUpdate",nil) end)
+    panel:SetScript("OnLeave",leave)
+    panel:SetScript("OnHide",function(self)
+        self:SetScript("OnUpdate",nil);self.data=nil;self.selected=nil
+        hideCreatureHint(self)
+        self.list:Hide()
+    end)
+    levelLinks(panel,panel,openCreature)
     panel:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",
         edgeSize=12,insets={left=2,right=2,top=2,bottom=2}})
     panel:SetBackdropColor(0.04,0.035,0.025,0.98);panel:SetBackdropBorderColor(0.55,0.42,0.21,1)
@@ -71,13 +195,21 @@ local function levelChart(owner)
     panel.high=U.Label(panel,"",0,0,280,"GameFontHighlight")
     panel.low:ClearAllPoints();panel.low:SetPoint("TOPLEFT",plot,"BOTTOMLEFT",0,-6)
     panel.high:ClearAllPoints();panel.high:SetPoint("TOPLEFT",panel.low,"BOTTOMLEFT",0,-4)
+    panel.list=levelList(panel,openCreature)
     return panel
 end
 local function levelName(label,item)
     local extra=item.count>1 and (" (+"..(item.count-1).." more)") or ""
-    return "|cff80d0ff"..label.."   "..item.level.."|r   "..(item.name or "Unknown creature")..extra
+    return "|cff80d0ff"..label.."   "..item.level.."|r   "..creatureLink(item)..extra
 end
 local function drawLevels(panel,chart)
+    local selected=panel.selected
+    local keep=selected and chart and panel.data.mapID==chart.mapID
+    local from,to=keep and selected.first,keep and selected.last
+    local offset=keep and panel.list.scroll:GetVerticalScroll()
+    hideCreatureHint(panel)
+    panel.list:Hide();panel.selected=nil
+    panel.data=chart
     local plot=panel.plot
     plot:SetShown(chart~=nil);panel.low:SetShown(chart~=nil);panel.high:SetShown(chart~=nil)
     if not chart then
@@ -99,18 +231,24 @@ local function drawLevels(panel,chart)
     local n=math.ceil(span/step)
     local pitch=248/n
     local stride=math.ceil((last>=100 and 38 or 24)/pitch)
+    local restore
     for i=1,math.max(n,#plot.bars) do
         local bar,tick=plot.bars[i],plot.ticks[i]
         if not bar then
-            bar=plot:CreateTexture(nil,"ARTWORK");bar:SetColorTexture(128/255,208/255,1,1)
+            bar=levelBar(panel)
             tick=U.Label(plot,"",0,0,40,"GameFontHighlightSmall");tick:SetJustifyH("CENTER")
             plot.bars[i],plot.ticks[i]=bar,tick
         end
         local x=32+(i-0.5)*pitch
         bar:Hide();tick:Hide()
         if bins[i] then
+            bar.first=first+(i-1)*step;bar.last=math.min(last,bar.first+step-1)
+            if bar.first==from and bar.last==to then restore=bar end
+            bar.fill:SetColorTexture(128/255,208/255,1,1)
             bar:ClearAllPoints();bar:SetPoint("BOTTOM",plot,"TOPLEFT",x,-60)
-            bar:SetSize(math.min(24,pitch-2),math.max(2,60*bins[i]/peak));bar:Show()
+            local height=math.max(2,60*bins[i]/peak)
+            bar:SetSize(math.min(24,pitch-2),height)
+            bar:SetHitRectInsets(-1,-1,math.min(0,height-10),0);bar:Show()
         end
         if i==n or ((i-1)%stride==0 and n-i>=stride) then
             tick:ClearAllPoints();tick:SetPoint("TOP",plot,"TOPLEFT",x,-63)
@@ -119,21 +257,23 @@ local function drawLevels(panel,chart)
     end
     panel.low:SetText(levelName("Lowest",chart.lowest))
     panel.high:SetText(levelName("Highest",chart.highest))
-    panel:SetHeight(123+panel.title:GetStringHeight()+panel.low:GetStringHeight()+panel.high:GetStringHeight())
+    panel.baseHeight=123+panel.title:GetStringHeight()+panel.low:GetStringHeight()+panel.high:GetStringHeight()
+    panel:SetHeight(panel.baseHeight)
+    if restore then showLevelList(panel,restore,offset) end
 end
-function U.LevelHover(parent,text,map)
+function U.LevelHover(parent,text,map,openCreature)
     local hover=CreateFrame("Frame",nil,parent)
     hover:SetAllPoints(text)
     function hover:ShowLevels(chart)
-        self.chart=self.chart or levelChart(self)
+        self.chart=self.chart or levelChart(self,openCreature)
         drawLevels(self.chart,chart);self.chart:Show()
     end
     hover:SetScript("OnEnter",function(self)
+        if self.chart then self.chart:SetScript("OnUpdate",nil) end
         local _,_,chart=map.observedLevelRange(map.displayedMapID,true)
         self:ShowLevels(chart)
     end)
-    local function hide(self) if self.chart then self.chart:Hide() end end
-    hover:SetScript("OnLeave",hide);hover:SetScript("OnHide",hide)
+    hover:SetScript("OnHide",function(self) if self.chart then self.chart:Hide() end end)
     hover:SetMouseClickEnabled(false);hover:SetMouseMotionEnabled(true)
     return hover
 end

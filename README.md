@@ -1,4 +1,4 @@
-# Azeroth Fieldbook 0.55.0 (Pre-1.0)
+# Azeroth Fieldbook 0.56.0 (Pre-1.0)
 
 Bestiary Options includes a master AFB tooltip switch (on by default) and separate
 spell observation/ID chat feedback (off by default). Player debuffs and Loss of
@@ -442,7 +442,12 @@ observed automatically.
   separately. Earlier records keep their general labels until you observe a
   specific intensity. Weather history follows your Atlas account-wide setting.
 - Hover over **Observed levels** to see a small bar chart and the names of the
-  lowest- and highest-level creatures. Each bar counts personal Bestiary entries
+  lowest- and highest-level creatures. Hover over a bar to list the creatures
+  at that level. The list stays open as you move down to it. Scroll through
+  long lists with the mouse wheel. When a bar groups several levels, each
+  name shows its recorded level. Hover over any gold name for a hint and
+  click to open its Bestiary **Locations** map for the zone shown in the
+  Atlas. Each bar counts personal Bestiary entries
   observed at that level in the selected zone, excluding critters. Repeated
   sightings at the same level count once. The Bestiary keeps its overall range.
   On first load, Fieldbook checks this character’s discovery log for sightings

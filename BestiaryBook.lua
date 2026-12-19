@@ -3059,7 +3059,13 @@ local ink = { 0.75, 0.8, 0.8 }
         title="Bestiary",icon="Interface\\Icons\\Ability_Tracking",frameName="AzerothFieldbookBestiarySection",build=build,
         onOpen=function(context)
             if context and context.zone then book.listFilterButton.ResetFilters(context.zone);return end
-            if context and context.creatureID then choose(context.creatureID,true);return end
+            if context and context.creatureID then
+                choose(context.creatureID,true)
+                if context.locationMap and creatureLocations and journal.entries[context.creatureID] then
+                    creatureLocations:Open(context.creatureID,context.locationMap)
+                end
+                return
+            end
             if browsedZone and not selected then refresh();return end
             -- Previous browsing selection wins; only fall back to a known target.
             if selected and journal.entries[selected] then

@@ -284,6 +284,65 @@ class LocationsWindowTests(unittest.TestCase):
         ''')
         return lua
 
+    def test_atlas_level_links_open_exact_creature_and_viewed_map(self):
+        from atlas_test_harness import ATLAS_MODULES
+        lua=self.client(book=True)
+        for name in ATLAS_MODULES:
+            lua.execute((ROOT/name).read_text(encoding='utf-8'),'AzerothFieldbook',lua.globals().ns)
+        lua.execute('''
+            local shell=ns.CreateBestiaryBook(j):GetShell()
+            local atlas=ns.InitializeAtlas(shell,j)
+            C_Map.GetMapInfo=function(id)
+                return {mapID=id,mapType=3,name=id==38 and 'Other zone' or 'Test zone'}
+            end
+            local other=j:Ensure(43,false,'Creature')
+            local middle=j:Ensure(44,false,'Creature')
+            middle.locations['Other zone']=true
+            middle.levelsByZone={['Other zone']={[55]=true}}
+            for _,entry in ipairs({e,other}) do
+                entry.locations['Other zone']=true
+                entry.levelsByZone={['Other zone']={[entry.id==42 and 50 or 60]=true}}
+            end
+            ns.CreatureLocations.Record(e,{mapID=38,name='Other zone',width=4000,height=3000,
+                point={x=1200,y=1600,seenAt=now,approximate=false}},'observations')
+            local function graph()
+                shell:ShowSection('atlas');atlas:SetZone(38,'Other zone')
+                local hover=atlas.main.map.levelHover
+                hover.scripts.OnEnter(hover);hover.scripts.OnLeave(hover)
+                local panel=hover.chart
+                panel.scripts.OnEnter(panel)
+                return panel
+            end
+            local panel=graph()
+            local function clickName(label,button)
+                local link=assert(label:GetText():match('|H([^|]+)|hCreature|h'))
+                local frame=label:GetParent()
+                frame.scripts.OnHyperlinkClick(frame,link,nil,button or 'LeftButton')
+            end
+            clickName(panel.low,'RightButton')
+            assert(panel:IsShown() and shell.active=='atlas')
+            clickName(panel.low)
+            local locations=AzerothFieldbookCreatureLocations
+            assert(not panel:IsShown() and shell.active=='bestiary')
+            assert(AzerothFieldbookBestiarySection.titleHover.id==42 and locations:IsShown())
+            eq(locations.zoneButton:GetText(),'Other zone')
+            assert(locations.status:GetText():find('1 observation positions',1,true))
+            assert(graph()==panel)
+            clickName(panel.high)
+            assert(AzerothFieldbookBestiarySection.titleHover.id==43 and locations:IsShown())
+            eq(locations.zoneButton:GetText(),'Other zone')
+            assert(not locations.empty:IsShown(),'Use the viewed map even without saved coordinates')
+            graph()
+            local bar=panel.plot.bars[6]
+            bar.scripts.OnEnter(bar)
+            clickName(panel.list.names)
+            assert(AzerothFieldbookBestiarySection.titleHover.id==44 and locations:IsShown())
+            eq(locations.zoneButton:GetText(),'Other zone')
+            graph();j.entries[43]=nil
+            clickName(panel.high)
+            assert(shell.active=='atlas','Do not open a deleted creature')
+        ''')
+
     def test_default_layer_prefers_kill_positions_and_falls_back_to_observations(self):
         lua=self.client()
         lua.execute('''

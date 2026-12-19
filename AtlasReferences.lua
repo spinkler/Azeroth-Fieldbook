@@ -12,27 +12,35 @@ function ns.CreateAtlasReferences(bestiary,getGathering,shell)
         local zone=type(info)=="table" and info.name
         if not A.Text(zone,160) or not bestiary then return end
         local minimum,maximum
-        local chart=withDistribution and {counts={}}
-        local function extreme(key,level,name,replace)
+        local chart=withDistribution and {counts={},members={},byID={},mapID=mapID,zone=zone}
+        local function addLevel(level,id)
+            local ids=chart.members[level] or {}
+            ids[#ids+1]=id
+            chart.members[level],chart.counts[level]=ids,#ids
+        end
+        local function extreme(key,level,id,name,replace)
             local item=chart[key]
             if replace then
-                chart[key]={level=level,name=name,count=1}
+                chart[key]={level=level,id=id,name=name,count=1}
             elseif item.level==level then
                 item.count=item.count+1
-                if name and (not item.name or name<item.name) then item.name=name end
+                if name and (not item.name or name<item.name or (name==item.name and id<item.id)) then
+                    item.id,item.name=id,name
+                end
             end
         end
         -- The Bestiary's overall range can span several zones. Both the
         -- header and the chart use only levels observed in this zone.
         for id,entry in pairs(bestiary.entries or {}) do
             if entry.category~="Critter" then
-                local low,high=ns.BestiaryZoneLevelRange(entry,zone,chart and chart.counts)
+                local low,high=ns.BestiaryZoneLevelRange(entry,zone,chart and addLevel,id)
                 if low then
                     if chart then
                         local name=bestiary.GetCreatureName and bestiary:GetCreatureName(id) or entry.name
                         if not A.Text(name,160) then name=nil end
-                        extreme("lowest",low,name,not minimum or low<minimum)
-                        extreme("highest",high,name,not maximum or high>maximum)
+                        chart.byID[id]={id=id,name=name}
+                        extreme("lowest",low,id,name,not minimum or low<minimum)
+                        extreme("highest",high,id,name,not maximum or high>maximum)
                     end
                     minimum=minimum and math.min(minimum,low) or low
                     maximum=maximum and math.max(maximum,high) or high
@@ -40,6 +48,13 @@ function ns.CreateAtlasReferences(bestiary,getGathering,shell)
             end
         end
         return minimum,maximum,minimum and chart or nil
+    end
+    function result:OpenLevelCreature(chart,item)
+        local entry=bestiary and bestiary.entries[item.id]
+        if not entry or not ns.BestiaryZoneLevelRange(entry,chart.zone) or
+            bestiary:GetCreatureName(item.id)~=item.name then return false end
+        return shell:ShowSection("bestiary",{creatureID=item.id,
+            locationMap={mapID=chart.mapID,name=chart.zone}})
     end
 
     result:Register("bestiary",{title="Bestiary",list=function()

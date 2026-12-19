@@ -268,8 +268,20 @@ function ns.CreateCreatureLocationsWindow(journal,getBook)
     function controller:GetFrame() return frame end
     function controller:Hide() if frame then frame:Hide() end end
     function controller:IsShown() return frame and frame:IsShown() or false end
-    function controller:Open(id)
-        build();defaultTrackingMode(id);self:SetCreature(id);frame:Show();render(true)
+    function controller:Open(id,locationMap)
+        build();self:SetCreature(id)
+        if locationMap then
+            -- Keep the Atlas map even if this entry only has a zone name.
+            currentZone=locationMap;zoneKey=key(locationMap)
+            frame.menu.offset=0
+            local entry=journal.entries[id]
+            local layer=ns.CreatureLocations.DefaultTrackingMode(entry,locationMap.mapID,"observations")
+            if not ns.CreatureLocations.MapData(entry,locationMap.mapID,layer) then layer="observations" end
+            journal:SetLocationTrackingMode(layer)
+        else
+            defaultTrackingMode(id)
+        end
+        frame:Show();render(true)
         frame:Raise()
     end
     function controller:Toggle(id) if self:IsShown() then self:Hide() else self:Open(id) end end
