@@ -2,7 +2,7 @@ local _,ns=...
 
 -- Extend the native Filters dropdown; retain Blizzard's entries and callbacks.
 local layers,registered={},false
-local order={"Points","Labels","Zones","Merchants","Nodes"}
+local order={"Points","Labels","Zones","Merchants","Nodes","GatherMate2"}
 local loader=CreateFrame("Frame")
 local updates={}
 local worker=CreateFrame("Frame");worker:Hide()
@@ -20,7 +20,7 @@ local function attach()
         local heading=false
         for _,name in ipairs(order) do
             local layer=layers[name]
-            if layer then
+            if layer and (not layer.visible or layer.visible()) then
                 if not heading then root:CreateDivider();root:CreateTitle("Azeroth Fieldbook");heading=true end
                 local check=root:CreateCheckbox(name,layer.selected,function()
                     if layers[name]~=layer or (layer.enabled and not layer.enabled()) then return end
@@ -38,8 +38,8 @@ local function attach()
     end)
     registered=true;loader:UnregisterEvent("ADDON_LOADED")
 end
-function ns.RegisterWorldMapLayer(name,selected,set,enabled,refresh)
-    layers[name]={selected=selected,set=set,enabled=enabled,refresh=refresh}
+function ns.RegisterWorldMapLayer(name,selected,set,enabled,refresh,visible)
+    layers[name]={selected=selected,set=set,enabled=enabled,refresh=refresh,visible=visible}
     attach()
 end
 loader:RegisterEvent("ADDON_LOADED");loader:SetScript("OnEvent",attach)

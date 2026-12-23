@@ -1,5 +1,31 @@
 # Gatherer's Compendium
 
+## GatherMate2 import
+
+`test_gathermate2.py` exercises the Compendium map switches, both Options
+views, the map pools, event handlers, account merges and whole-save recovery with a simulated
+GatherMate2 provider. Its API follows [GatherMate2 1.52.8](https://github.com/Nevcairiel/GatherMate2/blob/1.52.8/GatherMate2.lua#L525-L551).
+The overlay lives in `gatherMate2` beside `entries` in the active gathering
+store. Packed coordinate keys map to true for pending pins and false for
+retired pins. A retirement survives personal point trimming and wins on merge.
+
+The author confirmed in Forever that a full GatherMate2 import remained
+visible in the Fieldbook after disabling GatherMate2.
+
+Live Forever checks still needed
+
+- Preview each profession with both addons enabled. Compare a known coordinate
+  and the tooltip name, including a node hidden by GatherMate2 filters. Cancel
+  and check that no entries, counters, discoveries or map pins changed.
+- Check rings and icons over light and dark terrain and on a rotating minimap.
+  Look for incorrect colours when frames are reused.
+- With GatherMate2 disabled, toggle each imported layer in the Compendium.
+  Check the personal layers stay unchanged and the world map filter and
+  Options reflect the selection. Check wheel scrolling in both Options views.
+- Interact with one of several nodes of a type. Check its actual name, position
+  and one remaining set of nearby imports. Repeat the import, then remove it.
+  Verify your recorded locations and the source addon remain unchanged.
+
 Current storage scope: the global Account-wide tracking option selects this
 section's account or character journal. The original per-character SavedVariable
 is preserved. Earlier per-character implementation notes below describe the

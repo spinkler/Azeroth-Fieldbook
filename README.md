@@ -1,4 +1,4 @@
-# Azeroth Fieldbook 0.57.2 (Pre-1.0)
+# Azeroth Fieldbook 0.58.0 (Pre-1.0)
 
 Bestiary Options includes a master AFB tooltip switch (on by default) and separate
 spell observation/ID chat feedback (off by default). Player debuffs and Loss of
@@ -474,9 +474,10 @@ validation](tests/ATLAS.md) for limits, sharing contracts and the live-client ch
 
 ## Gatherer's Compendium
 
-The two checkboxes at the bottom of the Compendium independently show recorded
-nodes on the **world map** and **minimap**. Both default to off and are saved per
-character. World map markers appear in the recorded zone. Minimap markers show
+Use the **Show nodes** checkboxes at the bottom of the Compendium to display
+your recorded positions on the **world map** and **minimap** independently.
+Both default to off in the active journal. World map markers appear in the
+recorded zone. Minimap markers show
 nearby positions and follow movement, zoom and rotation. Hover a marker for its
 resource name and approximate coordinates. These are historical positions, not
 live node availability. Minimap pins hide when position or view-radius information
@@ -535,6 +536,42 @@ map and 64 maps per resource, consolidating repeated coordinates. Gathering is
 independent of Bestiary resets, backups and sharing. Click the field-notes area to edit and use **Save notes** to persist notes for
 that entry. Saved notes are independent for every herb and mineral. Unsaved
 note drafts remain when switching entries or sections during the same session.
+
+### Importing from GatherMate2
+
+1. Enable GatherMate2 and Azeroth Fieldbook together in WoW Forever. Open
+   **Options → Data → Import from GatherMate2**.
+2. Choose **Herbalism**, **Mining** or both. Click **Preview** to check the
+   counts and the active account or character scope. The preview includes
+   locations hidden by GatherMate2's display filters.
+3. Click **Import** to keep a separate copy of those locations. You can now
+   disable GatherMate2. Repeat the import to add new locations.
+
+All imports start unconfirmed, including locations originally supplied by
+GatherMate2_Data. Look for muted green or gold rings on the world map and
+minimap, or blue-grey icons if you use world map resource icons. Hover a pin
+to see its source. Both imported layers start visible.
+
+While any unconfirmed locations remain, the Compendium shows **Show GatherMate2
+nodes on world map** and **Show GatherMate2 nodes on minimap** below the
+corresponding controls for your own positions. These switches stay in sync
+with **Options → Data** and the **GatherMate2** world map filter, even with
+GatherMate2 disabled.
+Selecting resources in the map drawer temporarily shows only your recorded
+positions on the world map.
+
+Imports add no Compendium entries, zone discoveries, interactions, loot or
+Annals events. Hovering over a real resource can still discover its type and
+zone. An interaction that records a position retires the nearest matching
+import within ten yards on that map. Equally close matches stay unconfirmed.
+The Compendium keeps the actual resource and your sampled position. For
+example, interacting with a Poor Copper Vein can retire a GatherMate2
+Copper Vein marker while recording Poor Copper Vein in your journal.
+
+Already recorded positions take priority. Importing again skips duplicates
+and remembers retired markers. **Remove imports** clears the active scope's
+GatherMate2 overlay and its import history. Your Fieldbook discoveries and
+GatherMate2's own data are preserved. Whole-Fieldbook backups include the overlay.
 
 Pre-1.0 builds may use the Beta or Release channel. Beast Lore live capture and
 cross-session persistence are confirmed; two-player delivery remains unverified.

@@ -63,6 +63,9 @@ local function mergeGathering(target,source)
         else target.entries[id]=copy(e) end
     end
     missing(target,source)
+    if source.gatherMate2 and ns.MergeGatherMate2Data then
+        ns.MergeGatherMate2Data(target.gatherMate2,source.gatherMate2)
+    end
 end
 local function mergeAtlas(target,source,key)
     local ids,reserved={},{};local serial=0
@@ -540,6 +543,9 @@ function ns.SelectSectionStorage(section,personal)
     local account=AzerothFieldbookAccountDB
     local supported=section=="lore" and ns.Lore.SupportsStore or section=="treasure" and ns.Treasure.SupportsStore
         or section=="atlas" and ns.AtlasEntrances and ns.AtlasEntrances.SupportsStore
+    if section=="gathering" and ns.ValidGatherMate2Data then
+        supported=function(store) return ns.ValidGatherMate2Data(store.gatherMate2) end
+    end
     local prior=account.sections and account.sections[section]
     if supported and (not supported(personal) or (prior~=nil and not supported(prior))) then
         if ns.RecordTrackingResult then ns.RecordTrackingResult(section,true) end

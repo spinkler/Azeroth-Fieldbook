@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.58.0 - 2026-12-23
+
+- **GatherMate2 imports for Herbalism and Mining** are now available under **Options → Data**. Enable both addons to preview and import locations. Your imported pins stay visible after you disable GatherMate2 and remain separate from Compendium discoveries and statistics.
+- Muted rings and blue-grey world map icons identify unconfirmed locations. The world map and minimap have independent controls. Interacting with a resource retires its nearest matching imported pin and records the player's own observation.
+- While unconfirmed imports remain, the Gatherer's Compendium shows **Show GatherMate2 nodes** checkboxes for the world map and minimap below your own node controls. These stay in sync with **Options → Data** and the world map filter.
+- Reduced mouse-wheel scrolling to about one row per notch in both the Fieldbook's Options and Blizzard's addon settings.
+- Added duplicate protection, removal of imported data, account and character storage, whole-Fieldbook backup validation, help and regression tests for the import workflow.
+
 ## v0.57.2 - 2026-12-23
 
 - Added **Interrupts** under **Behaviour → Traits**. Mark it manually to include it in creature summaries, tooltips and shared reports.

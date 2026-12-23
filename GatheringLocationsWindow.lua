@@ -29,9 +29,9 @@ local function setMapIcon(texture,icon)
     end
 end
 
-function ns.StyleGatheringMarker(pin,kind,icon)
+function ns.StyleGatheringMarker(pin,kind,icon,imported)
     local style=icon or kind
-    if pin.markerStyle==style then return end
+    if pin.markerStyle==style and pin.imported==imported and pin.markerKind==kind then return end
     if not pin.texture then
         pin:EnableMouse(true)
         pin.border=pin:CreateTexture(nil,"ARTWORK")
@@ -41,21 +41,33 @@ function ns.StyleGatheringMarker(pin,kind,icon)
         pin.texture:SetBlendMode("BLEND")
         pin.texture:SetPoint("TOPLEFT",1,-1);pin.texture:SetPoint("BOTTOMRIGHT",-1,1)
     end
+    -- A pooled pin can move between the two sources without changing resource.
+    pin.texture:SetDesaturated(imported and icon~=nil or false)
     if icon then
         -- The one-pixel inset leaves a 14px icon and a matching mouse target.
         pin:SetSize(16,16);pin:SetHitRectInsets(1,1,1,1)
         pin.border:Hide()
         setMapIcon(pin.texture,icon)
-        pin.texture:SetVertexColor(1,1,1,1)
+        if imported then pin.texture:SetVertexColor(0.66,0.81,1,0.85)
+        else pin.texture:SetVertexColor(1,1,1,1) end
     else
         pin:SetSize(6,6);pin:SetHitRectInsets(-2,-2,-2,-2)
         pin.border:Show()
         pin.texture:SetTexture(DOT_TEXTURE,"CLAMP","CLAMP","TRILINEAR")
         pin.texture:SetTexCoord(0,1,0,1)
-        if kind=="mineral" then pin.texture:SetVertexColor(1,0.78,0.18,1)
-        else pin.texture:SetVertexColor(0.3,1,0.35,1) end
+        if imported then
+            -- A wider muted ring with a dark centre stays distinct on pale terrain.
+            pin:SetSize(9,9)
+            if kind=="mineral" then pin.border:SetVertexColor(0.95,0.76,0.42,1)
+            else pin.border:SetVertexColor(0.47,0.87,0.64,1) end
+            pin.texture:SetVertexColor(0.08,0.09,0.12,1)
+        else
+            pin.border:SetVertexColor(0.05,0.05,0.05,1)
+            if kind=="mineral" then pin.texture:SetVertexColor(1,0.78,0.18,1)
+            else pin.texture:SetVertexColor(0.3,1,0.35,1) end
+        end
     end
-    pin.markerStyle=style
+    pin.markerStyle,pin.markerKind,pin.imported=style,kind,imported
 end
 
 function ns.CreateGatheringLocationsWindow(journal,getBook)

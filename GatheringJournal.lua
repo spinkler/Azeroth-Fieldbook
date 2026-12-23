@@ -21,6 +21,18 @@ local function validPoint(p)
     return type(p)=="table" and number(p.x,0,10000) and number(p.y,0,10000)
         and number(p.seenAt,0,9999999999)
 end
+-- Both personal samples and imported markers use this ten-yard radius. When
+-- dimensions are unavailable only identical coordinates can establish a match.
+ns.GatheringRadius=10
+function ns.GatheringDistanceSquared(p,x,y,w,h)
+    if not w then
+        if p.x==x and p.y==y then return 0 end
+        return
+    end
+    local dx,dy=(p.x-x)*w/10000,(p.y-y)*h/10000
+    local distance=dx*dx+dy*dy
+    if distance<=ns.GatheringRadius^2 then return distance end
+end
 local sortFields={name=true,kind=true,interactions=true,completed=true,firstSeen=true,lastSeen=true}
 
 -- Identity is independent of the earliest observation, which account imports can lower.
@@ -80,9 +92,8 @@ function ns.CreateGatheringJournal(saved,getBrightness)
     local function nearby(points,p,w,h)
         local best,bestDistance,bestKey
         for key,q in pairs(points) do
-            local dx,dy=(p.x-q.x)*w/10000,(p.y-q.y)*h/10000
-            local distance=dx*dx+dy*dy
-            if distance<=100 and (not bestDistance or distance<bestDistance or
+            local distance=ns.GatheringDistanceSquared(p,q.x,q.y,w,h)
+            if distance and (not bestDistance or distance<bestDistance or
                 (distance==bestDistance and key<bestKey)) then
                 best,bestDistance,bestKey=q,distance,key
             end
@@ -222,6 +233,7 @@ function ns.CreateGatheringJournal(saved,getBrightness)
                     end
                 end
                 ns.CreatureLocations.TrimPoints(map.points)
+                if self.gatherMate2 then self.gatherMate2:Confirm(entry,sample.mapID,p,w,h) end
             end
         end
         self:Changed()
@@ -334,6 +346,9 @@ function ns.CreateGatheringJournal(saved,getBrightness)
         if ns.MapBrightness and ns.MapBrightness.saved then ns.MapBrightness:Set(value);return end
         if self.readOnly then return end
         if public(value) and type(value)=="number" and value>=0.2 and value<=1 then saved.mapBrightness=value end
+    end
+    if ns.CreateGatherMate2Import and not readOnly then
+        journal.gatherMate2=ns.CreateGatherMate2Import(journal,mapSize)
     end
     return journal
 end

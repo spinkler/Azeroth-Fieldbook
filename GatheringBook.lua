@@ -266,12 +266,34 @@ function ns.CreateGatheringBook(journal,shell)
     local function dateText(stamp)
         return stamp and stamp>0 and type(date)=="function" and date("%d %b %Y, %H:%M",stamp) or "Unknown"
     end
+    local imports=journal.gatherMate2
+    local mapViews={
+        {key="worldMap",name="world map",x=342},
+        {key="minimap",name="minimap",x=642},
+    }
+    function controller:RefreshMapOptions()
+        if not book then return end
+        local visible=not locations:IsShown()
+        local hasImports=imports and imports.count>0 or false
+        for _,view in ipairs(mapViews) do
+            local key=view.key
+            local control=book.mapOptions[key]
+            control:SetShown(visible)
+            control:SetChecked(journal:ShowNodesOn(key))
+            local imported=book.gatherMate2Options[key]
+            imported:SetShown(visible and hasImports)
+            imported:SetChecked(hasImports and imports:ShowOn(key))
+            if book.hasImports~=hasImports then
+                control:ClearAllPoints()
+                control:SetPoint("TOPLEFT",view.x,hasImports and -664 or -673)
+            end
+        end
+        book.hasImports=hasImports
+    end
     refresh=function(reloadModel)
         if not book then return end
         book.revision=journal.revision
-        for key,control in pairs(book.mapOptions) do
-            control:SetChecked(journal:ShowNodesOn(key))
-        end
+        controller:RefreshMapOptions()
         local rows=currentRows()
         for kind,control in pairs(book.typeButtons) do control:SetSelected(kind==(category or "all")) end
         book.locationsButton:SetSelected(next(locationFilters)~=nil or book.locationFrame:IsShown())
@@ -717,13 +739,13 @@ function ns.CreateGatheringBook(journal,shell)
             book.saveNote:SetEnabled(drafts[selected]~=(journal.entries[selected].note or ""))
             book.noteScroll:UpdateScrollChildRect();book.noteScroll:RefreshScrollBar()
         end)
-        book.saveNote=button(detail,"Save notes",342,-642,108,function()
+        book.saveNote=button(detail,"Save notes",342,-636,108,function()
             local id=book.noteID
             if id and id==selected and journal:SetNote(id,book.note:GetText()) then
                 drafts[id]=nil;book.message:SetText("Notes saved.");book.note:ClearFocus();refresh()
             end
         end)
-        book.message=label(detail,"",482,-648,150,"GameFontHighlightSmall")
+        book.message=label(detail,"",482,-642,150,"GameFontHighlightSmall")
         label(detail,"Observed loot",646,-415,270,"GameFontNormalLarge"):SetTextColor(1,0.82,0.14)
         local lootBorder=CreateFrame("Frame",nil,detail,"BackdropTemplate")
         lootBorder:SetPoint("TOPLEFT",646,-445);lootBorder:SetSize(270,185)
@@ -737,24 +759,34 @@ function ns.CreateGatheringBook(journal,shell)
         ns.AutoHideScrollBar(book.lootScroll,function() return book.lootChild:GetHeight() end)
         book.lootRows={}
         book.noLoot=label(book.lootChild,"No loot recorded yet.\nGather this node to record its drops.",4,-6,218,"GameFontHighlightSmall")
-        book.mapOptions={}
-        for i,spec in ipairs({{"worldMap","Show nodes on world map"},{"minimap","Show nodes on minimap"}}) do
-            local key=spec[1]
+        local function mapOption(text,onClick)
             local control=CreateFrame("CheckButton",nil,book,"UICheckButtonTemplate")
-            control:SetSize(24,24);control:SetPoint("TOPLEFT",342+(i-1)*300,-673)
-            label(control,spec[2],26,-6,250,"GameFontHighlightSmall")
-            control:SetChecked(journal:ShowNodesOn(key))
-            control:SetScript("OnClick",function(self)
+            control:SetSize(24,24)
+            control.label=label(control,text,26,-6,264,"GameFontHighlightSmall")
+            control:SetScript("OnClick",onClick)
+            return control
+        end
+        book.mapOptions,book.gatherMate2Options={},{}
+        for _,view in ipairs(mapViews) do
+            local key=view.key
+            book.mapOptions[key]=mapOption("Show nodes on "..view.name,function(self)
                 journal:SetShowNodesOn(key,self:GetChecked()==true)
                 if controller.mapPins then controller.mapPins:Refresh() end
             end)
-            book.mapOptions[key]=control
+            local imported=mapOption("Show GatherMate2 nodes on "..view.name,function(self)
+                if not imports or imports.count==0 then return end
+                imports:SetShowOn(key,self:GetChecked()==true)
+                imports:Refresh()
+                if controller.mapPins then controller.mapPins:Refresh() end
+            end)
+            imported:SetPoint("TOPLEFT",view.x,-689)
+            book.gatherMate2Options[key]=imported
         end
         locations:SetVisibilityCallback(function(shown)
             book.locations:SetSelected(shown)
             -- Use the book's own parchment and keep the preview loaded behind the map.
             detail:SetAlpha(shown and 0 or 1)
-            for _,control in pairs(book.mapOptions) do control:SetShown(not shown) end
+            controller:RefreshMapOptions()
             if shown then book.note:ClearFocus() end
         end)
         local filter=CreateFrame("Frame",nil,filterMenu,"BackdropTemplate")
@@ -834,7 +866,8 @@ function ns.CreateGatheringBook(journal,shell)
             "|cffffd1003. Browse|r\nUse Herbs, Minerals, search, sorting and Locations filters to find an entry. Scroll the list to browse matching entries.\n\n"..
             "|cffffd1004. Review locations|r\nClick a zone under Locations to open its map. Use the arrows beside the zone name to cycle through zones with recorded positions for this resource. Green dots mark herbs and gold dots mark minerals. Hover a dot for your approximate position when gathering. A node may no longer be there. Hover-only discoveries have no dots.\n\n"..
             "|cffffd1005. Map display|r\nEnable Show nodes on world map or Show nodes on minimap to see recent or nearby positions. Both start off. Under Options > General > Appearance, you can replace world map dots with herb and ore icons. This also applies to selections in the Gatherer's drawer. The minimap and Locations view keep their dots.\n\n"..
-            "|cffffd1006. Field notes|r\nWrite a note and click Save notes. Observed loot records readable drops linked to completed gathers; its stack ranges describe past observations, not guaranteed yields.\n\nAccount-wide tracking in Options applies to this journal too. It starts on; turn it off to use this character's separate journal after /reload. Gathering records are separate from Bestiary resets, backups and sharing.",
+            "|cffffd1006. GatherMate2|r\nWith GatherMate2 enabled, open Options > Data to preview and import herbs and minerals. Rings and blue-grey icons mark unconfirmed locations. Interact with the resource there to record your own position. Use the Show GatherMate2 nodes checkboxes below the regular map controls to toggle imported pins on each map. Remove imports in Options > Data.\n\n"..
+            "|cffffd1007. Field notes|r\nWrite a note and click Save notes. Observed loot records readable drops linked to completed gathers; its stack ranges describe past observations, not guaranteed yields.\n\nAccount-wide tracking in Options applies to this journal too. It starts on; turn it off to use this character's separate journal after /reload. Gathering records are separate from Bestiary resets, backups and sharing.",
         frameName="AzerothFieldbookGatheringSection",build=build,
         getFilteredZone=function()
             local zone=next(locationFilters)
@@ -873,6 +906,13 @@ function ns.InitializeGathering(shell,getBrightness)
     local storage=ns.SelectSectionStorage and ns.SelectSectionStorage("gathering",AzerothFieldbookGatheringDB) or AzerothFieldbookGatheringDB
     local journal=ns.CreateGatheringJournal(storage,getBrightness)
     local controller=ns.CreateGatheringBook(journal,shell)
+    shell.gatherMate2=journal.gatherMate2
+    if shell.gatherMate2 then
+        shell.gatherMate2.onChange=function()
+            controller:RefreshMapOptions()
+            if shell.options then shell.options:Refresh("gatherMate2") end
+        end
+    end
     controller.tracking=ns.CreateGatheringTracking(journal)
     controller.mapPins=ns.CreateGatheringMapPins(journal)
     return controller

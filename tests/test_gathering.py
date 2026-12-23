@@ -7,7 +7,7 @@ from atlas_test_harness import ATLAS_MODULES
 MODULES = [
     'Scrollbars.lua', 'WindowFocus.lua', 'WindowPositions.lua', 'UIScale.lua',
     'CreatureLocations.lua', 'FieldbookShell.lua', 'FieldbookSections.lua',
-    'GatheringJournal.lua', 'GatheringModels.lua', 'GatheringTracking.lua', 'GatheringLocationsWindow.lua',
+    'GatheringJournal.lua', 'GatheringModels.lua', 'GatherMate2Import.lua', 'GatheringTracking.lua', 'GatheringLocationsWindow.lua',
     'GatheringMapPins.lua', 'GatheringBook.lua',
     *ATLAS_MODULES,
 ]

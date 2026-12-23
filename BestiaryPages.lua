@@ -127,6 +127,9 @@ end
 -- its own sections. Both bind to the same journal, actions and refresh signals.
 local function buildOptionsView(model,options,body,category)
     local journal,shell,ui=model.journal,model.shell,ns.FieldbookUI
+    -- One settings row per notch on both the book and Blizzard canvases.
+    -- The native scroll template otherwise jumps half the scrollbar height.
+    options.scroll.ScrollBar.scrollStep=32
     local sections,readers={},{}
     local current,refreshing
     function options:RefreshValues(key)
@@ -484,6 +487,64 @@ local function buildOptionsView(model,options,body,category)
         end
         function options:RefreshStorageScope() self:RefreshValues("storage") end
     end)
+    section("Data","Import from GatherMate2",function()
+        description("Preview locations with GatherMate2 enabled. Rings and blue-grey icons stay separate from your journal until you interact with each resource.",30)
+        local function selection(kind)
+            return function(control)
+                local imports=shell.gatherMate2
+                if refreshing or not imports or not imports:Enabled() then return end
+                imports.selected[kind]=control:GetChecked()==true
+                imports:Cancel()
+            end
+        end
+        options.gmHerbs=checkRow("Herbalism",30,84,120,selection("herb"))
+        options.gmMining=checkRow("Mining",185,84,100,selection("mineral"))
+        button("gmPreview","Preview",30,120,150,function()
+            local imports=shell.gatherMate2
+            if not imports then return end
+            if imports.busy or imports.preview then imports:Cancel() else imports:StartPreview() end
+        end)
+        button("gmImport","Import",195,120,145,function()
+            if shell.gatherMate2 then shell.gatherMate2:Import() end
+        end)
+        button("gmClear","Remove imports",355,120,180,function()
+            if StaticPopup_Show then StaticPopup_Show("AZEROTHFIELDBOOK_REMOVE_GATHERMATE2") end
+        end)
+        local function display(view)
+            return function(control)
+                if refreshing or not shell.gatherMate2 then return end
+                shell.gatherMate2:SetShowOn(view,control:GetChecked()==true)
+                shell.gatherMate2:Refresh()
+            end
+        end
+        options.gmWorld=checkRow("GatherMate2 on world map",30,160,220,display("worldMap"))
+        options.gmMini=checkRow("GatherMate2 on minimap",300,160,225,display("minimap"))
+        options.gmCount=description("",198)
+        options.gmStatus=description("",225)
+        options.gmStatus:SetHeight(64)
+        options.gmStatus:SetJustifyV("TOP")
+        readers.gatherMate2=function()
+            local imports=shell.gatherMate2
+            local enabled=imports and imports:Enabled() or false
+            local preview=imports and imports.preview
+            local pending=imports and (imports.busy or preview)
+            options.gmHerbs:SetChecked(imports and imports.selected.herb or false)
+            options.gmMining:SetChecked(imports and imports.selected.mineral or false)
+            options.gmHerbs:SetEnabled(enabled)
+            options.gmMining:SetEnabled(enabled)
+            options.gmPreview:SetText(pending and "Cancel preview" or "Preview")
+            options.gmPreview:SetEnabled(enabled and (pending~=nil or imports:CanPreview()) or false)
+            options.gmImport:SetEnabled(enabled and preview and preview.herb+preview.mineral>0 or false)
+            local hasPins=enabled and imports.count>0
+            options.gmClear:SetEnabled(enabled and imports:HasData())
+            options.gmWorld:SetEnabled(hasPins);options.gmMini:SetEnabled(hasPins)
+            options.gmWorld:SetChecked(imports and imports:ShowOn("worldMap") or false)
+            options.gmMini:SetChecked(imports and imports:ShowOn("minimap") or false)
+            local scope=ns.GetActiveStorageScope and ns.GetActiveStorageScope("gathering") or "Compendium"
+            options.gmCount:SetText(string.format("%s   •   %d unconfirmed locations",scope,imports and imports.count or 0))
+            options.gmStatus:SetText(imports and imports:Message() or "The Gatherer's Compendium is read-only.")
+        end
+    end)
     -- Backup windows opened from a Blizzard canvas share its strata so the
     -- player can interact with them above Settings.
     local function windowStrata()
@@ -567,6 +628,14 @@ function ns.CreateFieldbookOptions(journal,shell,callbacks)
         },callbacks.onRestored)
     end
     if type(StaticPopupDialogs) == "table" then
+        StaticPopupDialogs.AZEROTHFIELDBOOK_REMOVE_GATHERMATE2={
+            text="Remove all imported GatherMate2 locations from the active Compendium? This keeps your recorded discoveries and leaves GatherMate2 unchanged.",
+            button1="Remove imports",button2=NO,
+            OnAccept=function()
+                if shell.gatherMate2 then shell.gatherMate2:Clear() end
+            end,
+            timeout=0,whileDead=true,hideOnEscape=true,preferredIndex=3,
+        }
         StaticPopupDialogs.AZEROTHFIELDBOOK_BESTIARY_RESET_CONFIRM = {
             text = "Reset the " .. (journal:IsAccountWideTrackingActive() and "account-wide" or "character") .. " Azeroth Fieldbook Bestiary? This deletes its creature entries, notes, abilities, damage records and sharing knowledge/history, plus this character's settings. Saved backups and the Event log are kept.",
             button1 = YES, button2 = NO,

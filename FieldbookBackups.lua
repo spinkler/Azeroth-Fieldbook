@@ -267,6 +267,9 @@ local function section(key,value)
         if field~="claims" and field~="reportOrigins" then need(e.id==nil or e.id==id,"Inconsistent "..key.." record identity.") end
     end end
     if key=="gathering" then
+        if value.gatherMate2~=nil then
+            need(ns.ValidGatherMate2Data and ns.ValidGatherMate2Data(value.gatherMate2),"Invalid GatherMate2 overlay.")
+        end
         for id,e in pairs(value.entries or {}) do
             local name=ns.GatheringName(e.name)
             need(ns.GatheringKinds[e.kind] and name and id==e.kind..":"..name:lower(),"Invalid gathering identity.")

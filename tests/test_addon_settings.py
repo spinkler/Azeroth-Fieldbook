@@ -60,6 +60,24 @@ def settings_client(saved="{version=1}"):
 
 
 class AddonSettingsTests(unittest.TestCase):
+    def test_options_wheel_step_is_one_row_across_both_settings_surfaces(self):
+        lua = settings_client()
+        lua.execute("""
+            local book=openBookOptions()
+            for _,name in ipairs({root.name,'General','Journals','Data'}) do
+                local canvas=openPage(name)
+                eq(canvas.scroll.ScrollBar.scrollStep,32)
+                if book.tabs[name] then
+                    book.scroll:SetVerticalScroll(64)
+                    book.tabs[name].scripts.OnClick()
+                    eq(book.scroll:GetVerticalScroll(),0)
+                    eq(book.scroll.ScrollBar.scrollStep,32)
+                end
+            end
+            local help=shell.sections.bestiary.pages.help
+            assert(not help.scroll.ScrollBar.scrollStep,'Help keeps its own scrolling behaviour')
+        """)
+
     def test_nameplate_discoveries_default_off_and_sync_in_both_options_views(self):
         lua = settings_client()
         lua.execute("""
