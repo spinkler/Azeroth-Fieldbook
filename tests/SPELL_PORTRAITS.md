@@ -13,7 +13,7 @@ extends that interaction to every other row without saved observation fields.
 `BestiaryBuffs.lua` owns `CaptureSpellAssignment` and `AssignObservedAbility`.
 Capture uses the existing Bestiary identity callback and public GUID/name/level
 checks. Capturing does not discover a creature or save an ability. The spell ID
-is retained for assignment only when public and valid. Cast/aura rows can still
+is retained for assignment and editor shortcuts only when public and valid. Cast/aura rows can still
 relay secret IDs to native text and show a public NPC portrait; their tooltip and
 click explain that the displayed ID needs manual entry. Nothing reads UI text
 back or attempts to convert secret IDs.
@@ -42,11 +42,24 @@ never acquire automatic LOC evidence just from the click. Successful buttons
 show **Saved:** with a green rim. Existing dismissal, blacklist, expiry and
 window visibility apply to all portraits.
 
-Ctrl+Click routes the captured creature ID to the Bestiary section through its
-normal shell navigation, without assigning an ability. It works after saving,
-on locked entries and with restricted spell IDs. A missing page can be opened
-from the captured public identity; deleted/reset snapshots still fail closed.
+Ctrl+Click opens Recorded Abilities for the captured creature without assigning
+an ability. Clicking a pinned cast or a saved portrait uses the same shortcut.
+Check that an editable creature opens with the editor expanded even if the last
+tab was Damage or a maximised map. An existing draft for that creature survives.
+Ordinary visits still use the saved tab. Locked entries stay read-only and
+restricted spell IDs still allow navigation. A missing page can be opened
+from the captured public identity. Deleted or reset snapshots still fail closed.
 The tooltip advertises the shortcut on both saved and unsaved portraits.
+
+Open a pinned cast after retargeting. Outside combat, check that the captured
+creature, spell name and available link appear together. Only **Confirm** should
+be needed to save. The editor should preserve manual names, notes, effects,
+typed references and manually resolved links. A second shortcut can replace a
+previous automatic suggestion without retaining a stale name. An uncached ID
+stays in the field for retry. During combat or when the combat state is hidden,
+verify that only the numeric ID appears and no lookup runs. On a restricted
+cast the field gets keyboard focus with any previous suggestion cleared.
+Opening a shortcut must never save an ability. Locked entries stay read-only.
 
 ## Validation — 2026-10-03
 

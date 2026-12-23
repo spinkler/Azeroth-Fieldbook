@@ -4,13 +4,13 @@ Status: operator confirmed native item capture and coin-only Cash Flow attributi
 
 Reload the addon on a rogue. Use a personally encountered humanoid with no previous pickpocket records. Keep the creature targeted until its loot window opens.
 
-1. Before picking, confirm Pickpocket Loot is absent beneath the viewer. A confirmed successful pick should reveal it even with no items; confirm the count and empty-items message.
+1. Before picking, confirm Pickpocket Loot is absent from the header. A confirmed successful pick should reveal it even with no items. Check the count and empty-items message.
 2. With autoloot off, successfully Pick Pocket a creature containing an item. Confirm the toggle appears, highlights when clicked, and displays that item in the existing loot panel. Toggle off to return to normal drops.
 3. Reopen/inspect the same loot window: quantities and observed picks must not increase twice.
 4. Kill and loot that same creature. Confirm corpse items update only normal loot.
 5. Repeat with autoloot enabled, then with a Pick Pocket/attack macro. Confirm separation; ambiguous timing may intentionally skip capture.
 6. Try failed/interrupted picks, successful empty picks, another creature, and mouseover casting with two identically named creatures. Successful empty picks count once; failures must not increase the count. Ambiguous matching names are deliberately skipped.
-7. Change creature while the toggle is active. Confirm normal loot returns and the toggle hides on entries with neither recorded picks nor pocket items. Check Show Damage, quality filters, Rumours, and Beast Lore for overlap or stale highlights.
+7. Change creature while the toggle is active. Confirm normal loot returns and the toggle hides on entries with neither recorded picks nor pocket items. Check the Damage tab, quality filters, Rumours and Beast Lore for overlap or stale highlights.
 8. Reload and confirm records persist. Check account tracking/character opt-out and a local backup round trip on disposable test data.
 
 Pocket counts include matched successful casts even without items, deduplicated against their loot windows. Failed or ambiguous casts are excluded. The button appears when the count is positive OR items exist. Historical empty picks were not captured and cannot be reconstructed. Existing mixed historical normal loot is unchanged because its method was never saved. Sharing remains unchanged.

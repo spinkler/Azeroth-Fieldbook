@@ -379,7 +379,7 @@ class BehaviourEmoteTests(unittest.TestCase):
             local j=ns.CreateBestiaryJournal({},function() return 42 end)
             local book=ns.CreateBestiaryBook(j);book:OpenAtUnit('target')
             local content=AzerothFieldbookBestiarySection;local picker=content.behaviourPicker
-            picker:Show();local check
+            content.dataTabs.behaviour.scripts.OnClick();local check
             for _,control in ipairs(picker.controls) do if control.behaviourName=='Flees at low health' then check=control end end
             assert(j:RecordMonsterEmote('%s attempts to run away in fear!','Creature 42','Creature-0-1-2-3-42-1'))
             book:Refresh()

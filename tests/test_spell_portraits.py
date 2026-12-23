@@ -11,7 +11,10 @@ class SpellPortraitTests(unittest.TestCase):
             local snapshot=captureAssignment('target',secret,'cast')
             units.target=units.nameplate1
             local opened
-            assert(snapshot.open(function(id) opened=id;return true end))
+            assert(snapshot.open(function(id,spellID)
+                assert(spellID==nil,'restricted values must stay out of the editor')
+                opened=id;return true
+            end))
             assert(opened==43 and journal.entries[43].name=='Creature B' and not ability(43))
             journal:SetEntryConfirmed(43,true)
             local revision=journal.revision
@@ -38,6 +41,8 @@ class SpellPortraitTests(unittest.TestCase):
                     assert(not ability(42));publicTree(AzerothFieldbookDB)
                     local revision=journal.revision
                     assert(snapshot.assign() and journal.revision==revision and abilityCount(43)==1)
+                    assert(snapshot.open(function(id,spellID) return id==43 and spellID==12345 end))
+                    assert(journal.revision==revision,'prefilling after assignment does not save anything')
                     local log=journal:GetEventLog().entries
                     assert(log[#log].details.kind=='manual '..kind)
                 ''')

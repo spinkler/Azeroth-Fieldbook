@@ -1,13 +1,19 @@
 local _, ns = ...
 local function textFont(base) return ns.TextSize and ns.TextSize:Font(base) or base end
 
-function ns.CreateCreatureLocationsWindow(journal,getBook)
+function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
     local controller={}
-    local frame,selected,zoneKey,revision,visibleKey,currentZone
+    local frame,selected,zoneKey,revision,visibleKey,browsedZone,playerMapID
     local zones,tiles,exploration={},{},{}
     local samples
     local displayedMapID
-    local WIDTH,HEIGHT=558,372
+    local area,book,lift
+    -- Leave 140 units for the zone list, plus a 12-unit gutter.
+    local WIDTH,HEIGHT=441,294
+    local LEFT_MARGIN,RIGHT_MARGIN=20,9
+    local PLAYER_SIZE=27
+    local progress,goal=0,0
+    local RESIZE_SECONDS=0.24
     local function mode() return journal:GetLocationTrackingMode() end
     local function public(v) return not (issecretvalue and issecretvalue(v)) end
     local function number(v) return public(v) and type(v)=="number" and v>0 and v<=100000 end
@@ -84,9 +90,16 @@ function ns.CreateCreatureLocationsWindow(journal,getBook)
             end
         end
     end
+    local function expandedHeight(width,ratio)
+        -- Reserve the vertical zone list and legend even on tall maps.
+        return math.min(area:GetHeight()+lift-12-120,math.ceil(width*ratio))
+    end
     local function drawMap(mapID)
         hide(tiles);hide(exploration)
-        frame.map:SetSize(WIDTH,HEIGHT)
+        local width=frame.expanded and frame:GetWidth() or WIDTH
+        local height=frame.expanded and math.ceil(width*2/3) or HEIGHT
+        frame.paper:SetSize(width,height)
+        frame.map:SetSize(width,height)
         if not mapID or not C_Map then return false end
         local layers=read(C_Map.GetMapArtLayers,mapID)
         local layer=type(layers)=="table" and layers[1]
@@ -101,7 +114,11 @@ function ns.CreateCreatureLocationsWindow(journal,getBook)
         for i=1,cols*rows do
             if not public(textures[i]) or type(textures[i])~="number" or textures[i]<=0 then return false end
         end
-        local scale=math.min(WIDTH/layer.layerWidth,HEIGHT/layer.layerHeight)
+        if frame.expanded then
+            height=expandedHeight(width,layer.layerHeight/layer.layerWidth)
+            frame.paper:SetHeight(height)
+        end
+        local scale=math.min(width/layer.layerWidth,height/layer.layerHeight)
         frame.map:SetSize(layer.layerWidth*scale,layer.layerHeight*scale)
         for row=0,rows-1 do
             for col=0,cols-1 do
@@ -118,86 +135,315 @@ function ns.CreateCreatureLocationsWindow(journal,getBook)
         drawExploration(mapID,layer,scale)
         return true
     end
-    local function render(force)
+    -- One portrait follows the current zone through sorting, scrolling and
+    -- resizing. The directional arrow is reserved for the actual map.
+    local function createPlayerMarker(parent)
+        local marker=CreateFrame("Frame",nil,parent)
+        marker:SetSize(22,22)
+        marker:SetFrameLevel(parent:GetFrameLevel()+2)
+        marker:EnableMouse(false)
+        marker:Hide()
+        local function circle(size,layer)
+            local texture=marker:CreateTexture(nil,layer)
+            texture:SetPoint("CENTER");texture:SetSize(size,size)
+            local mask=marker:CreateMaskTexture()
+            mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask","CLAMPTOBLACKADDITIVE","CLAMPTOBLACKADDITIVE")
+            mask:SetAllPoints(texture);texture:AddMaskTexture(mask)
+            return texture
+        end
+        circle(22,"BACKGROUND"):SetColorTexture(0.76,0.51,0.22,1)
+        circle(20,"BORDER"):SetColorTexture(0.09,0.05,0.02,1)
+        marker.portrait=circle(18,"ARTWORK")
+        marker.star=marker:CreateTexture(nil,"OVERLAY")
+        marker.star:SetSize(14,14);marker.star:SetPoint("CENTER")
+        marker.star:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\RewardStar.png")
+        marker.star:SetVertexColor(1,0.82,0.14)
+        local function refreshPortrait()
+            local portrait=marker.portrait
+            portrait:SetTexture(nil)
+            local ok=type(SetPortraitTexture)=="function" and pcall(SetPortraitTexture,portrait,"player")
+            local texture=ok and read(portrait.GetTexture,portrait)
+            local ready=type(texture)=="number" and texture>0 or type(texture)=="string" and texture~=""
+            portrait:SetShown(ready);marker.star:SetShown(not ready)
+        end
+        marker:RegisterUnitEvent("UNIT_PORTRAIT_UPDATE","player")
+        marker:SetScript("OnEvent",refreshPortrait)
+        marker:SetScript("OnShow",function() if marker.star:IsShown() then refreshPortrait() end end)
+        refreshPortrait()
+        return marker
+    end
+    local function hideZoneTip(self)
+        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end
+    local render
+    local function zoneButton(index)
+        local button=frame.zoneButtons[index]
+        if button then return button end
+        button=CreateFrame("Button",nil,frame.zoneBody,"BackdropTemplate")
+        ns.FieldbookUI.StyleMenuRow(button)
+        local fill=button:CreateTexture(nil,"BACKGROUND",nil,-1)
+        fill:SetPoint("TOPLEFT",2,-2);fill:SetPoint("BOTTOMRIGHT",-2,2)
+        fill:SetColorTexture(0.08,0.05,0.02,0.26)
+        button.caption=label(button,"",0,0,160,"GameFontHighlight")
+        button.caption:ClearAllPoints();button.caption:SetPoint("LEFT",8,0)
+        button.caption:SetWordWrap(true)
+        button:SetScript("OnEnter",function(self)
+            if frame.currentMarker.button==self and GameTooltip then
+                GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+                GameTooltip:SetText(self.zone.name)
+                GameTooltip:AddLine("Your current zone",1,0.82,0.14)
+                GameTooltip:Show()
+            end
+        end)
+        button:SetScript("OnLeave",hideZoneTip)
+        button:SetScript("OnHide",hideZoneTip)
+        button:SetScript("OnClick",function(self)
+            if not self.zone or self==frame.activeZone then return end
+            zoneKey=key(self.zone)
+            render(true)
+        end)
+        frame.zoneButtons[index]=button
+        return button
+    end
+    local function layoutZones(chosen,playerZone)
+        local scroll,body=frame.zoneScroll,frame.zoneBody
+        local expanded=frame.expanded
+        local x=expanded and 0 or WIDTH+12
+        local y=expanded and frame.paper:GetHeight()+12 or 0
+        local width=expanded and math.floor((frame:GetWidth()-20)/2) or frame:GetWidth()-x
+        local available=frame:GetHeight()-y-4
+        frame.status:SetWidth(width);frame.legend:SetWidth(width)
+        frame.status:ClearAllPoints()
+        if expanded then
+            frame.status:SetPoint("TOPLEFT",width+20,-y-2)
+        else
+            frame.status:SetPoint("TOPLEFT",scroll,"BOTTOMLEFT",0,-12)
+            available=available-frame.status:GetStringHeight()-frame.legend:GetStringHeight()-20
+        end
+        local reveal=frame.lastZoneKey~=zoneKey or frame.lastExpanded~=expanded
+        frame.lastZoneKey,frame.lastExpanded=zoneKey,expanded
+        frame.activeZone=nil
+        local marker,current=frame.currentMarker
+        for i,zone in ipairs(zones) do
+            local button=zoneButton(i)
+            local active=zone==chosen
+            if active then frame.activeZone=button end
+            button.zone=zone
+            button:SetSelected(active)
+            if zone==playerZone then current=button end
+            local duplicate=(zones[i-1] and zones[i-1].name==zone.name) or (zones[i+1] and zones[i+1].name==zone.name)
+            button.caption:SetText(duplicate and zone.mapID and (zone.name.." · "..zone.mapID) or zone.name)
+            if active then button.caption:SetTextColor(1,0.82,0.14)
+            else button.caption:SetTextColor(0.82,0.85,0.85) end
+            button:Show()
+        end
+        for i=#zones+1,#frame.zoneButtons do
+            local button=frame.zoneButtons[i]
+            button.zone=nil;button:Hide()
+        end
+        if marker.button~=current then
+            if marker.button then hideZoneTip(marker.button) end
+            marker.button=current
+            marker:ClearAllPoints()
+            if current then marker:SetPoint("RIGHT",current,"RIGHT",-5,0) end
+            marker:SetShown(current~=nil)
+        end
+        -- Measure each name again if a scrollbar reduces the available width.
+        local function arrange(w)
+            local top=0
+            for i=1,#zones do
+                local button=frame.zoneButtons[i]
+                button.caption:SetWidth(w-16-(button==current and marker:GetWidth() or 0))
+                local height=math.max(26,math.ceil(button.caption:GetStringHeight())+10)
+                button:ClearAllPoints();button:SetPoint("TOPLEFT",0,-top)
+                button:SetSize(w,height);button.top=top
+                top=top+height+3
+            end
+            return math.max(1,top-3)
+        end
+        local content=arrange(width)
+        local listWidth=width
+        if content>available then
+            listWidth=width-24
+            content=arrange(listWidth)
+        end
+        local height=math.min(content,math.max(60,available))
+        scroll:ClearAllPoints();scroll:SetPoint("TOPLEFT",x,-y)
+        scroll:SetSize(listWidth,height);body:SetSize(listWidth,content)
+        scroll:UpdateScrollChildRect();scroll:RefreshScrollBar()
+        if reveal and frame.activeZone then
+            local button=frame.activeZone
+            local offset=scroll:GetVerticalScroll()
+            local bottom=button.top+button:GetHeight()
+            if button.top<offset then scroll:SetVerticalScroll(button.top)
+            elseif bottom>offset+height then scroll:SetVerticalScroll(bottom-height) end
+        end
+    end
+    local function layoutMap()
+        local expanded=frame.expanded
+        frame:ClearAllPoints()
+        if expanded then
+            -- Both layouts follow the creature summary and end above the footer.
+            frame:SetPoint("TOPLEFT",area,"TOPLEFT",-LEFT_MARGIN,lift)
+            frame:SetSize(area:GetWidth()+LEFT_MARGIN+RIGHT_MARGIN,area:GetHeight()+lift)
+        else
+            frame:SetPoint("TOPLEFT",area or UIParent,"TOPLEFT",0,0)
+            frame:SetSize(area and area:GetWidth() or 593,area and area:GetHeight() or 298)
+        end
+        frame.expandButton.arrow:SetTexCoord(0,1,expanded and 1 or 0,expanded and 0 or 1)
+    end
+    local function placeMap()
+        -- Move the paper and scale the live terrain as one piece. Markers,
+        -- exploration and hit testing all inherit the same map transform.
+        local t=progress*progress*(3-2*progress)
+        local offset=t-(frame.expanded and 1 or 0)
+        local width=area:GetWidth()+LEFT_MARGIN+RIGHT_MARGIN
+        local ratio=displayedMapID and frame.map:GetHeight()/frame.map:GetWidth() or HEIGHT/WIDTH
+        local height=expandedHeight(width,ratio)
+        local small,large=math.min(WIDTH,HEIGHT/ratio),math.min(width,height/ratio)
+        local zoom=offset==0 and 1 or (small+(large-small)*t)/frame.map:GetWidth()
+        frame.paper:SetPoint("TOPLEFT",-LEFT_MARGIN*offset,lift*offset)
+        frame.paper:SetSize(WIDTH+(width-WIDTH)*t,HEIGHT+(height-HEIGHT)*t)
+        frame.map:SetScale(zoom)
+        frame.expandButton:SetScale(1/zoom)
+        frame.playerArrow:SetSize(PLAYER_SIZE/zoom,PLAYER_SIZE/zoom)
+
+        -- Fade the list out before it moves below the map, then bring it back.
+        -- The header, index, footer and resize button remain fully visible.
+        local fade=math.max(0,(math.abs(progress*2-1)-0.12)/0.88)
+        local alpha=fade*fade*(3-2*fade)
+        frame.zoneScroll:SetAlpha(alpha*alpha)
+        frame.status:SetAlpha(alpha*alpha);frame.legend:SetAlpha(alpha*alpha)
+        frame.brightness.panel:SetAlpha(alpha);frame.playerCoordinates:SetAlpha(alpha)
+        frame.empty:SetAlpha(alpha);frame.emptyGuide:SetAlpha(alpha)
+        book.detail:SetAlpha(frame.expanded and 1 or alpha)
+    end
+    local observationGuide="Outside instances, target or mouse over a living creature within |cffffd10040 yards|r. While flying, target it directly.\n\n"
+        .."WoW must confirm the range and that the creature is |cffffd100out of combat|r. You can be in combat. If Fieldbook has seen it fighting, try another one.\n\n"
+        .."Fieldbook marks your position once per individual. All 25 map checks within |cffffd10042 yards|r must agree on one zone. Try moving away from zone borders."
+    local function showMapState(available,chosen)
+        frame.playerCoordinates:SetShown(available)
+        frame.brightness.panel:SetShown(available)
+        frame.empty:SetShown(not available)
+        frame.emptyGuide:SetShown(not available)
+        if available then return end
+        frame.empty:SetText(chosen and "Zone map unavailable." or "No locations recorded yet.")
+        frame.emptyGuide:SetText(not chosen and observationGuide or chosen.mapID and "WoW could not load the map for this zone."
+            or "Visit this zone and observe a creature to link its map.")
+        frame.emptyGuide:SetJustifyH(chosen and "CENTER" or "LEFT")
+        local width=math.min(456,frame.map:GetWidth()-48)
+        frame.empty:SetWidth(width);frame.emptyGuide:SetWidth(width)
+        local height=frame.empty:GetStringHeight()+14+frame.emptyGuide:GetStringHeight()
+        frame.empty:ClearAllPoints()
+        frame.empty:SetPoint("TOP",frame.map,"TOP",0,-math.max(30,(frame.map:GetHeight()-height)/2))
+    end
+    render=function(force)
         if not frame or not frame:IsShown() then return end
         local entry=selected and journal.entries[selected]
-        if not entry then currentZone=nil end
+        if not entry then browsedZone=nil end
+        local currentID=read(C_Map and C_Map.GetBestMapForUnit,"player")
         local signature=tostring(selected)..":"..tostring(zoneKey)..":"..mode()
-        if not force and revision==journal.revision and visibleKey==signature then return end
-        revision=journal.revision
+        if not force and revision==journal.revision and visibleKey==signature and playerMapID==currentID then return end
+        revision,playerMapID=journal.revision,currentID
         local brightness=0.504*journal:GetBackgroundBrightness()*0.34
         frame.paper:SetVertexColor(brightness,brightness,brightness)
-        frame.menu.paper:SetVertexColor(brightness,brightness,brightness)
         zones=ns.CreatureLocations.Zones(entry,mode())
         local chosen
         for _,zone in ipairs(zones) do if key(zone)==zoneKey then chosen=zone;break end end
-        if not chosen and currentZone and key(currentZone)==zoneKey then chosen=currentZone end
-        if not chosen then
-            local current=ns.CreatureLocations.CurrentMap()
-            for _,zone in ipairs(zones) do if current and zone.mapID==current.mapID then chosen=zone;break end end
-            chosen=chosen or zones[1]
+        if not chosen and browsedZone and key(browsedZone)==zoneKey then
+            -- Atlas can supply the map for a name-only record. Replace just
+            -- its display row, keeping distinct known map IDs separate.
+            chosen=browsedZone
+            local named
+            for i,zone in ipairs(zones) do
+                if not zone.mapID and zone.name==chosen.name then named=i;break end
+            end
+            if named then zones[named]=chosen
+            else table.insert(zones,1,chosen) end
         end
+        local playerZone=ns.CreatureLocations.PlayerZone(zones,playerMapID)
+        chosen=chosen or playerZone or zones[1]
         zoneKey=chosen and key(chosen)
         visibleKey=tostring(selected)..":"..tostring(zoneKey)..":"..mode()
-        frame.creature:SetText(entry and (journal:GetCreatureName(selected) or "Creature") or "Select a creature in the Bestiary.")
-        frame.zoneName:SetText(chosen and chosen.name or "No zones recorded")
-        frame.zoneName:Hide()
-        frame.zoneButton:Show();frame.zoneButton:SetEnabled(#zones>0);frame.zoneButton:SetText((chosen and chosen.name or "Select zone"))
-        frame.menu:Hide();frame.menu:Refresh(zones)
         local available=drawMap(chosen and chosen.mapID)
         displayedMapID=available and chosen.mapID or nil
         frame.map.regionHighlight:Hide()
         updatePlayer()
         local count,approx,triangles=0,0,0
         if available then count,approx,triangles=samples:Draw(chosen.data,mode()) else samples:Clear() end
-        frame.empty:SetShown(not available)
-        frame.empty:SetText(chosen and "Zone map unavailable. Visit this zone and observe a creature to link its map." or "No locations recorded yet.")
+        showMapState(available,chosen)
         local observations=mode()=="observations"
-        local status=count..(observations and " observation positions" or " mapped positions • "..approx.." approximate")
+        local status=count..(observations and " observation" or " mapped")..(count==1 and " position" or " positions")
+        if not observations then status=status.." • "..approx.." approximate" end
         frame.status:SetText(count>0 and (status..(triangles>0 and " • nearby groups shaded" or ""))
-            or observations and "No mapped observations. Find a nearby creature out of combat."
-            or "No mapped kills. Locations are collected from credited kills.")
-        if count>0 then frame.status:SetTextColor(1,1,1) else frame.status:SetTextColor(1,0.2,0.2) end
+            or observations and "No mapped observations." or "No mapped kills.")
+        if count>0 then frame.status:SetTextColor(1,1,1) else frame.status:SetTextColor(1,0.82,0.14) end
         if count>=3 and chosen.data and (not chosen.data.width or not chosen.data.height) then
             frame.status:SetText(status.." • map scale unavailable; dots only")
         end
-        frame.legend:SetText(observations and "Cyan: your position when you observed the creature."
-            or "Violet: credited kills. Approximate positions use your location at the time.")
+        frame.legend:SetText(observations and "Cyan marks where you observed this creature."
+            or "Violet marks credited kills. Approximate positions use your location at the time.")
         frame.trackingMode:SetText(observations and "Tracking: Observations" or "Tracking: Kills")
+        layoutZones(chosen,playerZone)
         frame.brightness:Display(journal:GetLocationMapBrightness())
         applyBrightness()
+        if progress~=goal then placeMap() end
+    end
+    local function resize()
+        -- Only the midpoint changes the logical layout and redraws the tiles.
+        local expanded=progress>=0.5
+        if expanded~=frame.expanded then
+            frame.expanded=expanded
+            if onExpand then onExpand(expanded) end
+            layoutMap()
+            render(true)
+            if progress~=goal then return end
+        end
+        placeMap()
     end
     local function build()
         if frame then return end
-        local book=getBook and getBook() or UIParent
-        frame=CreateFrame("Frame","AzerothFieldbookCreatureLocations",book,"BackdropTemplate")
-        -- Keep 24px between the panel and either the divider edge (309) or book edge (960).
-        -- Start at the Beast Lore/Loot row and keep the bottom at 714.
-        -- The Bestiary supplies its detail frame so wrapped summary rows move this panel too.
-        frame:SetPoint("TOPLEFT",book,"TOPLEFT",333,-131);frame:SetSize(603,583)
-        frame:SetFrameLevel(book:GetFrameLevel()+30);frame:EnableMouse(true)
-        frame:SetBackdrop({edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=20})
+        if getContainers then area,book,lift=getContainers() end
+        frame=CreateFrame("Frame","AzerothFieldbookCreatureLocations",book or area or UIParent)
+        if area then frame:SetFrameLevel(area:GetFrameLevel()+1) end
+        frame.expanded=false
         frame.paper=frame:CreateTexture(nil,"BACKGROUND")
-        frame.paper:SetPoint("TOPLEFT",6,-6);frame.paper:SetPoint("BOTTOMRIGHT",-6,6)
+        frame.paper:SetPoint("TOPLEFT",0,0)
         frame.paper:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\ParchmentBook.png")
         frame.paper:SetDesaturated(true)
-        label(frame,"Locations",18,-16,520,"GameFontNormalLarge")
-        frame.creature=label(frame,"",18,-40,558,"GameFontNormal")
-        frame.creature:SetWordWrap(false)
-        frame.zoneName=label(frame,"",18,-66,558,"GameFontHighlight")
-        frame.zoneButton,frame.menu=ns.FieldbookUI.LocationDropdown(frame,16,-60,420,function(zone)
-            zoneKey=key(zone);render(true)
-        end)
-        frame.currentZone=ns.FieldbookUI.Button(frame,"Current Zone",444,-60,132,function()
-            local current=ns.CreatureLocations.CurrentMap()
-            if not current then return end
-            currentZone=current;zoneKey=key(current);render(true)
-        end)
         frame.map=CreateFrame("Frame",nil,frame)
-        frame.map:SetPoint("TOP",frame,"TOP",0,-92);frame.map:SetSize(WIDTH,HEIGHT)
+        -- Keep the moving terrain above the fading list and its scrollbar.
+        frame.map:SetFrameLevel(frame:GetFrameLevel()+6)
+        frame.map:SetPoint("TOP",frame.paper,"TOP",0,0);frame.map:SetSize(WIDTH,HEIGHT)
+        frame.expandButton=ns.FieldbookUI.Button(frame.map,"",0,0,28,function()
+            tipLeave()
+            controller:SetExpanded(goal==0,true)
+        end)
+        frame.expandButton:ClearAllPoints();frame.expandButton:SetPoint("TOPRIGHT",frame.map,"TOPRIGHT",-4,-4)
+        frame.expandButton:SetFrameLevel(frame.map:GetFrameLevel()+9)
+        local arrow=frame.expandButton:CreateTexture(nil,"OVERLAY")
+        -- Spinkler's Spectacular Suite To-Do arrow, bundled with Fieldbook.
+        arrow:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\MapExpandArrow.png")
+        arrow:SetPoint("CENTER");arrow:SetSize(16,16)
+        frame.expandButton.arrow=arrow
+        frame.expandButton:SetShown(book~=nil)
+        frame.expandButton:SetScript("OnEnter",function(self)
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(self,"ANCHOR_TOP")
+            GameTooltip:SetText(goal==1 and "Minimise map" or "Maximise map")
+            GameTooltip:Show()
+        end)
+        frame.expandButton:SetScript("OnLeave",tipLeave)
+        frame.zoneButtons={}
+        frame.zoneScroll=CreateFrame("ScrollFrame",nil,frame,"UIPanelScrollFrameTemplate")
+        frame.zoneScroll:SetSize(190,130)
+        frame.zoneBody=CreateFrame("Frame",nil,frame.zoneScroll)
+        frame.zoneBody:SetSize(190,130);frame.zoneScroll:SetScrollChild(frame.zoneBody)
+        frame.currentMarker=createPlayerMarker(frame.zoneBody)
+        ns.AutoHideScrollBar(frame.zoneScroll,function() return frame.zoneBody:GetHeight() end)
         samples=ns.CreateCreatureLocationOverlay(frame.map,function(button) frame.map:Navigate(button) end)
         ns.CreatureLocations.InstallMapNavigation(frame.map,function() return displayedMapID end,function(id,name)
-            currentZone={mapID=id,name=name};zoneKey=key(currentZone);render(true)
+            browsedZone={mapID=id,name=name};zoneKey=key(browsedZone);render(true)
         end)
 
         frame.playerCoordinates=label(frame.map,"Player coordinates unavailable",0,0,250)
@@ -208,19 +454,29 @@ function ns.CreateCreatureLocationsWindow(journal,getBook)
         frame.playerCoordinates:SetFont(coordinateFont,coordinateSize,"OUTLINE")
         frame.playerCoordinates:SetShadowColor(0,0,0,1);frame.playerCoordinates:SetShadowOffset(1,-1)
         frame.playerArrow=frame.map:CreateTexture(nil,"OVERLAY",nil,7)
-        frame.playerArrow:SetSize(27,27)
+        frame.playerArrow:SetSize(PLAYER_SIZE,PLAYER_SIZE)
         frame.playerArrow:SetTexture("Interface\\Minimap\\MinimapArrow")
         frame.playerArrow:Hide()
-        frame.empty=label(frame.map,"",0,0,596,"GameFontHighlight")
-        frame.empty:ClearAllPoints();frame.empty:SetPoint("CENTER",frame.map,"CENTER",0,0)
-        frame.empty:SetJustifyH("CENTER");frame.empty:SetHeight(60)
-        frame.status=label(frame,"",18,-476,558);frame.status:SetHeight(24);frame.status:SetWordWrap(true)
-        frame.legend=label(frame,"",18,-508,558);frame.legend:SetTextColor(0.45,0.45,0.45);frame.legend:SetHeight(24);frame.legend:SetWordWrap(true)
+        frame.empty=label(frame.map,"",0,0,WIDTH-48,"GameFontNormalLarge")
+        frame.empty:SetJustifyH("CENTER")
+        frame.emptyGuide=label(frame.map,"",0,0,WIDTH-48,"GameFontHighlight")
+        frame.emptyGuide:ClearAllPoints();frame.emptyGuide:SetPoint("TOP",frame.empty,"BOTTOM",0,-14)
+        frame.emptyGuide:SetWordWrap(true)
+        frame.status=label(frame,"",0,0,188)
+        frame.status:SetWordWrap(true)
+        frame.legend=label(frame,"",0,0,188)
+        frame.legend:ClearAllPoints();frame.legend:SetPoint("TOPLEFT",frame.status,"BOTTOMLEFT",0,-8)
+        frame.legend:SetTextColor(0.75,0.8,0.8);frame.legend:SetWordWrap(true)
         frame.brightness=ns.MapBrightness:Attach(frame.map,function() return journal:GetLocationMapBrightness() end,
             function(value) journal:SetLocationMapBrightness(value) end,applyBrightness)
         frame.brightnessValue=frame.brightness.valueLabel
         frame.trackingMode=CreateFrame("Button",nil,frame,"UIPanelButtonTemplate"); if ns.TextSize then ns.TextSize:StyleControl(frame.trackingMode) end
-        frame.trackingMode:SetPoint("TOPLEFT",376,-536);frame.trackingMode:SetSize(200,24)
+        frame.trackingMode:SetSize(208,24)
+        if book and book.combatLogButton then
+            frame.trackingMode:SetPoint("RIGHT",book.combatLogButton,"LEFT",-8,0)
+        else
+            frame.trackingMode:SetPoint("TOPRIGHT",frame,"BOTTOMRIGHT",0,-2)
+        end
         frame.trackingMode:SetScript("OnClick",function()
             tipLeave()
             journal:SetLocationTrackingMode(mode()=="kills" and "observations" or "kills")
@@ -236,44 +492,56 @@ function ns.CreateCreatureLocationsWindow(journal,getBook)
         end)
         frame.trackingMode:SetScript("OnLeave",tipLeave)
         frame.trackingMode:SetScript("OnHide",tipLeave)
-        frame:SetScript("OnShow",function() if controller.visibilityCallback then controller.visibilityCallback(true) end end)
-        frame:SetScript("OnHide",function()
-            frame.menu:Hide();tipLeave()
-            if controller.visibilityCallback then controller.visibilityCallback(false) end
-        end)
+        frame:SetScript("OnHide",tipLeave)
         local elapsed,playerElapsed=0,0
         frame:SetScript("OnUpdate",function(_,dt)
+            if progress~=goal then
+                progress=math.max(0,math.min(1,progress+(goal==1 and 1 or -1)*dt/RESIZE_SECONDS))
+                resize()
+            end
             elapsed=elapsed+dt;playerElapsed=playerElapsed+dt
             if elapsed>=0.5 then elapsed=0;render() end
             if playerElapsed>=0.05 then playerElapsed=0;updatePlayer() end
         end)
         frame:RegisterEvent("MAP_EXPLORATION_UPDATED")
         frame:SetScript("OnEvent",function() render(true) end)
-        book:HookScript("OnHide",function() frame:Hide() end)
-        if UISpecialFrames then UISpecialFrames[#UISpecialFrames+1]="AzerothFieldbookCreatureLocations" end
+        layoutMap()
         frame:Hide()
+    end
+    function controller:IsExpanded() return frame and frame.expanded or false end
+    function controller:SetExpanded(expanded,animate)
+        if not frame or not book then return end
+        goal=expanded and 1 or 0
+        if animate or progress==goal then return end
+        -- Navigation and hiding the book must also cancel a partial resize.
+        progress=goal
+        resize()
     end
     local function defaultTrackingMode(id)
         journal:SetLocationTrackingMode(ns.CreatureLocations.DefaultTrackingMode(journal.entries[id]))
     end
     function controller:SetCreature(id)
         if selected~=id then
-            zoneKey=nil
-            if frame then frame.menu.offset=0 end
+            zoneKey,browsedZone=nil,nil
+            if frame then
+                frame.zoneScroll:SetVerticalScroll(0)
+                frame.lastZoneKey=nil
+            end
             defaultTrackingMode(id)
         end
         selected=id;render()
     end
     function controller:Refresh() render() end
     function controller:GetFrame() return frame end
-    function controller:Hide() if frame then frame:Hide() end end
+    function controller:Hide()
+        if frame then frame:Hide();self:SetExpanded(false) end
+    end
     function controller:IsShown() return frame and frame:IsShown() or false end
     function controller:Open(id,locationMap)
         build();self:SetCreature(id)
         if locationMap then
             -- Keep the Atlas map even if this entry only has a zone name.
-            currentZone=locationMap;zoneKey=key(locationMap)
-            frame.menu.offset=0
+            browsedZone=locationMap;zoneKey=key(locationMap)
             local entry=journal.entries[id]
             local layer=ns.CreatureLocations.DefaultTrackingMode(entry,locationMap.mapID,"observations")
             if not ns.CreatureLocations.MapData(entry,locationMap.mapID,layer) then layer="observations" end
@@ -282,9 +550,7 @@ function ns.CreateCreatureLocationsWindow(journal,getBook)
             defaultTrackingMode(id)
         end
         frame:Show();render(true)
-        frame:Raise()
     end
     function controller:Toggle(id) if self:IsShown() then self:Hide() else self:Open(id) end end
-    function controller:SetVisibilityCallback(callback) self.visibilityCallback=callback;callback(self:IsShown()) end
     return controller
 end

@@ -163,7 +163,7 @@ local function castTooltip(row, owner)
     end
     if row.pinned then
         GameTooltip:AddLine("Pinned. This cast stays until you unpin it.", 0.5, 0.82, 1, true)
-        if row.candidate then GameTooltip:AddLine("Left-click: open this creature in the Bestiary.",1,1,1,true) end
+        if row.candidate then GameTooltip:AddLine("Left-click to open this creature’s ability editor.",1,1,1,true) end
         GameTooltip:AddLine("Right-click: unpin and restart the timer. Right-click again to remove.", 1, 1, 1, true)
         local pinned=0
         for _,slot in ipairs(castRows) do if slot.pinned then pinned=pinned+1 end end
@@ -178,12 +178,14 @@ local function castTooltip(row, owner)
         end
     end
     if row.candidate then
-        GameTooltip:AddLine("Ctrl+Click: open this creature in the Bestiary.", 0.7, 0.7, 0.7, true)
+        GameTooltip:AddLine("Ctrl+Click to open this creature’s ability editor.", 0.7, 0.7, 0.7, true)
     end
     if validID(row.rawID) then
-        GameTooltip:AddLine("Enter Spell ID " .. row.rawID .. " in the Bestiary to record the ability.", 0.7, 0.7, 0.7, true)
+        local hint=row.candidate and ("The editor fills in Spell ID "..row.rawID.." and resolves it outside combat.")
+            or ("Enter Spell ID "..row.rawID.." in the Bestiary to record the ability.")
+        GameTooltip:AddLine(hint, 0.7, 0.7, 0.7, true)
     else
-        GameTooltip:AddLine("This spell ID is restricted. Enter the displayed ID manually in the Bestiary.", 1, 0.82, 0.4, true)
+        GameTooltip:AddLine("This spell ID is restricted. Type the displayed ID in the ability editor.", 1, 0.82, 0.4, true)
     end
     GameTooltip:Show()
 end
@@ -194,7 +196,7 @@ local function portraitTooltip(row)
     GameTooltip:SetText(row.candidate.name)
     if row.assignmentSaved then
         GameTooltip:AddLine("Assigned to this creature in the Bestiary.", 0.5, 1, 0.5, true)
-        GameTooltip:AddLine("Left-click: open this creature in the Bestiary.",1,1,1,true)
+        GameTooltip:AddLine("Left-click to open this creature’s ability editor.",1,1,1,true)
     else
         GameTooltip:AddLine(row.candidate.description or "Your target when this effect was detected. The caster is unverified.", 1, 0.82, 0.4, true)
         if row.candidate.casterName then GameTooltip:AddLine("Cast by: " .. row.candidate.casterName, 0.7, 0.7, 0.7, true) end
@@ -204,7 +206,7 @@ local function portraitTooltip(row)
             GameTooltip:AddLine("This spell ID is restricted. Enter the displayed ID manually in the Bestiary.", 1, 0.82, 0.4, true)
         end
     end
-    GameTooltip:AddLine("Ctrl+Click: open this creature in the Bestiary.", 0.7, 0.7, 0.7, true)
+    GameTooltip:AddLine("Ctrl+Click to open this creature’s ability editor.", 0.7, 0.7, 0.7, true)
     GameTooltip:Show()
 end
 local function pin(row)

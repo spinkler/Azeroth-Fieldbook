@@ -45,6 +45,7 @@ class BestiaryOverlayTests(unittest.TestCase):
                     j=ns.CreateBestiaryJournal({},function() return npcID end)
                     controller=ns.CreateBestiaryBook(j)
                     controller:OpenAtUnit('target')
+                    j.entries[npcID].locations['Test zone']=true
                     section=AzerothFieldbookBestiarySection
                     local pickers={section.offensePicker,section.defensePicker,section.behaviourPicker}
                     local buttons={section.offenseButton,section.defenseButton,section.behaviourButton}
@@ -59,7 +60,6 @@ class BestiaryOverlayTests(unittest.TestCase):
                         assert(divider:GetWidth()==footerWidth and divider.point[3]==footerY, 'footer position changed')
                     end
                     for cycle=1,3 do
-                        local baseAnchor=logButton.point[2]
                         for i,button in ipairs(buttons) do
                             button.scripts.OnClick(button)
                             assert(pickers[i]:IsVisible() and button.afbSelected)
@@ -67,13 +67,14 @@ class BestiaryOverlayTests(unittest.TestCase):
                             checkFooter()
                             controller:GetShell():Hide()
                             controller:Toggle()
-                            assert(section.abilityPanel:IsVisible(), 'base content must return')
-                            assert(logButton.point[2]==baseAnchor, 'Combat Log must return to the previous position')
+                            assert(not section.abilityPanel:IsVisible(), 'the selected tab must survive closing the book')
+                            checkFooter()
                             for k,picker in ipairs(pickers) do
-                                assert(not picker:IsShown() and not buttons[k].afbSelected,
-                                    'closed overlay must not leave a selected button')
+                                assert(picker:IsVisible()==(k==i) and buttons[k].afbSelected==(k==i),
+                                    'only the last selected tab should return')
                             end
                         end
+                        section.dataTabs.abilities.scripts.OnClick()
                         divider.scripts.OnClick(divider)
                     end
                     for i,button in ipairs(buttons) do
@@ -85,19 +86,40 @@ class BestiaryOverlayTests(unittest.TestCase):
                     end
                     controller:Refresh()
                     checkFooter()
-                    section.behaviourButton.scripts.OnClick(section.behaviourButton)
+                    section.dataTabs.abilities.scripts.OnClick()
                     assert(section.abilityEditor:IsVisible() and logButton.point[2]==section.confirmAbilityButton)
                     section.behaviourButton.scripts.OnClick(section.behaviourButton)
                     local locations=section.creatureLocationsButton
                     locations.scripts.OnClick(locations)
                     assert(AzerothFieldbookCreatureLocations:IsVisible() and locations.afbSelected)
+                    assert(not section.behaviourPicker:IsVisible() and section.lootScroll:IsVisible())
+                    checkFooter()
+                    local map=AzerothFieldbookCreatureLocations
+                    local function checkLocationFooter()
+                        checkFooter()
+                        local tracking=map.trackingMode
+                        assert(tracking:IsVisible() and tracking.point[1]=='RIGHT' and tracking.point[2]==logButton)
+                        assert(tracking.point[3]=='LEFT' and tracking.point[4]<0 and tracking.point[5]==0)
+                    end
+                    checkLocationFooter()
+                    map.expandButton.scripts.OnClick()
+                    map.scripts.OnUpdate(map,0.3)
+                    assert(map.expanded and map:IsVisible() and section.rows[1]:IsVisible())
+                    assert(section.title:IsVisible() and section.summaryArea:IsVisible() and section.portraitFrame:IsVisible())
+                    assert(not section.lootScroll:IsVisible() and not section.modelBorder:IsVisible())
+                    checkLocationFooter()
+                    map.expandButton.scripts.OnClick()
+                    map.scripts.OnUpdate(map,0.08)
+                    assert(map.map:GetScale()~=1)
                     local close=controller:GetShell():GetFrame().closeButton
                     close.scripts.OnClick(close)
                     controller:Toggle()
-                    assert(not AzerothFieldbookCreatureLocations:IsShown())
-                    assert(not locations.afbSelected and section.abilityPanel:IsVisible())
-                    locations.scripts.OnClick(locations)
                     assert(AzerothFieldbookCreatureLocations:IsVisible() and locations.afbSelected)
+                    assert(not map.expanded and section.lootScroll:IsVisible() and not section.abilityPanel:IsVisible())
+                    assert(map.map:GetScale()==1 and section.detail.alpha==1)
+                    checkLocationFooter()
+                    section.dataTabs.abilities.scripts.OnClick()
+                    assert(not map.trackingMode:IsVisible() and logButton:IsVisible())
                 ''')
 
 

@@ -222,7 +222,9 @@ function ns.InstallBestiaryBuffs(journal, identify, trackingDB)
             if not self.entries[id] then self:Ensure(id, false, name) end
             entry = self.entries[id]
             if not entry then return false end
-            return openEntry(id)
+            -- Only the validated number captured with this creature may enter
+            -- an edit box. A restricted ID stays in the native display.
+            return openEntry(id,observedID)
         end
         candidate.assign = function()
             if not available() then return false end

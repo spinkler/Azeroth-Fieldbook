@@ -99,6 +99,16 @@ local function zoneDetails(id)
         id=info.parentMapID
     end
 end
+-- Prefer an exact match. A micro map may only have its enclosing outdoor
+-- zone in the list. Never mark a different map just because its name matches.
+function locations.PlayerZone(zones,mapID)
+    if not positive(mapID) or #zones==0 then return end
+    for _,zone in ipairs(zones) do if zone.mapID==mapID then return zone end end
+    local parent=zoneDetails(mapID)
+    if parent and parent.mapID~=mapID then
+        for _,zone in ipairs(zones) do if zone.mapID==parent.mapID then return zone end end
+    end
+end
 function locations.BrowsedZoneName(id)
     if not positive(id) then return end
     local info=mapDetails(id)

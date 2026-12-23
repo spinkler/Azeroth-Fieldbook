@@ -199,6 +199,7 @@ function methods:SetFocus() self.focus=true end
 function methods:ClearFocus() self.focus=false end
 function methods:GetText() return rawget(self,'text') or '' end
 function methods:SetSize(w,h) self.width=w;self.height=h end
+function methods:SetPoint(...) self.point={...} end
 function methods:SetWidth(w) self.width=w end
 function methods:SetHeight(h) self.height=h end
 function methods:GetWidth() return self.width or 1920 end
@@ -221,7 +222,8 @@ function methods:GetStringHeight()
     return 32
 end
 function methods:GetFrameLevel() return 10 end
-function methods:GetVerticalScroll() return 0 end
+function methods:SetVerticalScroll(value) self.scroll=value end
+function methods:GetVerticalScroll() return self.scroll or 0 end
 function methods:GetVerticalScrollRange() return 0 end
 function methods:Show() self.shown=true end
 function methods:Hide() self.shown=false; if self.scripts.OnHide then self.scripts.OnHide(self) end end
@@ -293,7 +295,7 @@ end
 controller=ns.CreateBestiaryBook(journal)
 controller:Toggle()
 check(AzerothFieldbookBestiarySection:IsShown(),'book opens')
-check(#UISpecialFrames==9 and BINDING_NAME_CLASSICBESTIARY_BOOK and BINDING_NAME_CLASSICBESTIARY_MOUSEOVER_BOOK,'escape and keybinding registration; embedded delete panel and filter submenus follow their parents')
+check(#UISpecialFrames==5 and BINDING_NAME_CLASSICBESTIARY_BOOK and BINDING_NAME_CLASSICBESTIARY_MOUSEOVER_BOOK,'escape and keybinding registration; embedded panels, tabs and filter submenus follow their parents')
 check(controller:OpenAtUnit('mouseover'),'mouseover binding opens the observed NPC page')
 for _,o in ipairs(objects) do check(o.text~='Your note','empty manual field note stays visually empty') end
 local function click(text)
@@ -308,38 +310,35 @@ do
     local function itemInfo(id) return 'Test drop','|cffffffff[Test drop]|r',1,nil,nil,nil,nil,nil,nil,123 end
     GetItemInfo=nil;C_Item={GetItemInfo=itemInfo}
     journal.entries[42].loot={samples=4,items={[123]={quantity=6,drops=2}},recent={}}
-    check(book.lootMode,'loot is the default view')
-    check(click('Show Damage') and not book.lootMode,'Show Damage opens damage')
-    check(click('Show Damage'),'Show Damage returns to loot')
-    check(book.lootMode and book.damageHeading.text=='Loot · 4 observed corpses','loot replaces damage panel')
+    controller:Refresh()
+    check(book.dataTabs.abilities.afbSelected and not book.damageButton:IsShown(),'abilities open by default')
+    check(click('Damage') and book.damageButton:IsVisible(),'Damage opens the history and record control')
+    check(book.lootHeading.text=='Loot · 4 observed corpses','the loot panel remains visible')
     check(book.lootRows[1].stats.text=='6 items · 2/4 corpses · 50.0%','quantity differs from drop rate')
-    check(book.lootButton:GetWidth()==book.behaviourButton:GetWidth(),'matching button widths')
-    check(click('Show Damage') and not book.lootMode,'loot toggles off')
-    check(book.damageHeading.text=='Damage taken' and not book.lootRows[1]:IsShown(),'damage view restored')
+    check(book.damageHeading.text=='Damage taken' and book.lootRows[1]:IsVisible(),'loot stays above the damage tab')
     C_Item=nil;GetItemInfo=itemInfo
-    check(click('Show Damage') and book.lootRows[1].name.text=='|cffffffff[Test drop]|r','legacy item API fallback')
-    click('Show Damage');GetItemInfo=nil
-    check(click('Show Damage') and book.lootRows[1].name.text=='Item 123','missing item APIs use placeholder')
-    click('Show Damage');C_Item={GetItemInfo=function() return nil end}
-    check(click('Show Damage') and book.lootRows[1].name.text=='Item 123','uncached item uses placeholder')
-    click('Show Damage')
+    controller:Refresh();check(book.lootRows[1].name.text=='|cffffffff[Test drop]|r','legacy item API fallback')
+    GetItemInfo=nil
+    controller:Refresh();check(book.lootRows[1].name.text=='Item 123','missing item APIs use placeholder')
+    C_Item={GetItemInfo=function() return nil end}
+    controller:Refresh();check(book.lootRows[1].name.text=='Item 123','uncached item uses placeholder')
     journal.entries[42].loot.items[50]={quantity=2,drops=1}
     journal.entries[42].loot.items[60]={quantity=1,drops=1}
     C_Item={GetItemInfo=itemInfo,GetItemInfoInstant=function(id)
         return id,nil,nil,nil,nil,id==60 and 4 or 7,id==50 and 6 or 2
     end}
-    click('Show Damage')
+    controller:Refresh()
     check(book.lootRows[1].itemID==60 and book.lootRows[2].itemID==123 and book.lootRows[3].itemID==50,'skinning materials sort last; armour stays normal')
     check(book.skinningHeading:IsShown() and book.skinningHeading.text=='Skinning','skinning heading shown')
     check(book.lootRows[3].stats.text=='2 items · 1/4 corpses · 25.0%','grouping preserves observed quantities/rates')
-    click('Show Damage');check(not book.skinningHeading:IsShown(),'heading hidden in damage view')
+    check(click('Recorded Abilities') and book.skinningHeading:IsVisible(),'skinning remains on the page when changing tabs')
     C_Item={GetItemInfo=itemInfo};journal.entries[42].loot.items[50]=nil
-    click('Show Damage');check(not book.skinningHeading:IsShown(),'heading hidden when no skinning items remain')
-    click('Show Damage')
+    controller:Refresh();check(not book.skinningHeading:IsShown(),'heading hidden when no skinning items remain')
+    click('Damage')
     journal.entries[42].loot=nil;GetItemInfo=prior;C_Item=priorItemAPI
 end
-check(click('Record damage taken'),'damage form opens')
-check(click('Cancel'),'damage form closes')
+check(not AzerothFieldbookBestiarySection.damageButton.enabled,'locked damage form disabled')
+click('Recorded Abilities')
 check(click('All'),'category selection')
 local indexBook=AzerothFieldbookBestiarySection
 do
@@ -379,16 +378,17 @@ check(indexBook.review.afbSelected and indexBook.review.normalFont=='AzerothFiel
 check(click('Pending'),'review filter clears using the same label')
 check(not indexBook.review.afbSelected and indexBook.review.normalFont=='AzerothFieldbookFilterGameFontDisable','pending filter returns to grey text')
 check(click('Locations') and AzerothFieldbookBestiarySection.locationFrame:IsShown(),'location filter window opens')
-for _,control in ipairs({AzerothFieldbookBestiarySection.offenseButton,AzerothFieldbookBestiarySection.defenseButton,
-    AzerothFieldbookBestiarySection.behaviourButton,AzerothFieldbookBestiarySection.effectButton,
-    AzerothFieldbookBestiarySection.confirmAbilityButton,AzerothFieldbookBestiarySection.manualName}) do
+for _,control in ipairs({indexBook.effectButton,indexBook.damageButton,indexBook.confirmAbilityButton,indexBook.manualName}) do
     check(not control.enabled,'locked editor disabled')
 end
 check(AzerothFieldbookBestiarySection.creatureNotesButton.enabled,'notes button stays enabled')
 check(click('Unlock this entry'),'confirmed entry unlocks')
 check(not journal.entries[42].confirmed,'unlock state saved')
 check(AzerothFieldbookBestiarySection.offenseButton.enabled and AzerothFieldbookBestiarySection.confirmAbilityButton.enabled,'unlock restores editing')
-check(click('Offenses') and AzerothFieldbookBestiaryOffenses:IsShown(),'offenses window opens')
+check(click('Damage') and click('Record damage taken') and indexBook.damageForm:IsVisible(),'damage form opens')
+indexBook.damageButton.scripts.OnClick()
+check(not indexBook.damageForm:IsShown() and indexBook.damageScroll:IsVisible(),'damage form closes')
+check(click('Offenses') and AzerothFieldbookBestiaryOffenses:IsShown(),'offenses tab opens')
 check(click('Defenses') and AzerothFieldbookBestiaryDefenses:IsShown(),'defenses window opens')
 check(click('Behaviour') and AzerothFieldbookBestiaryBehaviour:IsShown(),'behaviour window opens')
 local offense=AzerothFieldbookBestiaryOffenses
@@ -396,35 +396,32 @@ local defense=AzerothFieldbookBestiaryDefenses
 local behaviour=AzerothFieldbookBestiaryBehaviour
 local abilities=AzerothFieldbookBestiarySection.abilityPanel
 for _,panel in ipairs({offense,defense,behaviour}) do
-    check(panel.parent==AzerothFieldbookBestiarySection.detail,'observation view belongs to the main page')
+    check(panel.parent==AzerothFieldbookBestiarySection.dataArea,'observation view belongs to the main page')
     check(not panel.scripts.OnDragStart and not panel.scripts.OnDragStop,'native view cannot detach')
 end
-offense:Show(); offense.scripts.OnShow(offense)
+click('Offenses')
 check(offense:IsShown() and not defense:IsShown() and not behaviour:IsShown(),'offenses closes its siblings')
 check(not abilities:IsShown(),'observations replace the complete abilities area')
-defense:Show(); defense.scripts.OnShow(defense)
+click('Defenses')
 check(defense:IsShown() and not offense:IsShown() and not abilities:IsShown(),'defenses replaces offenses')
-defense:Hide()
-check(abilities:IsShown(),'closing a native view restores recorded abilities')
+click('Recorded Abilities')
+check(abilities:IsShown(),'switching back restores recorded abilities')
 journal:SetSingleObservationWindow(false)
-behaviour:Show(); behaviour.scripts.OnShow(behaviour)
-defense:Show(); defense.scripts.OnShow(defense)
+click('Behaviour')
+click('Defenses')
 check(defense:IsShown() and not behaviour:IsShown(),'legacy multiple-window setting cannot stack native views')
 check(not AzerothFieldbookOptions.singleObservationWindow,'obsolete window option is removed')
--- The buttons toggle closed as well as open. Native OnShow drives sibling exclusion.
-for _,item in ipairs({{'Offenses',offense},
-    {'Defenses',defense},{'Behaviour',behaviour},
-    {'Choose effects',AzerothFieldbookBestiarySection.effectPicker}}) do
-    item[2]:Hide()
-    check(click(item[1]) and item[2]:IsShown(),'button opens '..item[1])
-    check(click(item[1]) and not item[2]:IsShown(),'button closes '..item[1])
+for _,item in ipairs({{'Offenses',offense},{'Defenses',defense},{'Behaviour',behaviour}}) do
+    check(click(item[1]) and item[2]:IsShown(),'tab opens '..item[1])
+    check(click(item[1]) and item[2]:IsShown(),'active tab remains selected '..item[1])
 end
 journal:SetSingleObservationWindow(true)
-click('Offenses'); offense.scripts.OnShow(offense)
-click('Defenses'); defense.scripts.OnShow(defense)
-check(not offense:IsShown() and defense:IsShown(),'toggle buttons preserve single-window swapping')
-click('Defenses'); check(not defense:IsShown(),'active single window can be toggled off')
-check(abilities:IsShown(),'toggling the active panel off restores the default view')
+click('Offenses');click('Defenses')
+check(not offense:IsShown() and defense:IsShown(),'tab changes preserve a single visible page')
+click('Recorded Abilities')
+check(abilities:IsShown() and not defense:IsShown(),'the default tab restores the editor')
+check(click('Choose effects') and indexBook.effectPicker:IsShown(),'effect button opens')
+check(click('Choose effects') and not indexBook.effectPicker:IsShown(),'effect button closes')
 check(click('Lock this entry'),'entry can be locked again')
 local options=AzerothFieldbookOptions
 options.scripts.OnShow(options)
@@ -623,7 +620,7 @@ do
         return ns.CreateBestiaryJournal(db,identify,{}):IsAbilityEditorCollapsed()
     end
     check(book.abilityEditor:IsShown() and toggle:IsShown(),'unlocked editor starts open')
-    local compactHeight=book.abilityScrollBar:GetHeight()
+    local compactHeight=book.abilityScroll:GetHeight()
     book.manualName:SetText('Draft ability');book.manualNote:SetText('Draft note')
     book.spellLink:SetText('shield');book.manualEffects.Shield=true
     book.resolveButton.scripts.OnClick()
@@ -631,7 +628,7 @@ do
     toggle.scripts.OnClick()
     controller:Refresh()
     check(toggle:IsShown() and toggle.caption:GetText()=='Show ability editor' and not book.abilityEditor:IsShown(),'divider stays available after collapse')
-    check(book.abilities[4]:IsShown() and not book.abilityScrollBar:IsShown() and book.abilityScrollBar:GetHeight()>compactHeight,'collapse gives the list more room')
+    check(book.abilities[4]:IsShown() and not book.abilityScrollBar:IsShown() and book.abilityScroll:GetHeight()>compactHeight,'collapse gives the list more room')
     check(not book.effectPicker:IsShown() and not book.abilityEditor.scripts.OnUpdate,'collapse dismisses editor popups and cancels pending spell search')
     journal:SetEntryConfirmed(42,true);controller:Refresh()
     check(not toggle:IsShown(),'locked entries hide the divider')
@@ -639,7 +636,7 @@ do
     check(toggle:IsShown() and not book.abilityEditor:IsShown(),'unlock restores the collapsed preference')
     check(savedEditorCollapsed(),'collapsed choice survives reload')
     toggle.scripts.OnClick()
-    check(book.abilityEditor:IsShown() and book.abilityScrollBar:GetHeight()==compactHeight,'divider reopens editor')
+    check(book.abilityEditor:IsShown() and book.abilityScroll:GetHeight()==compactHeight,'divider reopens editor')
     check(not savedEditorCollapsed(),'reopened choice survives reload')
     check(book.manualName:GetText()=='Draft ability' and book.manualNote:GetText()=='Draft note' and book.spellLink:GetText()=='shield' and book.manualEffects.Shield,'draft survives collapse and reopen')
     toggle.scripts.OnClick()
@@ -650,13 +647,15 @@ end
 journal:SetEntryConfirmed(42,true);controller:Refresh()
 check(not abilityBook.abilityEditor:IsShown() and abilityBook.abilities[4]:IsShown(),'lock replaces the editor with additional abilities')
 journal:SetEntryConfirmed(42,false);controller:Refresh()
-check(abilityBook.abilityEditor:IsShown() and not abilityBook.abilities[4]:IsShown(),'unlock restores editor and compact list')
-abilityBook.abilityScrollBar.scripts.OnValueChanged(abilityBook.abilityScrollBar,1)
-check(abilityBook.abilities[1].name=='Ability 2','scrollbar changes displayed abilities')
-abilityBook.abilities[1].scripts.OnMouseWheel(abilityBook.abilities[1],1)
-check(abilityBook.abilities[1].name=='Ability 1','mouse wheel changes displayed abilities')
+check(abilityBook.abilityEditor:IsShown() and abilityBook.abilityScrollBar:IsShown(),'unlock restores editor and compact list')
+local viewport=abilityBook.abilityScroll
+viewport:SetVerticalScroll(40)
+controller:Refresh()
+check(viewport:GetVerticalScroll()==40 and abilityBook.abilities[4].parent==abilityBook.abilityBody,'scroll position survives refresh')
+check(-abilityBook.abilities[4].point[3]+abilityBook.abilities[4]:GetHeight()<=viewport:GetHeight()+40,'scrolling reaches the last row')
 journal.entries[42].abilities['Ability 4']=nil; controller:Refresh()
 check(not abilityBook.abilityScrollBar:IsShown(),'scrollbar hides when abilities fit again')
+check(viewport:GetVerticalScroll()==0,'removing the last overflow row resets the scroll position')
 journal.entries[42].abilities=savedAbilities; controller:Refresh()
 journal:SetEntryConfirmed(42,savedLock);controller:Refresh()
 local savedKills=journal.entries[42].kills
@@ -679,22 +678,23 @@ journal.entries[42].kills=savedKills; controller:Refresh()
 local damageBook=AzerothFieldbookBestiarySection
 local savedDamage=journal.entries[42].damage
 journal.entries[42].damage={}
-damageBook.damageScrollBar=CreateFrame('Frame')
-for level=1,5 do journal.entries[42].damage[level]={low=10,high=20,reports=1} end
+click('Damage')
+local damageBar=damageBook.damageScroll.ScrollBar
+for level=1,9 do journal.entries[42].damage[level]={low=10,high=20,reports=1} end
 controller:Refresh()
 for _, row in ipairs(damageBook.damageRows) do row.text.GetStringHeight=function() return 14 end end
 controller:Refresh()
-check(not damageBook.damageScrollBar:IsShown(),'five single-line damage rows need no scrollbar')
-journal.entries[42].damage[6]={low=10,high=20,reports=1}; controller:Refresh()
-check(damageBook.damageScrollBar:IsShown(),'six damage rows show scrollbar')
-journal.entries[42].damage[6]=nil
+check(not damageBar:IsShown(),'nine single-line damage rows need no scrollbar')
+journal.entries[42].damage[10]={low=10,high=20,reports=1}; controller:Refresh()
+check(damageBar:IsShown(),'ten damage rows show scrollbar')
+journal.entries[42].damage[10]=nil
 local text=damageBook.damageRows[1].text
-text.GetStringHeight=function() return 28 end
+text.GetStringHeight=function() return 42 end
 controller:Refresh()
-check(damageBook.damageScrollBar:IsShown(),'wrapped damage text counts toward overflow')
+check(damageBar:IsShown(),'wrapped damage text counts toward overflow')
 text.GetStringHeight=function() return 14 end
 controller:Refresh()
-check(not damageBook.damageScrollBar:IsShown(),'scrollbar hides again when content fits')
+check(not damageBar:IsShown(),'scrollbar hides again when content fits')
 journal.entries[42].damage=savedDamage; controller:Refresh()
 
 check(click('Delete'),'delete button opens confirmation')

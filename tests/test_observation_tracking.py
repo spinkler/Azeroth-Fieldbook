@@ -153,8 +153,8 @@ class ObservationTrackingTests(unittest.TestCase):
             end
             window:Open(42);local f=window:GetFrame();local toggle=f.trackingMode
             eq(toggle.text,'Tracking: Kills')
-            assert(toggle.point[2]>f.brightnessValue.point[2]+f.brightnessValue:GetWidth())
-            assert(toggle.point[2]+toggle:GetWidth()<=f:GetWidth()-18)
+            assert(toggle.point[1]=='TOPRIGHT' and toggle.point[2]==f)
+            assert(toggle.point[3]=='BOTTOMRIGHT' and toggle.point[5]<0)
             GameTooltip={SetOwner=function() end,SetText=function(_,t) tooltipTitle=t end,
                 AddLine=function(_,t) tooltipLine=t end,Show=function() end,Hide=function() end}
             toggle.scripts.OnEnter(toggle);eq(tooltipTitle,'Location tracking')
@@ -162,7 +162,7 @@ class ObservationTrackingTests(unittest.TestCase):
             toggle.scripts.OnClick()
             eq(toggle.text,'Tracking: Observations');eq(j:GetLocationTrackingMode(),'observations')
             assert(f.status.text:find('4 observation positions',1,true))
-            assert(f.legend.text:find('Cyan:',1,true))
+            assert(f.legend.text:find('Cyan',1,true))
             local triangles,edges,dots=0,0,0
             for _,o in ipairs(objects) do
                 if o.parent==f.map and o:IsShown() then

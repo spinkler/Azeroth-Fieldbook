@@ -251,8 +251,8 @@ class LocationGeometryTests(unittest.TestCase):
 class LocationsWindowTests(unittest.TestCase):
     def client(self, book=False):
         modules=['CreatureLocations.lua','LocationGeometry.lua','WindowFocus.lua','WindowPositions.lua','UIScale.lua',
-                 'BestiaryJournal.lua','CreatureLocationOverlay.lua','CreatureLocationsWindow.lua','FieldbookShell.lua']
-        if book: modules+=['Scrollbars.lua','ActionButtons.lua','FieldbookShell.lua','BestiaryPages.lua','BestiaryBook.lua']
+                 'BestiaryJournal.lua','CreatureLocationOverlay.lua','CreatureLocationsWindow.lua','FieldbookShell.lua','Scrollbars.lua']
+        if book: modules+=['ActionButtons.lua','BestiaryPages.lua','BestiaryBook.lua']
         lua=new_ui_client(modules)
         lua.execute(MAP_API)
         lua.execute('''
@@ -261,6 +261,7 @@ class LocationsWindowTests(unittest.TestCase):
                 local object=create(...)
                 if object.kind=='Texture' then
                     function object:SetTexture(id) self.textureID=id end
+                    function object:GetTexture() return self.textureID end
                     function object:SetColorTexture(...) self.rgba={...} end
                     function object:SetVertexColor(...) self.tint={...} end
                     function object:SetDesaturated(value) self.desaturated=value end
@@ -325,19 +326,23 @@ class LocationsWindowTests(unittest.TestCase):
             local locations=AzerothFieldbookCreatureLocations
             assert(not panel:IsShown() and shell.active=='bestiary')
             assert(AzerothFieldbookBestiarySection.titleHover.id==42 and locations:IsShown())
-            eq(locations.zoneButton:GetText(),'Other zone')
-            assert(locations.status:GetText():find('1 observation positions',1,true))
+            assert(AzerothFieldbookBestiarySection.dataTabs.locations.afbSelected)
+            assert(AzerothFieldbookBestiarySection.lootScroll:IsVisible())
+            eq(locations.activeZone.caption:GetText(),'Other zone')
+            eq(locations.status:GetText(),'1 observation position')
             assert(graph()==panel)
             clickName(panel.high)
             assert(AzerothFieldbookBestiarySection.titleHover.id==43 and locations:IsShown())
-            eq(locations.zoneButton:GetText(),'Other zone')
+            eq(locations.activeZone.caption:GetText(),'Other zone')
+            eq(locations.activeZone.zone.mapID,38)
+            assert(not locations.zoneButtons[2]:IsShown(),'Atlas resolves the name-only zone without repeating it')
             assert(not locations.empty:IsShown(),'Use the viewed map even without saved coordinates')
             graph()
             local bar=panel.plot.bars[6]
             bar.scripts.OnEnter(bar)
             clickName(panel.list.names)
             assert(AzerothFieldbookBestiarySection.titleHover.id==44 and locations:IsShown())
-            eq(locations.zoneButton:GetText(),'Other zone')
+            eq(locations.activeZone.caption:GetText(),'Other zone')
             graph();j.entries[43]=nil
             clickName(panel.high)
             assert(shell.active=='atlas','Do not open a deleted creature')
@@ -349,7 +354,7 @@ class LocationsWindowTests(unittest.TestCase):
             e.observationLocations=e.killLocations;e.killLocations={}
             window:Open(42);local f=window:GetFrame()
             eq(j:GetLocationTrackingMode(),'observations')
-            assert(f.status.text:find('1 observation positions',1,true))
+            eq(f.status.text,'1 observation position')
             f.trackingMode.scripts.OnClick();window:Refresh()
             eq(j:GetLocationTrackingMode(),'kills','manual selection survives refresh')
             window:Hide();window:Open(42)
@@ -357,7 +362,7 @@ class LocationsWindowTests(unittest.TestCase):
             ns.CreatureLocations.Record(e,{mapID=37,name='Test zone',point={x=1200,y=1000,seenAt=now}})
             window:Hide();window:Open(42)
             eq(j:GetLocationTrackingMode(),'kills','kill positions take precedence')
-            assert(f.status.text:find('1 mapped positions',1,true))
+            assert(f.status.text:find('1 mapped position •',1,true))
             local other=j:Ensure(43,false,'Observed creature')
             other.observationLocations=e.observationLocations
             window:SetCreature(43);eq(j:GetLocationTrackingMode(),'observations')
@@ -384,37 +389,370 @@ class LocationsWindowTests(unittest.TestCase):
             GetCursorPosition=function() return map:GetWidth()/2,map:GetHeight()/2 end
             C_Map.GetMapHighlightInfoAtPosition=function() return 123,nil,1,1,.4,.3,.2,.1 end
             map:UpdateRegionHighlight();assert(map.regionHighlight:IsShown())
-            map:Navigate('LeftButton');eq(f.zoneButton:GetText(),'Child','zoom in only one level')
+            map:Navigate('LeftButton');eq(f.activeZone.caption:GetText(),'Child','zoom in only one level')
+            assert(f.zoneButtons[2].zone.name=='Test zone','unrecorded map keeps recorded zones available')
             assert(not map.regionHighlight:IsShown())
-            map:Navigate('RightButton');eq(f.zoneButton:GetText(),'Test zone','recorded zone data reused')
-            map:Navigate('RightButton');eq(f.zoneButton:GetText(),'Continent')
-            map:Navigate('RightButton');eq(f.zoneButton:GetText(),'Continent','root stops navigation')
+            map:Navigate('RightButton');eq(f.activeZone.caption:GetText(),'Test zone','recorded zone data reused')
+            map:Navigate('RightButton');eq(f.activeZone.caption:GetText(),'Continent')
+            map:Navigate('RightButton');eq(f.activeZone.caption:GetText(),'Continent','root stops navigation')
             eq(j.revision,revision,'browsing never records locations')
             C_Map.GetMapHighlightInfoAtPosition=function() error('unavailable') end
             map:UpdateRegionHighlight();assert(not map.regionHighlight:IsShown())
             C_Map.GetMapInfoAtPosition=function() return {mapID=99,parentMapID=99,name='Cycle'} end
-            map:Navigate('LeftButton');eq(f.zoneButton:GetText(),'Continent')
+            map:Navigate('LeftButton');eq(f.activeZone.caption:GetText(),'Continent')
         """)
 
-    def test_zone_selector_pool_reuse_and_unavailable_map(self):
+    def test_direct_zone_buttons_scroll_reuse_and_unavailable_map(self):
         lua=self.client()
         lua.execute('''
             window:Open(42);f=window:GetFrame()
-            assert(f:IsShown() and not f.zoneName:IsShown() and f.zoneButton:IsShown())
+            assert(f:IsShown() and not f.zoneName and not f.zoneButton and not f.menu and not f.currentZone)
+            assert(f.zoneButtons[1]==f.activeZone and f.activeZone.selected:IsShown())
+            assert(f.currentMarker:IsVisible() and f.currentMarker.button==f.activeZone)
+            eq(f.activeZone.caption:GetText(),'Test zone')
+            assert(not f.zoneScroll.ScrollBar:IsShown())
             assert(f.status.text:find('1 approximate',1,true) and not f.empty:IsShown())
             local size=#objects;window:Refresh();window:Open(42);eq(#objects,size,'reuse textures and controls')
             for id=1,10 do ns.CreatureLocations.RememberMap(e,{mapID=id,name='Zone '..id}) end;j:Touch();window:Refresh()
-            assert(f.zoneButton:IsShown() and not f.zoneName:IsShown())
-            f.zoneButton.scripts.OnClick();assert(f.menu:IsShown())
-            f.menu.next.scripts.OnClick();assert(f.menu.previous.enabled)
-            local row=f.menu.rows[1];row.scripts.OnClick(row)
-            assert(not f.menu:IsShown() and f.zoneButton.text:find(row.zone.name,1,true))
+            assert(f.zoneScroll.ScrollBar:IsShown() and f.zoneBody:GetHeight()>f.zoneScroll:GetHeight())
+            local row=f.zoneButtons[11];row.scripts.OnClick(row)
+            assert(f.activeZone==row and row.selected:IsShown() and not f.zoneButtons[1].selected:IsShown())
+            assert(f.zoneScroll:GetVerticalScroll()>0)
             assert(not f.empty:IsShown())
-            eq(f.status.text,'No mapped kills. Locations are collected from credited kills.')
-            f.currentZone.scripts.OnClick();assert(f.status.text:find('1 approximate',1,true))
+            eq(f.status.text,'No mapped kills.')
+            assert(f.currentMarker.button==f.zoneButtons[1] and f.currentMarker.button~=row)
+            f.zoneButtons[1].scripts.OnClick(f.zoneButtons[1]);assert(f.status.text:find('1 approximate',1,true))
+            eq(f.zoneScroll:GetVerticalScroll(),0)
+            assert(f.activeZone==f.zoneButtons[1] and not row.selected:IsShown())
             C_Map.GetMapArtLayers=function() return secret end
             window:Open(42);assert(f.empty:IsShown() and f.empty.text:find('map unavailable',1,true))
-            j:DeleteEntry(42);window:Refresh();eq(f.zoneName.text,'No zones recorded')
+            assert(f.emptyGuide:IsShown() and not f.emptyGuide.text:find('40 yards',1,true))
+            j:DeleteEntry(42);window:Refresh()
+            assert(not f.activeZone and not f.zoneScroll.ScrollBar:IsShown())
+            assert(not f.currentMarker:IsShown() and not f.currentMarker.button)
+            for _,button in ipairs(f.zoneButtons) do assert(not button:IsShown() and not button.zone) end
+            eq(f.empty.text,'No locations recorded yet.')
+        ''')
+
+    def test_empty_map_explains_observation_requirements_until_a_zone_is_recorded(self):
+        lua=self.client(book=True)
+        lua.execute('''
+            local book=ns.CreateBestiaryBook(j)
+            book:OpenAtUnit('target')
+            e.locations={};e.killLocations=nil;e.observationLocations=nil;j:Touch()
+            AzerothFieldbookBestiarySection.dataTabs.locations.scripts.OnClick()
+            local f=AzerothFieldbookCreatureLocations
+            for i=1,2 do
+                eq(f.empty:GetText(),'No locations recorded yet.')
+                assert(f.empty:IsVisible() and f.emptyGuide:IsVisible() and f.expandButton:IsVisible())
+                assert(not f.brightness.panel:IsVisible() and not f.playerCoordinates:IsVisible())
+                for _,phrase in ipairs({'instances','target','mouse over','living','40 yards','out of combat',
+                    'seen it fighting','25 map checks','42 yards','zone borders'}) do
+                    assert(f.emptyGuide:GetText():find(phrase,1,true),phrase)
+                end
+                local bottom=-f.empty.point[5]+f.empty:GetStringHeight()+14+f.emptyGuide:GetStringHeight()
+                assert(bottom<=f.map:GetHeight())
+                f.expandButton.scripts.OnClick()
+                f.scripts.OnUpdate(f,0.3)
+            end
+            ns.CreatureLocations.RememberMap(e,{mapID=37,name='Test zone'},'observations')
+            j:Touch();book:Refresh()
+            assert(not f.empty:IsVisible() and not f.emptyGuide:IsVisible())
+            assert(f.brightness.panel:IsVisible() and f.playerCoordinates:IsVisible())
+        ''')
+
+    def test_current_zone_follows_player_without_switching_the_view_or_adding_zones(self):
+        lua=self.client()
+        lua.execute('''
+            local calls=0
+            function SetPortraitTexture(texture,unit)
+                assert(unit=='player')
+                calls=calls+1
+                texture:SetTexture(901)
+            end
+            ns.CreatureLocations.RememberMap(e,{mapID=38,name='Other zone'})
+            window:Open(42)
+            local f=window:GetFrame()
+            local other,here=unpack(f.zoneButtons)
+            local marker=f.currentMarker
+            eq(here.zone.mapID,37)
+            assert(f.activeZone==here and marker:IsVisible() and marker.button==here and marker.point[2]==here)
+            assert(marker.portrait:IsVisible() and not marker.star:IsShown() and not marker:IsMouseEnabled())
+            eq(marker.portrait.textureID,901)
+            assert(f.playerArrow.textureID:find('MinimapArrow',1,true))
+            assert(here.caption:GetWidth()+marker:GetWidth()<here:GetWidth())
+            local revision=j.revision
+            C_Map.GetMapInfo=function(id)
+                if id==39 then return {mapID=id,mapType=5,name='Town',parentMapID=38} end
+                return {mapID=id,mapType=3,name='Other zone'}
+            end
+            for _,id in ipairs({38,39,99,secret}) do
+                mapID=id;f.scripts.OnUpdate(f,0.51)
+                assert(f.activeZone==here and here.selected:IsShown() and marker.button~=here)
+                eq(marker:IsShown(),id==38 or id==39)
+                if marker:IsShown() then assert(marker.button==other and marker.point[2]==other) end
+                eq(#f.zoneButtons,2)
+            end
+            eq(calls,1,'moving the portrait reuses the existing player texture')
+            eq(j.revision,revision)
+        ''')
+
+    def test_current_zone_star_until_player_portrait_is_ready(self):
+        lua=self.client()
+        lua.execute('''
+            window:Open(42)
+            local marker=window:GetFrame().currentMarker
+            local function updated()
+                marker.scripts.OnEvent(marker,'UNIT_PORTRAIT_UPDATE','player')
+            end
+            assert(marker.star:IsVisible() and marker.star.textureID:find('RewardStar.png',1,true))
+            assert(not marker.portrait:IsShown())
+            function SetPortraitTexture(texture,unit) texture:SetTexture(902) end
+            updated()
+            assert(marker.portrait:IsVisible() and not marker.star:IsShown())
+            for _,setter in ipairs({function() end,function() error('loading') end,
+                function(t) t:SetTexture(secret) end}) do
+                SetPortraitTexture=setter
+                updated()
+                assert(marker.star:IsVisible() and not marker.portrait:IsShown())
+            end
+            function SetPortraitTexture(texture,unit) texture:SetTexture('Player portrait') end
+            updated()
+            assert(marker.portrait:IsVisible() and not marker.star:IsShown())
+        ''')
+
+    def test_direct_zone_buttons_disambiguate_maps_and_wrap_long_names(self):
+        lua=self.client()
+        lua.execute('''
+            local L=ns.CreatureLocations
+            L.RememberMap(e,{mapID=38,name='Test zone'},'observations')
+            L.RememberMap(e,{mapID=39,name='This zone has a name longer than the side panel'})
+            window:Open(42)
+            local f=window:GetFrame()
+            local first,second,third=unpack(f.zoneButtons)
+            assert(first.caption:GetText()~=second.caption:GetText())
+            assert(f.currentMarker.button==first and f.currentMarker.button~=second)
+            assert(third:GetHeight()>first:GetHeight() and third:GetHeight()>third.caption:GetStringHeight())
+            second.scripts.OnClick(second)
+            eq(f.activeZone.zone.mapID,38)
+            f.trackingMode.scripts.OnClick()
+            eq(f.activeZone.zone.mapID,38)
+            eq(f.activeZone.zone.data,e.observationLocations[38])
+            assert(f.status.point[2]==f.zoneScroll and f.legend.point[2]==f.status)
+        ''')
+
+    def test_expanded_map_keeps_the_index_and_redraws_the_selected_zone(self):
+        lua=self.client(book=True)
+        lua.execute('''
+            function GetPlayerFacing() return 0.8 end
+            local L=ns.CreatureLocations
+            L.Record(e,{mapID=38,name='Other zone',width=4000,height=3000,
+                point={x=2000,y=3000,seenAt=now}},'observations')
+            local book=ns.CreateBestiaryBook(j)
+            book:OpenAtUnit('target')
+            local b=AzerothFieldbookBestiarySection
+            b.dataTabs.locations.scripts.OnClick()
+            local f=AzerothFieldbookCreatureLocations
+            f.trackingMode.scripts.OnClick()
+            local other=f.zoneButtons[1]
+            other.scripts.OnClick(other)
+            mapID=38;mapName='Other zone'
+            local width,height=f.map:GetWidth(),f.map:GetHeight()
+            local arrow=f.expandButton.arrow
+            assert(arrow.textureID:find('Artwork',1,true) and arrow.textureID:find('MapExpandArrow.png',1,true))
+            eq(arrow:GetWidth(),16);eq(arrow:GetHeight(),16)
+            local dot
+            for _,child in ipairs(objects) do
+                if child.parent==f.map and child.location then dot=child end
+            end
+            assert(dot and dot:IsVisible())
+            local function checkMap()
+                eq(f.activeZone.zone.mapID,38)
+                assert(f.currentMarker:IsVisible() and f.currentMarker.button==other)
+                assert(f.map:IsVisible() and f.expandButton:IsVisible() and f.trackingMode:IsVisible())
+                assert(f.expandButton.parent==f.map and f.expandButton:GetFrameLevel()>f.map:GetFrameLevel())
+                local point=f.expandButton.point
+                assert(point[1]=='TOPRIGHT' and point[2]==f.map and point[3]=='TOPRIGHT' and point[4]<0 and point[5]<0)
+                eq(j:GetLocationTrackingMode(),'observations')
+                eq(j:GetBestiaryDataTab(),'locations')
+                assert(math.abs(f.map:GetWidth()/f.map:GetHeight()-1000/668)<0.00001)
+                eq(dot.point[4],0.2*f.map:GetWidth());eq(dot.point[5],-0.3*f.map:GetHeight())
+                eq(f.playerArrow.point[4],px*f.map:GetWidth());eq(f.playerArrow.point[5],-py*f.map:GetHeight())
+                assert(f.playerArrow:IsVisible() and f.brightness:IsVisible() and f.status:IsVisible())
+                assert(b.rows[1]:IsVisible() and b.search:IsVisible() and b.listFilterButton:IsVisible())
+                eq(arrow.texCoord[1],0);eq(arrow.texCoord[2],1)
+                eq(arrow.texCoord[3],f.expanded and 1 or 0)
+                eq(arrow.texCoord[4],f.expanded and 0 or 1)
+                local listBottom=-f.zoneScroll.point[3]+f.zoneScroll:GetHeight()
+                local statusTop=f.expanded and -f.status.point[3] or listBottom+12
+                assert(listBottom<=f:GetHeight())
+                assert(statusTop+f.status:GetStringHeight()+8+f.legend:GetStringHeight()<=f:GetHeight())
+                local first,second=unpack(f.zoneButtons)
+                eq(first.point[2],second.point[2])
+                assert(-second.point[3]>=-first.point[3]+first:GetHeight(),'zones form a vertical list')
+            end
+            local function toggle()
+                f.expandButton.scripts.OnClick(f.expandButton)
+                f.scripts.OnUpdate(f,0.3)
+            end
+            local revision=j.revision
+            toggle();checkMap()
+            assert(f.expanded and not f.creature,'the creature name is already in the header')
+            assert(f:GetWidth()>600 and f.map:GetWidth()>width*1.4 and f.map:GetHeight()>height*1.4)
+            local function checkHeader(id)
+                assert(b.title:IsVisible() and b.titleHover.id==id and b.portraitFrame:IsVisible())
+                assert(b.summaryArea:IsVisible() and b.killCount:IsVisible())
+                assert(b.creatureNotesButton:IsVisible() and not b.rumoursButton:IsShown())
+                local x,y=b.dataArea.point[2]+f.point[4],b.dataArea.point[3]+f.point[5]
+                assert(f.point[2]==b.dataArea and x>306 and x+f:GetWidth()<=b:GetWidth())
+                eq(y,b.modelBorder.point[3],'map starts at the model')
+                eq(y,b.lootBorder.point[3],'map starts at the loot panel')
+                eq(f:GetHeight()-y,b.dataArea:GetHeight()-b.dataArea.point[3],'preserve footer')
+                assert(-b.detail.point[3]-y>=-b.summaryArea.point[3]+b.summaryArea:GetHeight()+5)
+                assert(not b.lootScroll:IsVisible() and not b.modelBorder:IsVisible())
+                assert(not b.confirm:IsVisible() and not b.dataTabs.locations:IsVisible())
+            end
+            checkHeader(42)
+            eq(-f.zoneScroll.point[3],12+f.paper:GetHeight())
+            assert(f.status.point[2]>f.zoneScroll:GetWidth() and f.legend.point[2]==f.status)
+            toggle();checkMap()
+            assert(not f.expanded and b.lootScroll:IsVisible() and b.confirm:IsVisible() and b.title:IsVisible())
+            eq(f.point[2],b.dataArea)
+            eq(f.zoneScroll.point[3],f.paper.point[3],'first zone aligns with the terrain')
+            eq(f.paper.point[3],0,'no space reserved for a header')
+            eq(f.map:GetWidth(),width);eq(f.map:GetHeight(),height)
+            assert(f.zoneScroll.point[2]>=width and b.dataTabs.locations.afbSelected)
+            local objectsBefore=#objects
+            toggle();toggle();eq(#objects,objectsBefore,'resizing reuses map and zone controls')
+            eq(j.revision,revision,'resizing only changes presentation')
+            toggle()
+            local named=j:Ensure(43,false,'Another creature')
+            for i=1,10 do named.locations['Unresolved zone '..i]=true end
+            book:Refresh()
+            checkHeader(42)
+            local row=b.rows[1].id==43 and b.rows[1] or b.rows[2]
+            row.scripts.OnClick(row)
+            assert(f.expanded and f:IsVisible() and f.empty:IsVisible() and not dot:IsVisible())
+            assert(b.detail.point[3]<0,'a long summary moves the whole map down')
+            checkHeader(43)
+            toggle()
+            assert(b.title:IsVisible() and b.modelBorder:IsVisible() and b.titleHover.id==43)
+        ''')
+
+    def test_map_resize_eases_reverses_and_resets_without_rebuilding_each_frame(self):
+        lua=self.client(book=True)
+        lua.execute('''
+            function GetPlayerFacing() return 1.2 end
+            local book=ns.CreateBestiaryBook(j)
+            book:OpenAtUnit('target')
+            local b=AzerothFieldbookBestiarySection
+            b.dataTabs.locations.scripts.OnClick()
+            local f=AzerothFieldbookCreatureLocations
+            local draw,redraws=C_Map.GetMapArtLayerTextures,0
+            C_Map.GetMapArtLayerTextures=function(...) redraws=redraws+1;return draw(...) end
+            local dot
+            for _,o in ipairs(objects) do if o.parent==f.map and o.location then dot=o end end
+            local function width() return f.map:GetWidth()*f.map:GetScale() end
+            local function tick(dt) f.scripts.OnUpdate(f,dt) end
+            local function click() f.expandButton.scripts.OnClick() end
+            local function near(x,y) assert(math.abs(x-y)<0.0001) end
+            local function settled()
+                eq(f.map:GetScale(),1);eq(f.expandButton:GetScale(),1)
+                eq(f.paper.point[2],0);eq(f.paper.point[3],0)
+                eq(f.zoneScroll.alpha,1);eq(f.legend.alpha,1);eq(b.detail.alpha,1)
+            end
+            local initial,prior,priorY=width(),width(),0
+            local firstStep,middleStep
+            local count=#objects
+            click()
+            for i=1,24 do
+                tick(0.01)
+                local y=f.point[5]+f.paper.point[3]
+                assert(width()>prior and y>priorY,'continuous travel, including when the layout changes')
+                if i==1 then firstStep=width()-prior end
+                if i==12 then middleStep=width()-prior;near(f.zoneScroll.alpha,0) end
+                assert(b.title:IsVisible() and b.summaryArea:IsVisible() and f.trackingMode:IsVisible())
+                assert(dot:IsVisible() and f.playerArrow:IsVisible())
+                near(dot.point[4]*f.map:GetScale(),width()*0.1)
+                near(f.playerArrow.point[4]*f.map:GetScale(),width()*px)
+                near(f.playerArrow:GetWidth()*f.map:GetScale(),27)
+                near(f.expandButton:GetScale()*f.map:GetScale(),1)
+                prior,priorY=width(),y
+            end
+            tick(0.01);settled()
+            assert(f.expanded and middleStep>firstStep*3)
+            eq(redraws,1);eq(#objects,count)
+            local full=width()
+            click();tick(0.07)
+            local partial=width()
+            assert(partial>initial and partial<full and f.zoneScroll.alpha<1)
+            click();near(width(),partial);tick(0.015)
+            assert(width()>partial and width()<full,'reverse from the current position')
+            tick(0.3);settled();near(width(),full)
+            eq(redraws,1,'a reversal before the halfway point reuses the layout')
+            click();tick(0.19)
+            assert(b.detail.alpha>0 and b.detail.alpha<1)
+            b.dataTabs.damage.scripts.OnClick()
+            assert(b.damagePanel:IsVisible() and not f:IsVisible())
+            b.dataTabs.locations.scripts.OnClick()
+            tick(0.3);settled();near(width(),initial)
+            assert(not f.expanded and b.lootScroll:IsVisible())
+        ''')
+
+    def test_long_zone_list_keeps_the_selection_visible_in_both_sizes(self):
+        lua=self.client(book=True)
+        lua.execute('''
+            for i=1,15 do ns.CreatureLocations.RememberMap(e,{mapID=100+i,name='Zone '..i}) end
+            local book=ns.CreateBestiaryBook(j)
+            book:OpenAtUnit('target')
+            AzerothFieldbookBestiarySection.dataTabs.locations.scripts.OnClick()
+            local f=AzerothFieldbookCreatureLocations
+            local last=f.zoneButtons[16]
+            last.scripts.OnClick(last)
+            for i=1,3 do
+                local scroll=f.zoneScroll
+                assert(scroll.ScrollBar:IsVisible() and f.activeZone==last)
+                assert(last.top>=scroll:GetVerticalScroll())
+                assert(last.top+last:GetHeight()<=scroll:GetVerticalScroll()+scroll:GetHeight())
+                for index,button in ipairs(f.zoneButtons) do
+                    eq(button.point[2],0)
+                    if index>1 then
+                        local previous=f.zoneButtons[index-1]
+                        assert(button.top>previous.top+previous:GetHeight())
+                    end
+                end
+                f.expandButton.scripts.OnClick()
+                f.scripts.OnUpdate(f,0.3)
+            end
+            f.zoneButtons[1].scripts.OnClick(f.zoneButtons[1])
+            eq(f.zoneScroll:GetVerticalScroll(),0)
+            eq(f.activeZone.zone.mapID,37)
+        ''')
+
+    def test_expanded_map_fits_square_and_wide_art_above_the_footer(self):
+        lua=self.client(book=True)
+        lua.execute('''
+            local side=768
+            C_Map.GetMapArtLayers=function()
+                return {{layerWidth=768,layerHeight=side,tileWidth=256,tileHeight=256}}
+            end
+            local book=ns.CreateBestiaryBook(j)
+            book:OpenAtUnit('target')
+            local b=AzerothFieldbookBestiarySection
+            b.dataTabs.locations.scripts.OnClick()
+            local f=AzerothFieldbookCreatureLocations
+            f.expandButton.scripts.OnClick()
+            f.scripts.OnUpdate(f,0.3)
+            eq(f.map:GetWidth(),f.map:GetHeight())
+            assert(f.map:GetHeight()>f:GetWidth()*2/3)
+            assert(f:GetHeight()+f.zoneScroll.point[3]>=4*f.zoneButtons[1]:GetHeight())
+            side=384
+            f.scripts.OnEvent(f,'MAP_EXPLORATION_UPDATED')
+            eq(f.map:GetWidth(),f:GetWidth())
+            eq(f.map:GetHeight(),f:GetWidth()/2)
+            assert(-f.zoneScroll.point[3]>=f.map:GetHeight()+12)
+            b.dataTabs.offenses.scripts.OnClick()
+            assert(not f:IsVisible() and not f.expanded and b.offensePicker:IsVisible() and b.lootScroll:IsVisible())
         ''')
 
     def test_player_arrow_tracks_position_facing_and_hides_when_unavailable(self):
@@ -449,20 +787,21 @@ class LocationsWindowTests(unittest.TestCase):
             book=ns.CreateBestiaryBook(j);book:OpenAtUnit('target')
             local content=AzerothFieldbookBestiarySection
             assert(content.creatureLocationsButton.enabled)
-            eq(content.creatureLocationsButton.point[2],content)
+            eq(content.creatureLocationsButton.parent,content.detail)
             content.creatureLocationsButton.scripts.OnClick()
             local map=AzerothFieldbookCreatureLocations
-            map.scripts.OnShow(map) -- The mock's Show omits native OnShow dispatch.
-            assert(map:IsShown() and content.creatureLocationsButton.afbSelected)
-            eq(map:GetWidth(),603);eq(map:GetHeight(),583)
-            eq(map.point[1],'TOPLEFT');eq(map.point[2],content.detail)
-            eq(map.point[3],'TOPLEFT');eq(map.point[4],333);eq(map.point[5],-131)
-            eq(map.point[4]-309,960-map.point[4]-map:GetWidth(),"balanced panel margins")
-            assert(map.zoneButton.arrow and map.zoneButton.arrowShadow)
-            assert(map.map:GetWidth()<=558 and map.map:GetHeight()<=372)
-            content:Hide();assert(not map:IsShown() and not content.creatureLocationsButton.afbSelected)
-            content:Show();content.creatureLocationsButton.scripts.OnClick();assert(map:IsShown())
-            content.creatureLocationsButton.scripts.OnClick();assert(not map:IsShown())
+            assert(map:IsVisible() and content.creatureLocationsButton.afbSelected)
+            eq(map:GetWidth(),content.dataArea:GetWidth());eq(map:GetHeight(),content.dataArea:GetHeight())
+            eq(map.point[1],'TOPLEFT');eq(map.point[2],content.dataArea)
+            eq(map.point[3],'TOPLEFT');eq(map.point[4],0);eq(map.point[5],0)
+            assert(map.expandButton.arrow and map.expandButton:IsVisible())
+            assert(map.map:GetWidth()>390 and map.map:GetWidth()+12<=map.zoneScroll.point[2])
+            assert(map.map:GetHeight()>260 and map.map:GetHeight()<=map:GetHeight())
+            assert(content.modelBorder:IsVisible() and content.lootScroll:IsVisible())
+            content:Hide();assert(not map:IsVisible())
+            content:Show();assert(map:IsVisible() and content.creatureLocationsButton.afbSelected)
+            content.creatureLocationsButton.scripts.OnClick();assert(map:IsShown(),'active tab remains open')
+            content.dataTabs.abilities.scripts.OnClick();assert(not map:IsShown())
         ''')
 
     def test_three_nearby_kills_replace_dots_with_translucent_triangle(self):
@@ -538,8 +877,7 @@ class LocationsWindowTests(unittest.TestCase):
             assert(f.paper.textureID:find('ParchmentBook.png',1,true))
             j:SetBackgroundBrightness(1.2);window:Refresh()
             eq(f.paper.tint[1],0.504*1.2*0.34);eq(f.paper.tint[3],f.paper.tint[1])
-            assert(f.paper.desaturated and f.menu.paper.desaturated)
-            eq(f.menu.paper.tint[1],f.paper.tint[1])
+            assert(f.paper.desaturated)
             local glows,fillCount=0,0
             for _,o in ipairs(objects) do
                 if o.vertices and o:IsShown() then

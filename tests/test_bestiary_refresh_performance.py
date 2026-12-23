@@ -42,10 +42,11 @@ class BestiaryRefreshTests(unittest.TestCase):
             tick()
             print(('919 creatures, one drop: %d list rebuilds, %d totals reads, %d other-creature metadata reads'):format(lists,counts,otherReads))
             eq(lists,0);eq(counts,0);eq(otherReads,0)
-            eq(section.lootRows[1].itemID,100);assert(section.damageHeading:GetText():find('1 observed corpses',1,true))
+            eq(section.lootRows[1].itemID,100);eq(section.lootHeading:GetText(),'Loot · 1 observed corpse')
+            eq(section.lootRows[1].stats:GetText(),'1 item · 1/1 corpse · 100.0%')
             eq(reads,1,'one lookup supplies the name, icon and quality')
-            local layouts,updateBar=0,section.damageScroll.RefreshScrollBar
-            section.damageScroll.RefreshScrollBar=function(self) layouts=layouts+1;return updateBar(self) end
+            local layouts,updateBar=0,section.lootScroll.RefreshScrollBar
+            section.lootScroll.RefreshScrollBar=function(self) layouts=layouts+1;return updateBar(self) end
             guid='Creature-0-1-2-3-42-124';loot();tick()
             eq(reads,1,'new quantities reuse the displayed item metadata')
             eq(layouts,0,'count changes only update the displayed statistics')
@@ -99,12 +100,12 @@ class BestiaryRefreshTests(unittest.TestCase):
             event('UNIT_SPELLCAST_SUCCEEDED','player','Cast-1',921);tick()
             assert(section.pickpocketButton:IsShown() and not section.pickpocketMode)
             section.pickpocketButton.scripts.OnClick(section.pickpocketButton)
-            assert(section.damageHeading:GetText():find('1 observed picks',1,true))
+            eq(section.lootHeading:GetText(),'Pickpocket Loot · 1 observed pick')
             local list,lists=j.List,0
             j.List=function(self,...) lists=lists+1;return list(self,...) end
             event('LOOT_READY');event('LOOT_OPENED');tick()
             eq(section.lootRows[1].itemID,202)
-            assert(section.lootRows[1].stats:GetText():find('2 items · 1/1 picks',1,true))
+            eq(section.lootRows[1].stats:GetText(),'2 items · 1/1 pick · 100.0%')
             eq(lists,0);eq(section.rows[1].id,nil)
         ''')
 

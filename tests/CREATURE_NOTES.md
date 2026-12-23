@@ -22,11 +22,10 @@
 7. Reset the Bestiary: notes must clear with their creature entries, including
    any currently open notes window. Verify long notes scroll and the ten-row
    expanded window fits on screen.
-8. Lock a creature. Ability editors, review controls, Offenses, Defenses,
-   Behaviour, Choose effects and damage recording must be disabled and dimmed.
-   Open editors must close. Automatic observations and metadata must not
-   change its saved entry. Kill progress continues while locked. Unlocking restores editing. ID Logs and Notes remain
-   editable in both states.
+8. Lock a creature. Check that all six tabs remain readable and that the ability
+   and damage editors close. Manual trait changes, ability review and damage
+   recording should be disabled. Unlocking restores editing. Kill progress
+   continues while locked. ID Logs and Notes remain editable in both states.
 
 Automated tests cover persistence, isolation, limits, invalid/secret inputs,
 row removal, switching, tooltip options and reset. In-game rendering and native

@@ -60,6 +60,31 @@ def settings_client(saved="{version=1}"):
 
 
 class AddonSettingsTests(unittest.TestCase):
+    def test_default_abilities_without_locations_in_both_journals_menus(self):
+        lua = settings_client()
+        lua.execute("""
+            local journals=openPage('Journals')
+            local book=openBookOptions()
+            assert(not book.defaultAbilitiesWithoutLocations:IsShown())
+            book.tabs.Journals.scripts.OnClick()
+            local check=book.defaultAbilitiesWithoutLocations
+            local native=journals.defaultAbilitiesWithoutLocations
+            assert(check:IsShown() and check:GetChecked() and native:GetChecked())
+            click(native,false)
+            assert(not check:GetChecked() and AzerothFieldbookDB.defaultAbilitiesWithoutLocations==false)
+            click(check,true)
+            assert(native:GetChecked() and AzerothFieldbookDB.defaultAbilitiesWithoutLocations==true)
+            book.tabs.Data.scripts.OnClick()
+            assert(not check:IsShown())
+        """)
+        lua = settings_client("{version=1,defaultAbilitiesWithoutLocations=false}")
+        lua.execute("""
+            local check=openPage('Journals').defaultAbilitiesWithoutLocations
+            assert(not check:GetChecked())
+            StaticPopupDialogs.AZEROTHFIELDBOOK_BESTIARY_RESET_CONFIRM.OnAccept()
+            assert(check:GetChecked())
+        """)
+
     def test_world_map_gathering_icons_are_opt_in_and_shared_by_both_menus(self):
         lua = settings_client()
         lua.execute("""

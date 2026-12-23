@@ -112,8 +112,8 @@ quantities from retained loot or from the source total when every occurrence
 shares one recorded spot. For waters with unplaced fish, the tooltip also gives
 the full water total and the quantity lacking individual locations.
 
-The Catches zone dropdown uses the Bestiary Locations menu's paged zone buttons
-for recorded catch zones across the active knowledge and source filters.
+The Catches zone dropdown uses paged buttons for recorded catch zones
+across the active knowledge and source filters.
 Selecting an item narrows the menu to that item's zones. A zone-only record
 remains selectable. The adjacent Current Zone button appears only when the
 player's current zone is in that list and switches the map to it. Reports can

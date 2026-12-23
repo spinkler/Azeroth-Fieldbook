@@ -1,4 +1,4 @@
-# Azeroth Fieldbook 0.56.1 (Pre-1.0)
+# Azeroth Fieldbook 0.57.0 (Pre-1.0)
 
 Bestiary Options includes a master AFB tooltip switch (on by default) and separate
 spell observation/ID chat feedback (off by default). Player debuffs and Loss of
@@ -597,15 +597,15 @@ windows. The book and its dialogs can be dragged and are clamped to the screen.
 Dragged windows remember their position per character across reloads and game
 sessions. Untouched dialogs retain their book-relative defaults instead of saving
 screen coordinates when closed. Full reset clears saved positions along with other settings.
-Initial positions sit beside the book: damage observation, Help/Options and ID
-Logs and Notes start on the right; observation panels sit below damage and
-Rumours below ID Logs. Locations starts on the left, with Ranks beneath it and
+Help, Options and Creature Notes start to the right of the book. The Bestiary
+shows damage observations below the portrait and Rumours in the loot panel.
+The Locations filter starts on the left, with Ranks beneath it and
 their right edges aligned. The narrower Share window starts on the right with
 its bottom edge aligned to the book. Default dialogs follow the book and stay
 inside the screen; restored positions are clamped for the current screen size.
 The default-on **Always attempt to anchor to main window** option rechecks even
-saved positions on opening. Damage, offense, defense, behaviour and effect panels
-prefer the book's right edge, then the right edge of the next window. Filters
+saved positions on opening. The effect picker prefers the book's right edge,
+then the right edge of the next window. Filters
 prefer the book's left edge, then its bottom, then the left of another window.
 Help and Options prefer the book's right edge, then its left. Disabling the option
 retains saved positions unless overlap or screen bounds require adjustment.
@@ -710,9 +710,8 @@ Current settings, Event log and active offers remain intact. Knowledge history i
 combined without repeating credited milestones or refunding spent knowledge.
 Restores are available outside combat and need no reload to take effect.
 
-**Filter: Locations** fits its content up to 15 rows, then scrolls using the same
-parchment scrollbar styling as Help and Options. **Filter: Rank** and **Observed
-offenses** use compact windows with comfortably spaced controls.
+Use the Bestiary filter menu to narrow the list by creature type, pending review,
+location or rank. Long location lists scroll within the menu.
 
 ## World map drawer
 
@@ -755,15 +754,57 @@ The parchment follows **Dark Mode** and **Background brightness**.
 Reopening the same zone restores your search, filters, scroll position and
 selected overlay. Left-click the active map button again to close the drawer.
 
-**Locations**, beside **Notes**, opens the selected creature's zone map.
-It starts at the book's right edge with aligned tops and follows **Always attempt
-to anchor to main window**. Its greyscale parchment and zone dropdown stay 66% darker than UI background
-brightness; the separate map slider changes only terrain brightness.
-A single known zone appears as a heading; multiple zones use a dropdown. The map
-uses the client's own artwork and explored terrain. Previously saved kill
-locations remain available; kill totals cannot recover missing coordinates.
+Select a creature in the book to see its portrait and **Loot** side by side.
+Five standard drops fit at once. Scroll for more, hover over an item to see its
+tooltip or use the funnel to filter by quality. Right-click the funnel to reset
+the filter. **Pickpocket Loot** appears in the header for creatures with recorded
+picks. Click it again to return to corpse drops.
 
-The **Tracking: Kills / Observations** button at the bottom of Locations switches
+Each drop shows the total quantity, the number of corpses containing that item
+and the observed percentage. The sample includes readable loot sources with
+money only. The Bestiary skips empty or unavailable loot and remembers the 128
+most recent corpses per creature across openings and reloads. **Skinning**
+groups leatherworking materials after other drops by item category. This keeps
+older records and rates intact even when the original loot method is unknown.
+
+The six tabs below the portrait leave the loot list in place. **Locations** is
+the leftmost tab. **Recorded Abilities** opens by default. The Bestiary remembers
+each character's last tab across creatures, book closures and UI reloads.
+If you last selected **Locations**, creatures with no recorded zones open on
+**Recorded Abilities**. The next creature with a known zone opens on **Locations**.
+You can still open an empty map manually. To turn off this default, uncheck
+**Default to Recorded Abilities for creatures with no locations** under
+**Options → Journals → Bestiary tabs**.
+
+Spell ID window shortcuts and spell reviews from **Combat Log** open
+**Recorded Abilities** with the editor expanded for editable creatures.
+Your usual tab stays saved. On a locked entry, unlock the creature to make changes.
+
+**Offenses**, **Defenses** and **Behaviour** show recorded traits.
+Use **Damage** to review ranges by creature level. Click a range to inspect
+individual observations. WoW limits access to individual hits and its damage
+meter reports totals. Check your combat log, then use **Record damage taken**
+to enter the smallest and largest hits you took from that creature.
+Locked entries remain readable. Unlock a personally encountered creature to edit it.
+
+In **Locations**, click a zone beside the map. Gold highlights the selected zone.
+Your character's portrait marks the current zone when it appears in the list.
+A small gold star takes its place while the portrait loads. The arrow on the
+map shows your position and facing.
+Changing zones while browsing leaves your selected map open.
+Scroll the buttons to see more zones. Click the arrow in the top-right corner
+of the map to expand it up to the top of the model and loot panels. The
+creature's portrait, name, summary and header controls stay visible as you
+browse the index. The vertical zone list moves below the map with the legend
+beside it. Click the down arrow to restore the model and loot. The map
+animates between sizes. Click the arrow again during the transition to
+reverse it. **Rumours** and **Pickpocket Loot** restore the loot panel
+when you open them from the expanded view.
+Reopening the book restores the compact view. The map uses the client's artwork
+and explored terrain. Previously saved
+kill locations remain available. Kill totals alone cannot recover missing coordinates.
+
+The **Tracking: Kills / Observations** button beside **Combat Log** switches
 between violet kill positions and cyan observer positions, each with a bright
 border. Kills count toward credit and rewards without recording locations.
 Nearby target and mouseover observations add zone names and cyan player-position points
@@ -818,7 +859,7 @@ Historical violet kill points may contain readable creature coordinates or an
 
 One or two distinct positions remain dots. Three or more nearby positions can
 form translucent triangles with a soft glow around their outer
-boundary, with every edge limited to **180 yards**. The window's **Map brightness**
+boundary, with every edge limited to **180 yards**. The map's **Map brightness**
 slider adjusts only the terrain underneath (20–100%, default 80%); markers and
 areas retain their brightness. This preference is shared by all Fieldbook maps and saved per character.
 Distant groups and isolated points stay separate; points in a straight line
@@ -830,9 +871,8 @@ Maps without a readable yard scale display dots only.
 Location history follows the active account/character Bestiary, is included in
 backups, and is removed with its creature entry. It is not sent in shared reports.
 Older zone names use the client's map hierarchy when the name is unique. An
-ambiguous or unavailable map may need another observation in that zone. Close
-with Escape or the window's X; closing
-the Bestiary also closes its Locations window.
+ambiguous or unavailable map may need another observation in that zone.
+Select another data tab to leave the map.
 
 **Account-wide tracking** has an individual checkbox for each journal under **Options > Data**:
 Bestiary, Gatherer's Compendium, Traveller’s Atlas, Angler’s Almanac,
@@ -1194,10 +1234,9 @@ credited milestones and spending survive deletion, so deleting and rediscovering
 an entry cannot repeatedly earn its knowledge. Ability effects include
 school-specific resistance and immunity tags, plus effect immunities including
 Fear, Polymorph, Bleed, Stun, Root, Snare, Silence, Interrupt, Poison and Disease.
-Use **Defenses → Effect immunities** to open the checkbox dropdown and record
-or remove an immunity you have observed. The main window keeps school defenses
-visible. Burning Fire-damage effects use the existing **Fire → Immune** checkbox;
-there is no separate generic Burn entry.
+The **Defenses** tab shows **Effect immunities** alongside school resistances
+and immunities. Check or clear an effect to update your observations. Use
+**Fire → Immune** for immunity to Fire damage from burning effects.
 
 **Options → Expected immunities → Show expected immunities** defaults to OFF.
 This is optional type-based guidance, not knowledge your character has observed.
@@ -1368,14 +1407,13 @@ saved locally when shared reports arrive or source names are displayed, keeping
 their colours after logout or reload. Unknown classes are filled in when later
 observed; until then they stay grey, as does the Shared by
 label. Received reports never supply class identity. Local names
-and creature types win conflicts. A locked page retains its displayed basics;
-additional reports remain available in Rumours and after unlocking.
+and creature types win conflicts. A locked page retains its displayed basics.
+Unlock it to include additional shared information in the summary.
 
-Beast pages include **Known Beast Lore** below the creature viewer, alongside
-Offenses, Defenses and Behaviour. Click it to
-replace Recorded abilities with the lore view below the horizontal divider.
-Click the button again to restore Recorded abilities. The lore view is available
-even on locked entries. Casting Beast Lore on an identified
+**Known Beast Lore** appears in a beast's header once you record or receive
+lore for it. Click to read the record below the tabs. Click again to return
+to the previous tab.
+Locked entries also show Beast Lore. Casting Beast Lore on an identified
 target or mouseover records the public native tooltip's revealed fields in a
 scrollable box: damage, health, armour, resistances, diet, tameability, abilities
 and other revealed text where the client provides it. The record includes the
@@ -1395,16 +1433,13 @@ take precedence over received lore. Sender provenance comes from the message
 transport; addon messages cannot independently authenticate another client's
 observation. Lore survives reloads, account migration and backup/restore.
 
-The Beast Lore button uses the row above the creature viewer; the rest of the
-page and all non-beast layouts retain their positions. Beast Lore progression
-rewards remain future work. See [in-game checks](tests/BEAST_LORE.md)
+Beast Lore progression rewards remain future work. See [in-game checks](tests/BEAST_LORE.md)
 for the capture and delivery checks still required on the live Forever client.
 
-Click **Rumours** between the kill counter and **Notes** to open a
-separate window for the selected creature. Click it again to close the window.
-It uses the book's parchment, brightness and scale settings, with dragging,
-screen clamping, a top-right Close button, Escape and a bounded scrolling list.
-Creature Notes keeps its own ID Logs and Notes.
+The green **Rumours** button appears beside **Notes** only while the creature
+has unverified claims. Click it to review them in the loot panel. Click again
+to return to loot. Verifying or rejecting the last claim restores loot
+automatically and gives the creature's name more room.
 
 Every received claim starts unverified and is attributed to the actual sender's
 full character name, including any surname. Hover a row for its source details.
@@ -1419,8 +1454,8 @@ matching rumours, across senders. Ability matching uses the name (ignoring case
 and extra spaces) or a shared spell ID. Reports of facts already in your journal
 do not add new rumours. **x** rejects a rumour and remembers that decision.
 A later report of the same claim shows **Previously rejected** in the incoming
-offer and the Rumours list, even from another sender. Shared basic reports are
-also listed there so conflicting or locked information remains inspectable.
+offer and the Rumours list, even from another sender. While reviewing rumours,
+scroll down to inspect shared basic reports, including those on locked entries.
 
 Receiving and rumour edits award **zero** knowledge. A later genuine encounter can
 still earn the first personal discovery and previously uncredited levels/zones,
@@ -1447,8 +1482,6 @@ The account-wide Text size slider offers seven one-point steps from -3 to +3,
 centred on Default (the existing fonts at 100% UI scale). It preserves the
 relative sizes of headings and body text. Choose **Apply / reload** to apply it;
 **Default** restores the original text sizes. UI scale remains independent.
-Offenses, Defenses and Behaviour share a position and replace
-one another by default; disable that option to keep multiple windows open.
 Knowledge award chat messages are enabled by default and can be disabled. Discoveries
 and their knowledge awards share one Bestiary announcement, using the creature's
 resolved name and observed type, level and location; unavailable details are
@@ -1466,15 +1499,13 @@ identity, timestamps or storage limits. The recipient's Event log records the
 reason, including local validation details. Rejection before acceptance spends no
 Knowledge. Both players need the updated build for these diagnostic replies.
 
-The creature list displays sixteen rows down to Previous/Next, with a scrollbar
-in a reserved gutter when more entries match. Its track is 70% transparent.
-Green creature names indicate outstanding rumours, including on a selected page;
-verifying or rejecting the last rumour restores the usual name colour. The grey
-legend beneath the list explains the green indicator and review asterisk.
-The Rumours window sizes its width to the report text, wrapping long lines at a
-comfortable maximum. Each rumour starts with a green verify tick, then a reject
-cross, then its text. It fits up to four rumours and their shared basic
-information before scrolling longer lists; subtle dividers separate records.
+The creature list shows up to 18 entries at once. An asterisk marks an
+**unlocked** entry. The **Pending** filter includes unlocked entries and any
+creature with a pending ability, even after a manual or automatic lock.
+Green names indicate outstanding rumours. Select **Rumours** to review shared
+information in the loot panel. Use the green tick to verify a claim or the
+cross to reject it. Longer reports scroll within the panel. Click **Rumours**
+again to return to the loot list.
 
 The Bestiary preview first tries a matching live target or mouseover, preserving
 that individual's appearance rather than choosing a model from the creature ID.
@@ -1492,9 +1523,11 @@ A separate movable **Last observed spell IDs** window has up to four enemy-cast
 slots, including channels and identifiable instant casts. It initially shows one
 live slot, which updates with each new cast. **Left-click** that row or its
 portrait to pin it; the next cast uses another slot. Pinned rows show **[Pinned]**
-and remain until removed. Left-click an already pinned row or portrait to open its captured creature in the Bestiary. **Right-click** first unpins a pinned row and restarts its timer; a second right-click removes it. If all four
-are pinned, new casts are ignored until you clear a slot. **Ctrl+Click** a cast
-row or portrait opens its captured creature's Bestiary page without pinning it.
+and remain until removed. Left-click an already pinned row or portrait to open
+the captured creature's ability editor. **Right-click** once to unpin a row and
+restart its timer. Right-click again to remove it. If all four are pinned, new
+casts are ignored until you clear a slot. **Ctrl+Click** a cast row or portrait
+to open the same editor without pinning it.
 Under **Key Bindings > Azeroth Fieldbook**, assign **Pin latest enemy cast** to
 pin the live slot and **Unpin last pinned enemy cast** to remove the most recent
 pin while leaving the live slot intact. Neither action has a default key.
@@ -1526,16 +1559,27 @@ Small clickable portraits identify eligible creatures captured with each row:
   shows your captured target with an explicit unverified-caster explanation.
 - **Loss of Control on you** shows its verified NPC caster, including after the
   ability has been automatically recorded. Left-click a recorded row or its
-  portrait to open that creature's Bestiary page.
+  portrait to open that creature's ability editor.
 
 Hover to review the captured creature and available controls. Cast portraits use
-the pin action described above; enter their displayed IDs in the Bestiary to
-record them. Clicking a buff, debuff or Loss of Control portrait manually confirms
+the pin action described above. Clicking a buff, debuff or Loss of Control portrait manually confirms
 the readable spell for its creature when it has not already been saved. A successful
-assignment shows **Saved:** and a green rim; left-clicking its portrait again opens
-the creature's Bestiary page.
-**Ctrl+Click** a portrait to open that captured creature's Bestiary entry without
+assignment shows **Saved:** and a green rim. Left-clicking its portrait again opens
+the creature's ability editor.
+**Ctrl+Click** a portrait to open the captured creature's ability editor without
 assigning the spell. This also works on saved rows and restricted spell IDs.
+
+Outside combat, opening the editor from the **Spell ID window** automatically
+resolves readable IDs. Check the spell name and click **Confirm** to save.
+If you're in combat or WoW can't load the spell yet, the ID stays in the field.
+Use **Resolve** when the spell is available outside combat. If WoW restricts
+the ID, the field gets keyboard focus so you can type the displayed number.
+
+Another shortcut can replace a previous suggestion, including a link the
+editor resolved automatically. The editor keeps references you typed or
+resolved manually. Clear the field and click the shortcut again to use a
+different spell.
+
 Each portrait stays with its own observation when targets change. This works in
 combat and with automatic recording disabled, respects entry locks and preserves
 existing notes and spell records without granting automatic [A] evidence. A **?**
@@ -1739,13 +1783,7 @@ Created by Spinkler
 Developed with AI-assisted coding tools.
 Design, direction, testing and final development decisions by the author.
 
-Bestiary defaults to automatically observed drops; Show Damage toggles the panel to damage records and back. Loot is displayed, with icons, tooltips, quantities and corpse drop percentages. Rates use readable creature loot sources, including money-only sources, rather than all kills. Empty or unavailable loot is not inferred. The most recent 128 corpses per creature are deduplicated across openings and reloads.
-
 Gathering map positions for the same resource and map are kept more than 10 yards
 apart. Existing nearby positions are merged on load where map dimensions are
 available, retaining a stable position and the latest observation time. Different
 resources remain distinct; counts and notes are unchanged.
-
-Creature loot lists group leatherworking materials under **Skinning** after other
-drops. This uses item categories, including for older records; the original loot
-method was not recorded, and the displayed observed rates remain unchanged.

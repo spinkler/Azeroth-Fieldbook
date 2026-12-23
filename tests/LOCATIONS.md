@@ -1,7 +1,7 @@
 # Creature Locations
 
-The button beside Creature Notes is separate from the existing Locations index
-filter. The button beside Map brightness switches between retained violet kill
+The Locations tab is separate from the Locations index filter. The tracking
+button beside Combat Log switches between retained violet kill
 history and cyan observation tracking. New locations require the automatic
 40-yard proximity / 42-yard map guard below. Clicking a creature still adds its
 entry even when its location fails the guard. Kills add no zones, subzones or
@@ -72,7 +72,7 @@ coordinates; tag eligibility, pet credit and kill rewards continue.
 - `locationTrackingMode` is a per-character display preference, defaulting to
   kills. Switching layers retains the selected creature and map and reuses the
   map, fill, border and marker pools. Cyan and violet each have a bright border;
-  terrain brightness never dims either layer. The zone selector includes maps
+  terrain brightness never dims either layer. The zone buttons include maps
   from both layers, without mistaking same-named map IDs for the same map.
 - Deterministic Delaunay triangulation in world-yard dimensions, then retain only
   triangles whose **three** edges are at most 180 yards. Render these with a
@@ -212,9 +212,14 @@ now automatic after reload. The earlier live reports document limitations of the
 lookup data; they do not validate the new rule. The new rule rejects missing
 samples directly and performs no interpolation or diagnostic comparisons.
 
-1. `/reload`; Open an old creature's Locations window. Compare the
+1. After `/reload`, open an old creature's Locations tab. Compare the
    map orientation, labels, explored terrain and aspect with Shift+M. Old kill
    totals must not create markers. Existing index filtering must still work.
+   From Locations, select a creature without any recorded zones. Verify that
+   Recorded Abilities opens and selecting a creature with a known zone restores
+   Locations. Repeat from Damage and confirm Damage stays open. Under Options
+   → Journals → Bestiary tabs, turn off the default and verify the empty map
+   stays open. Check that the same option in WoW's AddOns settings stays in sync.
 2. Click a distant creature or stand near mixed/unavailable map samples. Its
    entry must appear without a location. Move to a passing range/map position
    while keeping the living target: a cyan point and zone should appear with
@@ -226,25 +231,46 @@ samples directly and performs no interpolation or diagnostic comparisons.
 4. Observe another group of the same creature far away in the zone. It must remain separate
    without a broad shaded bridge. Collinear positions may remain dots.
 5. Observe a different individual of the same creature in another zone with passing checks. Verify the new
-   zone notice, dropdown, map art and cyan markers. Kill it with credit and confirm
+   zone notice, zone buttons, map art and cyan markers. Kill it with credit and confirm
    rewards/counts continue without adding any location. Repeat with failed range
    and border checks, an uncredited corpse and duplicate terminal notifications.
 6. Adjust Map brightness from 20% to 100%: base tiles and explored terrain should
    change together, while dots, violet fill and the soft boundary glow stay bright.
    Internal triangle seams must not glow. Close/reopen and reload to check the
-   saved slider value. Change UI brightness: parchment and the dropdown should
-   remain greyscale and 66% darker than the rest of the UI, independently of the
-   map. Check the Options-style slider and its extra bottom padding. With Always attempt to anchor enabled,
-   opening Locations should align to the right/top of the book, even after a saved
-   drag. Disable it and verify a saved free position remains in place. Crowded
-   screens retain the shared overlap/clamping rules. Drag, change UI scale, press
-   Escape, and close the Bestiary.
-   Check the Locations launcher highlight and map/window layering. Confirm the
-   creature title, three header buttons and kill counter left of Rumours fit.
+   saved slider value. Change UI brightness and confirm the map backing stays
+   greyscale and 66% darker than the rest of the UI, independently of the map.
+   At different UI and text sizes, switch zones directly, scroll a long list
+   and check the active highlight. The first zone should align with the top of
+   the map. The status and legend belong below the list. Check that your round
+   portrait marks the current zone independently of the gold selection. A gold
+   star should appear if the portrait is unavailable. The map should still show
+   your directional arrow. Cross a border and confirm the portrait moves
+   without changing the viewed map.
+   Open a creature from the Atlas level graph and verify the selected zone.
+   Use the up arrow inside the top-right corner of the map to expand it.
+   Its top edge should align with the top of the model and loot row. The
+   creature portrait, name, kills, summary and header buttons should stay
+   visible. Check a creature with a long summary and verify that the map moves
+   down to fit all lines. The creature name should appear only in the header.
+   Check that the map eases between sizes, with markers following the terrain
+   as the zone list fades and moves. Click again during the animation to reverse
+   it. Open another tab or close the book mid-transition and check that the
+   compact map returns at normal scale and opacity. Open Rumours or Pickpocket
+   Loot from the expanded header and verify the requested panel is visible.
+   Check marker alignment, tracking mode and player position. The arrow should now
+   point down. The zones should form one vertical list below the map with the
+   legend to its right. The selected zone should stay visible after resizing.
+   Select another creature from the index, then minimise. Verify its model,
+   loot, map and tabs return. Reopen the book after closing it with the map
+   expanded and confirm Locations opens in the compact view. Tracking and Combat
+   Log should share the footer at both sizes. Only Locations should show Tracking.
 7. `/reload`, switch account/character tracking, and backup/export/import/restore.
    Verify locations persist in the chosen scope and through backups. Restore an
-   old backup with no locations and verify an empty map rather than stale markers.
-8. Select Observations beside Map brightness. Existing cyan points should remain.
+   old backup with no locations and open Locations manually. Check that the
+   empty map explains targeting, range, combat and zone borders. With no map,
+   player coordinates and brightness should be hidden. Record a location and
+   check that the guidance disappears and the controls return.
+8. Select Observations beside Combat Log. Existing cyan points should remain.
    Target, hover and use the mouseover-open binding: only qualified living
    observations may add cyan points/zones. Kills and corpses add none. New
    observations must not add subzones or violet points; historical layers persist.

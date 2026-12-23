@@ -296,13 +296,13 @@ class BestiaryModelTests(unittest.TestCase):
             function UnitCreatureType() return 'Beast' end
             npcID=44;controller:OpenAtUnit('target')
             model=section.model
-            assert(model.height==135 and model.alpha==1 and resizes==1)
+            assert(model.height==206 and model.alpha==1 and resizes==0)
             controller:Refresh();controller:Refresh()
-            assert(resizes==1)
+            assert(resizes==0)
             function UnitCreatureType() return 'Humanoid' end
             npcID=45;controller:OpenAtUnit('target')
             model=section.model
-            assert(model.height==164 and model.alpha==1 and resizes==2)
+            assert(model.height==206 and model.alpha==1 and resizes==0,'the portrait never resizes for contextual actions')
         ''')
 
     def test_late_callbacks_and_silent_portrait_failures_cannot_show_previous_entry(self):

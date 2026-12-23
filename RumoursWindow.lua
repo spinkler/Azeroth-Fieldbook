@@ -223,7 +223,7 @@ function ns.CreateRumoursWindow(journal,onChanged,getAnchors,getOverlay)
         ns.AutoHideScrollBar(frame.area,overlay and function() return frame.body:GetHeight() end or nil)
         frame.message=label(frame,"",18,-449,maxWidth-36)
         if overlay then
-            -- Reuse the loot/damage panel's backdrop instead of stacking another skin.
+            -- Reuse the loot panel's backdrop instead of stacking another skin.
             frame:SetBackdrop(nil);frame.paper:Hide()
             frame.title:ClearAllPoints();frame.title:SetPoint("TOPLEFT",13,-9)
             frame.title:SetFontObject(textFont("GameFontHighlight"));frame.title:SetTextColor(1,0.82,0.14)
@@ -237,7 +237,9 @@ function ns.CreateRumoursWindow(journal,onChanged,getAnchors,getOverlay)
         frame.rows={}
         frame:SetScript("OnHide",function()
             frame:StopMovingOrSizing(); hideTip()
-            if onChanged then onChanged() end
+            -- The embedded panel can close during a book refresh when the
+            -- last rumour is resolved. Its visibility callback restores loot.
+            if not overlay and onChanged then onChanged() end
         end)
         -- Refresh when notes, sharing, deletion or reset change the journal even
         -- while the main book is hidden. Hidden windows do no per-frame work.

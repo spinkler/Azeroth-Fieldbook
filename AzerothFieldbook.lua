@@ -812,8 +812,8 @@ local function initializeImpl()
         if ns.SpellIDWindow and ns.SpellIDWindow.SetCreatureOpener then
             ns.SpellIDWindow:SetCreatureOpener(function(candidate)
                 if ns.InitializationBlocked or afterWipeHold or not book then return false end
-                return candidate.open(function(id)
-                    return book:GetShell():ShowSection("bestiary", {creatureID=id})
+                return candidate.open(function(id,spellID)
+                    return book:GetShell():ShowSection("bestiary", {creatureID=id,abilityEditor=true,observedSpellID=spellID})
                 end)
             end)
         end

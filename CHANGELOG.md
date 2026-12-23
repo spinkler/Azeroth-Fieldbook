@@ -1,6 +1,36 @@
 # Changelog
 
-## v0.56.1 - Unreleased
+## v0.57.0 - 2026-12-23
+
+### Bestiary
+
+- The larger loot panel fits five standard drops beside the creature preview. Loot stays visible as you switch between **Locations**, **Recorded Abilities**, **Offenses**, **Defenses**, **Behaviour** and **Damage**. **Pickpocket Loot** appears in the header when available.
+- **Recorded Abilities** opens by default. The Bestiary remembers each character’s last selected tab across creatures and UI reloads. Long ability descriptions scroll above the editor.
+- If you last selected **Locations**, creatures without recorded zones open on **Recorded Abilities**. Your next creature with a recorded zone opens on **Locations**. This option starts on under **Options → Journals → Bestiary tabs** and leaves other tab choices unchanged.
+- **Rumours** appears only for creatures with unverified claims. Verifying or rejecting the last claim restores the loot list. **Known Beast Lore** appears only for beasts with recorded or received lore. Hiding either button gives the creature’s name more room.
+- Open **Damage** to review ranges, inspect individual observations or use **Record damage taken**. The empty page explains why hits need manual entry. **Defenses** shows effect immunities alongside school defenses.
+- The index asterisk now appears only on unlocked entries. Pending abilities on manually or automatically locked creatures still appear in the **Pending** filter.
+
+### Creature maps
+
+- Click a zone in the vertical list to switch maps. Gold highlights your selection. Your character’s portrait marks the current zone, with a gold star while the portrait loads. Links from Traveller’s Atlas open **Locations** on the requested zone.
+- Click the arrow in the map’s top-right corner to expand it smoothly over the model and loot, or click again to shrink it. The creature header and index stay visible. The zone list moves below the expanded map. Opening **Rumours** or **Pickpocket Loot** restores the compact view.
+- **Tracking** sits beside **Combat Log** in both map sizes. Empty maps explain how to record a location, including the distance, combat and zone border checks.
+
+### Ability editor
+
+- Spell ID window shortcuts and **Combat Log** spell reviews open **Recorded Abilities** and expand the editor for editable creatures. Your usual tab stays saved for the next visit.
+- Outside combat, the Spell ID window shortcut fills in a readable ID and resolves the spell. Review it and click **Confirm** to save. During combat, the editor fills in the ID for later resolution. If WoW restricts the ID, the field gets keyboard focus for manual entry. Typed references and manually resolved links stay intact.
+
+### Gatherer’s Compendium
+
+- **Locations** and the map picker now show only zones with mapped positions for the selected resource. Dungeon entries without coordinates can no longer open an unrelated map. All discovered zones remain searchable and filterable.
+- Heavy Thorium Vein now has a 3D preview and uses the Heavy Thorium Ore icon when resource icons are enabled on the world map.
+- Herb and ore icons on the world map retain their original colours and transparent backgrounds, including pins selected in the Gatherer’s drawer.
+
+Updated in-game Help, the guide and regression tests for Bestiary navigation, loot, maps, spell shortcuts, entry locks and gathering icons.
+
+## v0.56.1 - Included in v0.57.0
 
 - Gatherer's Compendium now lists only zones with mapped positions for the selected resource in **Locations** and its map picker. This prevents dungeon entries without coordinates from opening an unrelated map. All discovered zones remain searchable and filterable.
 - Heavy Thorium Vein now has a 3D preview in Gatherer's Compendium and uses the Heavy Thorium Ore icon on the world map when resource icons are enabled.

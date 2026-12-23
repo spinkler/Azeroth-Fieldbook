@@ -341,7 +341,7 @@ sender attribution are not cryptographic truth or anti-cheat guarantees.
   reusing that source's slot and marking it Previously rejected. Duplicate delivery
   of the rejected transaction does not reactivate it. Rejection history is checked
   across senders, including old dismissed records and rejected personal abilities.
-- A green tick in the separate Rumours window confirms an ability in place or uses
+- A green tick in the Rumours panel confirms an ability in place or uses
   the standard trait setter. Existing notes/effects and tooltip opt-outs survive.
   The manual ability path, ability confirmation and all four trait setters resolve
   matching rumours from every source. Matching uses normalized names or equal
@@ -439,8 +439,8 @@ considering another transport. Mock tests cannot establish networking or layout.
    cost 4 points total; each selection/deselection changes the cost by one point.
    Choices must occupy two columns, wrap without overlap and have no trailing periods.
    Change target/book selection while composing and confirm the captured NPC
-   remains the one sent. B accepts and clicks **Rumours** between the kill counter
-   and Creature Notes: all selected claims appear unverified and attributed to A.
+   remains the one sent. B accepts and clicks **Rumours** beside **Notes**.
+   All selected claims should appear in the loot panel, attributed to A.
    A second click closes it. Creature Notes has no embedded Rumours section.
    Test a locked page, notes input, spell-ID input/links, notes pinning, scrolling,
    Escape, brightness and 50/100/150% scale. Receiving alone must not set traits,
@@ -462,13 +462,16 @@ considering another transport. Mock tests cannot establish networking or layout.
    Retry status after reconnecting, with no double debit/import. Record this case
    as unverified if the timing cannot be reproduced safely.
 
-6. In the separate Rumours window, verify an ability using its green tick: it
-   appears in Recorded abilities and all matching rumour rows disappear. Existing
+6. In the Rumours panel, verify an ability using its green tick. It should
+   appear in Recorded abilities and all matching rumour rows should disappear. Existing
    private notes/effects must survive. Repeat with each trait kind; their normal
    controls reflect the result. Locked entries disable verification but permit x.
    Record a matching ability/trait manually and confirm that its rumours disappear,
-   including a different sender's claim. Send a previously rejected claim in a
-   new transaction: the offer and received row must say **Previously rejected**.
+   including a different sender's claim. After the final verification or rejection,
+   check that loot returns, **Rumours** disappears and **Notes** moves right
+   to give the creature's name more room. Send a previously rejected claim in a
+   new transaction. The button should return and both the offer and the row
+   should say **Previously rejected**.
    A repeated known fact must not create a new rumour. Balances and personal
    discovery credit remain unchanged throughout review.
 

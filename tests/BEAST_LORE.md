@@ -33,12 +33,14 @@ broader layout checks have no new live confirmation in this report. Automated
 Lua tests cover event routing and public-tooltip mocks, not native delivery or
 every visual state. Use two players on the same addon version for delivery checks.
 
-1. On a hunter, select a beast and open Known Beast Lore. Check both headings are
-   yellow, the empty text fits the dark inset box, and the full-name field and
-   Send Beast Lore button fit below it without changing the main book layout.
-   The lore view replaces Recorded abilities below the divider without an outer
-   window or close button. Toggle Known Beast Lore off to restore the abilities.
-2. Cast Beast Lore on the target. Compare every field exposed in the native tooltip
+1. On a hunter, select a beast without saved lore. Check that Known Beast Lore
+   is absent and the other header controls move right to leave room for the name.
+2. Cast Beast Lore on the target. Open Known Beast Lore from the header. It should
+   fill the area below the tabs and leave the model and loot in place. Check
+   that the full-name field and Send Beast Lore button fit below the lore.
+   Toggle it off to return to the previous tab. Reopen it and select a beast
+   without lore. The original tab should return and the button should disappear.
+   Return to the first beast and compare every field exposed in the native tooltip
    with the saved box (both columns, including resistances, diet and abilities
    where the client supplies them). Do not infer fields absent from the tooltip.
    Wait five seconds for delayed fields. Check the observed level and source.

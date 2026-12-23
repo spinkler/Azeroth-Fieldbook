@@ -1996,6 +1996,31 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
     function journal:SetAbilityEditorCollapsed(collapsed)
         db.abilityEditorCollapsed = collapsed == true
     end
+    local dataTabs={locations=true,abilities=true,offenses=true,defenses=true,behaviour=true,damage=true}
+    function journal:GetBestiaryDataTab(entry)
+        local tab=dataTabs[db.bestiaryDataTab] and db.bestiaryDataTab or "abilities"
+        if tab=="locations" and entry and self:GetDefaultAbilitiesWithoutLocations() then
+            -- Match the zone buttons, including name-only records and either
+            -- map layer, without resolving map artwork to choose a tab.
+            if not (entry.locations and next(entry.locations)
+                or entry.killLocations and next(entry.killLocations)
+                or entry.observationLocations and next(entry.observationLocations)) then
+                return "abilities"
+            end
+        end
+        return tab
+    end
+    function journal:SetBestiaryDataTab(key)
+        if not dataTabs[key] then return false end
+        db.bestiaryDataTab=key
+        return true
+    end
+    function journal:GetDefaultAbilitiesWithoutLocations()
+        return db.defaultAbilitiesWithoutLocations~=false
+    end
+    function journal:SetDefaultAbilitiesWithoutLocations(enabled)
+        db.defaultAbilitiesWithoutLocations=enabled==true
+    end
     local sortFields={name=true,kills=true,maxLevel=true,minLevel=true,firstEncountered=true}
     function journal:GetListSort()
         local field=type(db.listSort)=="string" and sortFields[db.listSort] and db.listSort or "name"

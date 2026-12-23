@@ -213,6 +213,11 @@ local function addNameScroller(row,heading)
     row:StopNameScroll()
 end
 
+local function canLinkSpells()
+    local ok,combat=pcall(InCombatLockdown)
+    return ok and not (issecretvalue and issecretvalue(combat)) and combat==false
+end
+
 local function setupSpellLookup(book,journal,message,save)
     local ui,editor,input=ns.FieldbookUI,book.abilityEditor,book.spellLink
     local picker=CreateFrame("Frame",nil,editor,"BackdropTemplate")
@@ -301,12 +306,42 @@ local function setupSpellLookup(book,journal,message,save)
     editor:SetScript("OnEvent",function()
         if search or matches then cancel();message("Spell linking is available outside combat.") end
     end)
-    input:HookScript("OnTextChanged",function(self)
+    local suggestedReference
+    input:HookScript("OnTextChanged",function(self,userInput)
+        local text=self:GetText()
+        if userInput or text~=suggestedReference then suggestedReference=nil end
         -- The spell link written by selectSpell can report a text change after resolution.
-        if self:GetText()~=resolvedReference then cancel() end
+        if text~=resolvedReference then cancel() end
     end)
     input:HookScript("OnEscapePressed",cancel)
     book.manualName:HookScript("OnTextChanged",function() filledName=nil end)
+
+    function book.PrepareObservedSpell(spellID)
+        cancel()
+        -- The shortcut may replace its own suggestion, including a resolved
+        -- link. Keep references and names the player edited themselves.
+        local previous=input:GetText()
+        local reference=not (issecretvalue and issecretvalue(spellID)) and type(spellID)=="number" and tostring(spellID) or nil
+        if previous=="" or previous==suggestedReference then
+            if filledName and book.manualName:GetText()==filledName then book.manualName:SetText("") end
+            suggestedReference=reference
+            input:SetText(reference or "")
+        end
+        if not reference then
+            input:SetFocus()
+            input:HighlightText()
+            message("Type the displayed spell ID here. You can resolve it outside combat.")
+        elseif input:GetText()~=reference then
+            message("Draft kept. Clear the spell field and click again to use ID "..reference..".")
+        else
+            input:ClearFocus()
+            if not canLinkSpells() then
+                message("Spell ID filled in. Use Resolve outside combat.")
+            elseif selectSpell(reference) then
+                suggestedReference=resolvedReference
+            end
+        end
+    end
 
     local function resolve(confirm)
         cancel()
@@ -364,15 +399,27 @@ local function readLootItem(id)
     }
 end
 
+-- The portrait and drops share one fixed row. Tabs sit between that row and
+-- the data area, which ends above the collapsed editor / Combat Log footer.
+local portraitTop,portraitHeight=133,210
+local tabTop=portraitTop+portraitHeight+8
+local dataTop=tabTop+35
+local abilityTop=dataTop+18
+
 function ns.CreateBestiaryBook(journal,shell)
     shell=shell or ns.CreateFieldbookShell({getBrightness=function() return journal:GetBackgroundBrightness() end, getDarkMode=function() return journal:GetDarkMode() end})
     local ui=ns.FieldbookUI
     local label,button,cornerClose,edit=ui.Label,ui.Button,ui.Close,ui.Edit
-    local book, selected, offset, abilityOffset = nil, nil, 0, 0
+    local book,selected,offset=nil,nil,0
     local creaturePageSize = 18
     local creatureRows, creatureRowsRevision, creatureCount = {}, nil, 0
     local creatureNotes = ns.CreateCreatureNotesWindow and ns.CreateCreatureNotesWindow(journal,shell)
-    local creatureLocations = ns.CreateCreatureLocationsWindow and ns.CreateCreatureLocationsWindow(journal,function() return book.detail end)
+    local creatureLocations = ns.CreateCreatureLocationsWindow and ns.CreateCreatureLocationsWindow(journal,
+        function() return book.dataArea,book,dataTop-portraitTop end,
+        function(expanded)
+            if expanded then book.lootFilterMenu:Hide() end
+            book.detail:SetShown(not expanded and journal.entries[selected]~=nil)
+        end)
     local sharingWindow = journal.sharing and ns.CreateSharingWindow and ns.CreateSharingWindow(journal,journal.sharing,function() return shell:GetFrame() end)
     local function basicInfo(id) return journal.GetBasicInfo and journal:GetBasicInfo(id) or journal.entries[id] end
     local noteOffset, refreshDamageNotes = 0, nil
@@ -393,7 +440,10 @@ function ns.CreateBestiaryBook(journal,shell)
         { name="Nature", color="72d65b" }, { name="Shadow", color="b79cff" },
     }
     local behaviourOrder = { "Melee", "Ranged", "Caster", "Flees at low health", "Calls allies", "Patrols", "Summons", "Heals", "Enrages", "Stealths" }
-local ink = { 0.75, 0.8, 0.8 }
+    local ink = { 0.75, 0.8, 0.8 }
+    local function canEdit(entry)
+        return entry and entry.personalEncountered==true and not entry.confirmed or false
+    end
     local function layoutSummary(status,combat)
         local y=0
         local function section(groups,rows,fontObject)
@@ -423,7 +473,7 @@ local ink = { 0.75, 0.8, 0.8 }
         book.summaryArea:SetHeight(height)
         -- All summary text stays visible. Grow the book and move the content
         -- below it together, preserving panel sizes and space for the footer.
-        local extra=math.max(0,84+height+5-133)
+        local extra=math.max(0,92+height+5-portraitTop)
         book.detail:ClearAllPoints(); book.detail:SetPoint("TOPLEFT",0,-extra)
         shell:SetSectionSize("bestiary",960,740+extra)
     end
@@ -496,17 +546,6 @@ local ink = { 0.75, 0.8, 0.8 }
             control:HookScript(event,refreshBorder)
         end
         control:SetSelected(false)
-    end
-    local function layoutModel(isBeast)
-        if book.modelIsBeast==isBeast then return end
-        book.modelIsBeast=isBeast
-        book.beastLoreButton:SetShown(isBeast)
-        book.modelBorder:ClearAllPoints()
-        book.modelBorder:SetPoint("TOPLEFT",344,-133)
-        book.modelBorder:SetHeight(isBeast and 139 or 168)
-        book.model:ClearAllPoints()
-        book.model:SetPoint("TOPLEFT",346,-135)
-        book.model:SetHeight(isBeast and 135 or 164)
     end
     local function setPortrait(setter,value)
         -- A native portrait setter can return without replacing its texture.
@@ -671,10 +710,6 @@ local ink = { 0.75, 0.8, 0.8 }
         clearModel()
         book.model.afbEntryID=id -- Diagnostic selection label; never callback ownership.
         book.model:SetRotation(defaultModelRotation);book.model.afbRotation=defaultModelRotation
-        -- Unload the outgoing scene before changing either the lore header,
-        -- surrounding border or native viewport. Load only after layout ends.
-        local basic=entry and basicInfo(id)
-        layoutModel(basic~=nil and basic.category=="Beast")
         book.modelUnknown:SetShown(entry~=nil and not personal)
         if entry and not personal then
             book.modelCaption:SetText("")
@@ -746,7 +781,7 @@ local ink = { 0.75, 0.8, 0.8 }
         if sharingWindow then sharingWindow:Refresh() end
     end,function()
         return shell:GetFrame(), creatureNotes and creatureNotes:GetFrame()
-    end,function() return book and book.damageBorder end)
+    end,function() return book and book.lootBorder end)
     local function message(text) book.message:SetText(text or "") end
     local function effectsText(effects)
         local names={}
@@ -759,9 +794,12 @@ local ink = { 0.75, 0.8, 0.8 }
         for _,enabled in pairs(effects or {}) do if enabled then count=count+1 end end
         return count>0 and ("Effects ("..count..")") or "Choose effects"
     end
-    local function choose(id,clearBlockingFilters)
+    local function choose(id,clearBlockingFilters,initialTab)
         if journal:IsFactionAffiliated(id) then id=nil end
-        if id~=selected and book.notesForm then book.notesForm:Hide() end
+        if id~=selected then
+            book.lootScroll:SetVerticalScroll(0)
+            book.damageScroll:SetVerticalScroll(0)
+        end
         if book.titleHover then book.titleHover:StopNameScroll() end
         if book.deleteForm then book.deleteForm:Hide() end
         if book.beastLore then
@@ -769,16 +807,37 @@ local ink = { 0.75, 0.8, 0.8 }
             book.beastLore.status:SetText("Free to send • 0 Knowledge")
         end
         if id~=selected and rumoursWindow then rumoursWindow:Hide() end
-        selected, abilityOffset = id, 0
+        selected=id
+        book.entryTab=initialTab
+        book.abilityScroll:SetVerticalScroll(0)
         safeModel(id)
         if creatureNotes then creatureNotes:SetCreature(id) end
         if creatureLocations then creatureLocations:SetCreature(id) end
         if rumoursWindow then rumoursWindow:SetCreature(id) end
         book.manualName:SetText(""); book.manualNote:SetText(""); book.spellLink:SetText("")
         book.manualEffects={}; if book.effectButton then book.effectButton:SetText("Choose effects") end
-        book.damageForm:Hide()
+        book.ShowDamageView()
         message("")
         refresh(true,clearBlockingFilters)
+    end
+    local function openAbilityEditor(id,reveal)
+        local entry=journal.entries[id]
+        if not entry or journal:IsFactionAffiliated(id) then return false end
+        -- Leave an expanded map or Beast Lore before refreshing the entry.
+        -- This visit overrides the tab without changing the saved choice.
+        book.RefreshDataTab(nil,"abilities")
+        local expand=canEdit(entry) and journal:IsAbilityEditorCollapsed()
+        if expand then journal:SetAbilityEditorCollapsed(false) end
+        if id~=selected then
+            choose(id,true,"abilities")
+        else
+            -- Reselecting the same creature with choose() would erase its draft.
+            book.entryTab="abilities"
+            if reveal or expand then refresh(reveal,reveal) end
+        end
+        if entry.confirmed then message("Unlock this creature to edit its abilities.")
+        elseif not entry.personalEncountered then message("Encounter this creature before recording abilities.") end
+        return canEdit(entry)
     end
     local function currentCreatureRows()
         if creatureRowsRevision ~= journal.revision then refresh() end
@@ -819,7 +878,8 @@ local ink = { 0.75, 0.8, 0.8 }
             row.id = data and data.id
             if data then
                 local entry=journal.entries[data.id]
-                row.reviewMark:SetText(data.review and "*" or "")
+                -- Pending abilities remain reviewable after a manual or automatic lock.
+                row.reviewMark:SetText(entry.confirmed and "" or "*")
                 row.text:SetText(data.name)
                 local _,reward=journal:GetKillReward(data.id)
                 local unknown=entry.personalEncountered~=true
@@ -907,15 +967,34 @@ local ink = { 0.75, 0.8, 0.8 }
         if book.pocketEntry~=selected or not hasPockets then book.pickpocketMode=false end
         book.pocketEntry=selected
         local showControls=not (rumoursWindow and rumoursWindow:IsShown())
-        book.pickpocketButton:SetShown(hasPockets==true and showControls)
+        local showPockets=hasPockets==true and showControls
+        book.pickpocketButton:SetShown(showPockets)
         book.pickpocketButton:SetSelected(book.pickpocketMode==true)
+        -- The kill counter and name follow Notes. Pack it against the visible
+        -- actions so each absent button gives its full width back to the name.
+        local inset=24
+        for _,control in ipairs({book.pickpocketButton,book.beastLoreButton,book.rumoursButton,book.creatureNotesButton}) do
+            if control:IsShown() then
+                if control.headerInset~=inset then
+                    control:ClearAllPoints()
+                    control:SetPoint("TOPRIGHT",book,"TOPRIGHT",-inset,-60)
+                    control.headerInset=inset
+                end
+                inset=inset+control:GetWidth()+6
+            end
+        end
         local loot=e and (book.pickpocketMode and e.pickpocketLoot or e.loot)
-        local hasLoot=book.lootMode and loot and next(loot.items or {})~=nil
-        book.lootFilter:SetShown(hasLoot==true and showControls)
+        local hasLoot=loot and next(loot.items or {})~=nil and showControls
+        book.lootFilter:SetShown(hasLoot==true)
         if not hasLoot then book.lootFilterMenu:Hide() end
         return loot
     end
-    local refreshDamagePanel
+    local function fitScroll(scroll,child,height)
+        child:SetHeight(math.max(scroll:GetHeight(),height))
+        scroll:UpdateScrollChildRect()
+        scroll:RefreshScrollBar()
+    end
+    local refreshLootPanel,refreshDamagePanel
     refresh = function(revealSelected,clearBlockingFilters)
         if not book then return end
         if selected and journal:IsFactionAffiliated(selected) then choose(nil); return end
@@ -955,47 +1034,30 @@ local ink = { 0.75, 0.8, 0.8 }
         if not refreshCreatureIndex(revealSelected,clearBlockingFilters) then return end
         book.pointsCount:SetText(points .. " knowledge")
         local e = selected and journal.entries[selected]
-        local displayedLoot=refreshLootControls(e)
         local basic=e and basicInfo(selected)
-        local isBeast=basic~=nil and basic.category=="Beast"
-        -- Do not resize a visible model or re-anchor it on routine refreshes.
-        -- Cached models can finish loading synchronously inside safeModel.
-        if book.modelEntryID~=selected or book.modelPersonal~=(e and e.personalEncountered==true or false)
-            or book.modelIsBeast~=isBeast then safeModel(selected) end
-        book.damageBorder:ClearAllPoints()
-        book.damageBorder:SetPoint("TOPLEFT",579,-133)
-        book.damageBorder:SetHeight(rumoursWindow and rumoursWindow:IsShown() and book.modelBorder:GetHeight() or 115)
-        book.damageScroll:ClearAllPoints()
-        book.damageScroll:SetPoint("TOPLEFT",592,-163)
-        book.damageScroll:SetHeight(75)
-        book.damageButton:ClearAllPoints()
-        book.damageButton:SetPoint("TOPLEFT",579,-248)
-        local compact=isBeast or hasPockets==true
-        if book.modelBorder:GetHeight()~=(compact and 139 or 168) then
-            book.modelBorder:SetHeight(compact and 139 or 168)
-            book.model:SetHeight(compact and 135 or 164)
+        local lore=basic and basic.category=="Beast" and e.beastLore
+        local hasLore=lore and ns.SharingReport and ns.SharingReport.ValidLore(lore) or false
+        book.beastLoreButton:SetShown(hasLore)
+        local hasRumours=e~=nil and rumoursWindow~=nil and journal.GetRumours~=nil and #journal:GetRumours(selected)>0
+        book.rumoursButton:SetShown(hasRumours)
+        if not hasRumours and rumoursWindow and rumoursWindow:IsShown() then rumoursWindow:Hide() end
+        local displayedLoot=refreshLootControls(e)
+        if book.modelEntryID~=selected or book.modelPersonal~=(e and e.personalEncountered==true or false) then
+            safeModel(selected)
         end
-        book.beastLoreButton:SetShown(isBeast and not hasPockets)
-        if isBeast then
-            local lore=e.beastLore
-            local valid=ns.SharingReport and ns.SharingReport.ValidLore(lore)
-            book.beastLore.content:SetText(valid and ns.SharingReport.LoreText(lore,true) or "No Beast Lore recorded. Cast Beast Lore on this creature to record its revealed information.")
+        book.beastLore.send:SetEnabled(hasLore and journal.sharing~=nil)
+        if hasLore then
+            book.beastLore.content:SetText(ns.SharingReport.LoreText(lore,true))
             book.beastLore.body:SetHeight(math.max(book.beastLore.area:GetHeight(),book.beastLore.content:GetStringHeight()+12))
             book.beastLore.area:UpdateScrollChildRect()
             book.beastLore.area:RefreshScrollBar()
-            book.beastLore.provenance:SetText(valid and ("Locked • Verified • " ..
-                (e.beastLoreSource=="gameTooltip" and "Observed in game" or ("Shared by " .. (e.beastLoreSender or "Unknown player")))) or "")
-            book.beastLore.send:SetEnabled(valid and journal.sharing~=nil)
-        else book.beastLore:Hide() end
+            book.beastLore.provenance:SetText("Locked • Verified • " ..
+                (e.beastLoreSource=="gameTooltip" and "Observed in game" or ("Shared by " .. (e.beastLoreSender or "Unknown player"))))
+        end
         if creatureNotes then creatureNotes:Refresh() end
-        if creatureLocations then creatureLocations:Refresh() end
-        if book.behaviourPicker:IsShown() then book.refreshBehaviourPicker() end
         if rumoursWindow then rumoursWindow:Refresh() end
         book.creatureNotesButton:SetEnabled(e ~= nil)
         book.creatureLocationsButton:SetEnabled(e ~= nil and creatureLocations ~= nil)
-        local hasRumours=e ~= nil and journal.GetRumours and #journal:GetRumours(selected)>0
-        book.rumoursButton:SetEnabled(rumoursWindow ~= nil and (hasRumours or rumoursWindow:IsShown()))
-        book.rumoursButton:SetText(hasRumours and "|cff72d65bRumours|r" or "Rumours")
         book.shareButton:SetEnabled(sharingWindow~=nil and (e~=nil or journal.sharing:HasActiveOutgoing()))
         book.killCount:SetShown(e ~= nil)
         local _, star, kills = journal:GetKillReward(selected)
@@ -1005,9 +1067,8 @@ local ink = { 0.75, 0.8, 0.8 }
         book.deleteButton:SetEnabled(e ~= nil)
         if book.deleteForm:IsShown() and book.deleteForm.entry ~= e then book.deleteForm:Hide() end
         local needsEncounter = e ~= nil and e.personalEncountered ~= true
-        local editable = e ~= nil and not e.confirmed and not needsEncounter
-        for _, control in ipairs({book.offenseButton, book.defenseButton, book.behaviourButton,
-            book.effectButton, book.confirmAbilityButton, book.resolveButton, book.damageButton,
+        local editable=canEdit(e)
+        for _,control in ipairs({book.effectButton,book.confirmAbilityButton,book.resolveButton,book.damageButton,
             book.manualName, book.manualNote, book.spellLink}) do
             control:SetEnabled(editable)
             control:SetAlpha(editable and 1 or 0.45)
@@ -1040,11 +1101,18 @@ local ink = { 0.75, 0.8, 0.8 }
         end
         if not editable then
             book.manualName:ClearFocus(); book.manualNote:ClearFocus(); book.spellLink:ClearFocus()
-            book.offensePicker:Hide(); book.defensePicker:Hide(); book.behaviourPicker:Hide()
-            book.effectPicker:Hide(); book.damageForm:Hide(); book.notesForm:Hide()
+            book.effectPicker:Hide()
+            if book.damageForm:IsShown() then book.ShowDamageView() end
         end
         if ns.CreateDetectedAbilityHint and book.detectedAbility then book.detectedAbility:Refresh(selected) end
-        book.detail:SetShown(e ~= nil)
+        book.detail:SetShown(e~=nil and not (creatureLocations and creatureLocations:IsExpanded()))
+        -- Choose a default once per visit. Refreshes must not interrupt an
+        -- edit or bounce a manually opened empty map back to abilities.
+        if not e then book.entryTab=nil
+        elseif not book.entryTab then book.entryTab=journal:GetBestiaryDataTab(e) end
+        local tab=book.entryTab or "abilities"
+        if hasLore and book.dataTab=="lore" then tab="lore" end
+        book.RefreshDataTab(e,tab)
         book.empty:SetShown(e == nil)
         local editorOpen=e~=nil and not e.confirmed and not journal:IsAbilityEditorCollapsed()
         local abilityHeight=book.abilityPanel.ListHeight(editorOpen)
@@ -1077,7 +1145,6 @@ local ink = { 0.75, 0.8, 0.8 }
             layoutSummary({"Target or mouse over an enemy to begin a new entry."},{})
             return
         end
-        if book.modelEntryID~=selected or book.modelPersonal~=(e.personalEncountered==true) then safeModel(selected) end
         local portraitBorders={Elite="Gold",Rare="Rare-Silver",["Rare Elite"]="Rare-Silver",["World Boss"]="Gold-Winged"}
         local rank=basic.rank or e.rank
         local portraitBorder=portraitBorders[rank]
@@ -1141,9 +1208,9 @@ local ink = { 0.75, 0.8, 0.8 }
         if showSource and #sources>1 and book.sourceStatus:GetStringWidth()>book.sourceStatus:GetWidth() then
             book.sourceStatus:SetText("Shared by " .. sourceNames[1] .. " +" .. (#sources-1) .. (#sources==2 and " other" or " others"))
         end
-        book.sourceTooltip.text=attribution .. "\n" .. (e.confirmed and "Shared reports remain in Rumours while this page is locked."
-            or basic.personal and "Includes shared basics. See Rumours for each report."
-            or "Not personally encountered. See Rumours for each report.")
+        book.sourceTooltip.text=attribution .. "\n" .. (e.confirmed and "This entry is locked."
+            or basic.personal and "Includes shared basics." or "Not personally encountered.")
+            .. (hasRumours and " See Rumours for each report." or "")
         book.sourceTooltip:SetShown(showSource==true)
         local suppressRank=journal:GetSuppressRankInfo() and
             (e.rank=="Elite" or e.rank=="Rare" or e.rank=="Rare Elite")
@@ -1203,23 +1270,17 @@ local ink = { 0.75, 0.8, 0.8 }
         local names = {}
         for name in pairs(e.abilities) do names[#names + 1] = name end
         table.sort(names)
-        local maxAbilityOffset = math.max(0, #names - 1)
-        abilityOffset = math.max(0, math.min(abilityOffset, maxAbilityOffset))
-        book.updatingAbilityScroll = true
-        book.abilityScrollBar:SetMinMaxValues(0, maxAbilityOffset)
-        book.abilityScrollBar:SetValue(abilityOffset)
-        book.abilityScrollBar:SetShown(maxAbilityOffset > 0)
-        book.updatingAbilityScroll = false
-        book.abilityScrollBar:SetHeight(abilityHeight-34)
+        book.abilityScroll:SetHeight(abilityHeight)
         if not editorOpen then
             book.manualName:ClearFocus(); book.manualNote:ClearFocus(); book.spellLink:ClearFocus()
             book.effectPicker:Hide()
         end
-        local abilityY,visibleAbilities,abilityFull=0,0,false
-        for i, row in ipairs(book.abilities) do
-            row:SetWidth(maxAbilityOffset > 0 and 569 or 593)
-            row:EnableMouseWheel(maxAbilityOffset > 0)
-            local name = names[abilityOffset + i]
+        -- A single wrapped spell description can exceed the entire viewport.
+        -- Let the native scroll frame clip and scroll every line above the editor.
+        local abilityY=4
+        for i=1,math.max(#names,#book.abilities) do
+            local row=book.abilities[i] or book.CreateAbilityRow(i)
+            local name=names[i]
             if name then
                 local ability = e.abilities[name]
                 row:Show()
@@ -1275,18 +1336,16 @@ local ink = { 0.75, 0.8, 0.8 }
                 row.note:SetWidth(textRight-textX)
                 row.note:SetHeight(0)
                 local noteHeight=row.note:GetText()~="" and row.note:GetStringHeight() or 0
-                local rowHeight=titleHeight+4+descriptionHeight+(noteHeight>0 and noteHeight+3 or 0)+16
+                local rowHeight=titleHeight+8+(descriptionHeight>0 and descriptionHeight+4 or 0)+(noteHeight>0 and noteHeight+7 or 0)
                 row:ClearAllPoints()
-                row:SetPoint("TOPLEFT",342,-360-abilityY)
+                row:SetPoint("TOPLEFT",0,-abilityY)
                 row:SetHeight(rowHeight-4)
-                if not abilityFull and (not editorOpen or i<=3) and (abilityY+rowHeight<=abilityHeight or i==1) then
-                    abilityY=abilityY+rowHeight;visibleAbilities=visibleAbilities+1
-                else abilityFull=true;row:Hide() end
+                abilityY=abilityY+rowHeight
                 for _,line in ipairs(row.divider) do line:SetShown(i>1) end
                 row.tooltipArea:ClearAllPoints()
                 row.tooltipArea:SetPoint("TOPLEFT",row,"TOPLEFT",20,0)
                 if editable then
-                    row.tooltipArea:SetPoint("BOTTOMRIGHT",row.resolve:IsShown() and row.resolve or row.link,"BOTTOMLEFT",-6,-18)
+                    row.tooltipArea:SetPoint("BOTTOMRIGHT",row,"BOTTOMLEFT",textRight,0)
                 else
                     row.tooltipArea:SetPoint("BOTTOMRIGHT",row,"BOTTOMRIGHT",0,0)
                 end
@@ -1307,26 +1366,50 @@ local ink = { 0.75, 0.8, 0.8 }
                 end
             else row:Hide() end
         end
-        book.abilityScrollBar:SetShown(abilityOffset>0 or #names>visibleAbilities)
-        book.abilityCount:SetText(#names == 0 and (editorOpen and "No abilities recorded. Add what you experienced below." or "No abilities recorded.") or (#names .. " recorded abilities" .. (#names > visibleAbilities and " - scroll to review" or "")))
+        fitScroll(book.abilityScroll,book.abilityBody,abilityY)
+        book.abilityCount:SetText(#names==0 and (editorOpen and "No abilities recorded. Add what you experienced below." or "No abilities recorded.")
+            or (#names.." recorded abilities"..(abilityY>abilityHeight and " - scroll to review" or "")))
         if #names == 0 then book.abilityCount:SetTextColor(0.55,0.58,0.58)
         else book.abilityCount:SetTextColor(unpack(ink)) end
-        refreshDamagePanel(e,displayedLoot)
+        refreshLootPanel(displayedLoot)
     end
-    local function refreshLootCounts(loot)
+    local function refreshLootCounts(loot,layout)
         local samples=loot and loot.samples or 0
         local pocket=book.pickpocketMode
-        book.damageHeading:SetText((pocket and "Pickpocket Loot · " or "Loot · ")..samples..(pocket and " observed picks" or " observed corpses"))
+        local source=pocket and "pick" or "corpse"
+        if samples~=1 then source=source.."s" end
+        book.lootHeading:SetText((pocket and "Pickpocket Loot · " or "Loot · ")..samples.." observed "..source)
         for i=1,lootPanel.rowCount do
             local row=book.lootRows[i]
             local item=loot.items[row.itemID]
-            row.stats:SetText(string.format("%d items · %d/%d %s · %.1f%%",item.quantity,item.drops,samples,
-                pocket and "picks" or "corpses",100*item.drops/math.max(1,samples)))
+            row.stats:SetText(string.format("%d %s · %d/%d %s · %.1f%%",item.quantity,
+                item.quantity==1 and "item" or "items",item.drops,samples,source,100*item.drops/math.max(1,samples)))
+            local height=math.max(32,row.nameHeight+row.stats:GetStringHeight()+2)
+            if row.heightNeeded~=height then
+                row.heightNeeded=height
+                row:SetHeight(height)
+                layout=true
+            end
         end
+        -- Quantity changes normally leave the list in place. Reflow only for
+        -- a new set of drops or when the text actually wraps differently.
+        if not layout then return end
+        local y=0
+        for i=1,lootPanel.rowCount do
+            local row=book.lootRows[i]
+            if row.skinning and (i==1 or not book.lootRows[i-1].skinning) then
+                if not book.skinningHeading then book.skinningHeading=label(book.lootChild,"Skinning",0,0,296,"GameFontNormal") end
+                book.skinningHeading:ClearAllPoints();book.skinningHeading:SetPoint("TOPLEFT",0,-y-4)
+                book.skinningHeading:Show();y=y+24
+            end
+            row:ClearAllPoints();row:SetPoint("TOPLEFT",0,-y)
+            y=y+row.heightNeeded+2
+        end
+        fitScroll(book.lootScroll,book.lootChild,y)
     end
-    refreshDamagePanel = function(e,displayedLoot)
+    refreshDamagePanel = function(e)
         local levels = {}
-        for level in pairs(book.lootMode and {} or e.damage) do levels[#levels + 1] = level end
+        for level in pairs(e.damage) do levels[#levels + 1] = level end
         table.sort(levels)
         local contentHeight = 0
         for i, level in ipairs(levels) do
@@ -1338,14 +1421,15 @@ local ink = { 0.75, 0.8, 0.8 }
             local row=book.damageRows[i]
             if not row then
                 row=CreateFrame("Button",nil,book.damageChild)
-                row:SetSize(296,14)
-                row.text=label(row,"",3,0,290,"GameFontHighlightSmall")
+                row:SetSize(565,26)
+                row.text=label(row,"",4,-5,551,"GameFontHighlight")
+                row.text:SetWordWrap(true)
                 row.highlight=row:CreateTexture(nil,"HIGHLIGHT"); row.highlight:SetAllPoints(); row.highlight:SetColorTexture(0.55,0.35,0.12,0.16)
                 row:SetScript("OnClick",function(self)
-                    if book.notesForm:IsShown() and book.notesLevel==self.level then
-                        book.notesForm:Hide()
-                    else
-                        book.notesLevel=self.level; noteOffset=0; refreshDamageNotes(); book.notesForm:Show()
+                    if self.hasNotes then
+                        book.notesLevel=self.level
+                        noteOffset=0
+                        book.ShowDamageView("notes")
                     end
                 end)
                 book.damageRows[i]=row
@@ -1356,77 +1440,78 @@ local ink = { 0.75, 0.8, 0.8 }
             end
             table.sort(playerLevels)
             local players = #playerLevels>0 and (" · Player "..table.concat(playerLevels,", ")) or ""
-            row.level=level; row.text:SetText("Creature "..level..players..": "..table.concat(parts,"; ").."  >")
-            local textHeight = row.text:GetStringHeight()
-            local rowHeight = math.max(14, type(textHeight) == "number" and textHeight or 14)
+            row.level=level
+            row.hasNotes=#playerLevels>0
+            row:EnableMouse(row.hasNotes)
+            row.text:SetText("|cffffd124Creature "..level.."|r"..players..": "..table.concat(parts,"; ")..(row.hasNotes and "  >" or ""))
+            local rowHeight=math.max(26,row.text:GetStringHeight()+12)
             row:ClearAllPoints(); row:SetPoint("TOPLEFT",0,-contentHeight)
             row:SetHeight(rowHeight); row:Show()
-            contentHeight = contentHeight + rowHeight + 1
+            contentHeight = contentHeight + rowHeight
         end
         for i=#levels+1,#book.damageRows do book.damageRows[i]:Hide() end
-        for _,row in ipairs(book.lootRows or {}) do row:Hide() end
+        local empty=book.noDamage
+        empty:SetShown(#levels==0)
+        if #levels==0 then
+            local action="Check your combat log, then use |cffffd100Record damage taken|r to enter the smallest and largest hits you took."
+            if not e.personalEncountered then
+                action="Encounter this creature yourself before recording damage."
+            elseif e.confirmed then
+                action="Unlock this entry to record damage."
+            end
+            empty.guide:SetText("WoW restricts addon access to individual hits. Its damage meter gives Fieldbook totals.\n\n"..action)
+            empty:SetHeight(empty.title:GetStringHeight()+14+empty.guide:GetStringHeight())
+        end
+        fitScroll(book.damageScroll,book.damageChild,contentHeight)
+        if book.notesForm:IsShown() then refreshDamageNotes() end
+    end
+    refreshLootPanel = function(displayedLoot)
+        for _,row in ipairs(book.lootRows) do row:Hide() end
         if book.skinningHeading then book.skinningHeading:Hide() end
-        book.noDamage:SetText(book.lootMode and (book.pickpocketMode and "No pickpocket items observed yet." or "No item drops observed yet.") or "No damage recorded.")
+        book.noLoot:SetText(book.pickpocketMode and "No pickpocket items observed yet." or "No item drops observed yet.")
         local itemIDs={}
-        if book.lootMode then
-            for id in pairs(displayedLoot and displayedLoot.items or {}) do
-                local info=lootPanel.items[id]
-                if not info then info=readLootItem(id);lootPanel.items[id]=info end
-                if not book.lootQualityHidden or not book.lootQualityHidden[info.quality] then itemIDs[#itemIDs+1]=id end
+        for id in pairs(displayedLoot and displayedLoot.items or {}) do
+            local info=lootPanel.items[id]
+            if not info then info=readLootItem(id);lootPanel.items[id]=info end
+            if not book.lootQualityHidden or not book.lootQualityHidden[info.quality] then itemIDs[#itemIDs+1]=id end
+        end
+        if next(displayedLoot and displayedLoot.items or {}) and #itemIDs==0 then book.noLoot:SetText("No drops match the quality filter.") end
+        table.sort(itemIDs,function(a,b)
+            local aLeather,bLeather=lootPanel.items[a].skinning,lootPanel.items[b].skinning
+            if aLeather~=bLeather then return not aLeather end
+            return a<b
+        end)
+        for i,id in ipairs(itemIDs) do
+            local info=lootPanel.items[id]
+            local row=book.lootRows[i]
+            if not row then
+                row=CreateFrame("Button",nil,book.lootChild);row:SetSize(296,32)
+                row.icon=row:CreateTexture(nil,"ARTWORK");row.icon:SetPoint("LEFT",3,0);row.icon:SetSize(26,26)
+                row.name=label(row,"",35,-1,255,"GameFontHighlightSmall")
+                row.name:SetWordWrap(true)
+                row.stats=label(row,"",35,-16,255,"GameFontHighlightSmall")
+                row.stats:SetWordWrap(true)
+                row.stats:SetTextColor(0.8,0.72,0.52)
+                row:SetScript("OnEnter",function(self)
+                    GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetHyperlink("item:"..self.itemID)
+                    GameTooltip:AddLine(book.pickpocketMode and "Observed rate: picks with this item / recorded successful picks, including picks with no items." or "Observed rate: corpses with this item / observed loot sources.",0.8,0.72,0.52,true)
+                    if self.skinning then GameTooltip:AddLine("Skinning groups leatherworking materials by item category; historical loot method was not recorded.",0.8,0.72,0.52,true) end
+                    GameTooltip:Show()
+                end)
+                row:SetScript("OnLeave",function() GameTooltip:Hide() end)
+                row:SetScript("OnHide",function(self) if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
+                book.lootRows[i]=row
             end
-            if next(displayedLoot and displayedLoot.items or {}) and #itemIDs==0 then book.noDamage:SetText("No drops match the quality filter.") end
-            table.sort(itemIDs,function(a,b)
-                local aLeather,bLeather=lootPanel.items[a].skinning,lootPanel.items[b].skinning
-                if aLeather~=bLeather then return not aLeather end
-                return a<b
-            end)
-            local skinningStarted=false
-            book.lootRows=book.lootRows or {}
-            for i,id in ipairs(itemIDs) do
-                local info=lootPanel.items[id]
-                if not book.pickpocketMode and info.skinning and not skinningStarted then
-                    skinningStarted=true
-                    if not book.skinningHeading then book.skinningHeading=label(book.damageChild,"Skinning",0,0,296,"GameFontNormal") end
-                    book.skinningHeading:ClearAllPoints();book.skinningHeading:SetPoint("TOPLEFT",0,-contentHeight-4)
-                    book.skinningHeading:Show();contentHeight=contentHeight+24
-                end
-                local row=book.lootRows[i]
-                if not row then
-                    row=CreateFrame("Button",nil,book.damageChild);row:SetSize(296,32)
-                    row.icon=row:CreateTexture(nil,"ARTWORK");row.icon:SetPoint("LEFT",3,0);row.icon:SetSize(26,26)
-                    row.name=label(row,"",35,-1,255,"GameFontHighlightSmall")
-                    row.stats=label(row,"",35,-16,255,"GameFontHighlightSmall")
-                    row.stats:SetTextColor(0.8,0.72,0.52)
-                    row:SetScript("OnEnter",function(self)
-                        GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetHyperlink("item:"..self.itemID)
-                        GameTooltip:AddLine(book.pickpocketMode and "Observed rate: picks with this item / recorded successful picks, including picks with no items." or "Observed rate: corpses with this item / observed loot sources.",0.8,0.72,0.52,true)
-                        if self.skinning then GameTooltip:AddLine("Skinning groups leatherworking materials by item category; historical loot method was not recorded.",0.8,0.72,0.52,true) end
-                        GameTooltip:Show()
-                    end)
-                    row:SetScript("OnLeave",function() GameTooltip:Hide() end)
-                    row:SetScript("OnHide",function(self) if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
-                    book.lootRows[i]=row
-                end
-                row.skinning=not book.pickpocketMode and info.skinning
-                row.itemID=id;row.name:SetText(info.text)
-                row.icon:SetTexture(info.icon)
-                row:ClearAllPoints();row:SetPoint("TOPLEFT",0,-contentHeight);row:Show()
-                contentHeight=contentHeight+34
-            end
+            row.skinning=not book.pickpocketMode and info.skinning
+            row.itemID=id;row.name:SetText(info.text)
+            row.icon:SetTexture(info.icon)
+            row.nameHeight=math.max(15,row.name:GetStringHeight()+1)
+            row.stats:ClearAllPoints();row.stats:SetPoint("TOPLEFT",35,-row.nameHeight-1)
+            row:Show()
         end
         lootPanel.rowCount=#itemIDs
-        if book.lootMode then refreshLootCounts(displayedLoot) else book.damageHeading:SetText("Damage taken") end
-        book.noDamage:SetShown(book.lootMode and #itemIDs==0 or not book.lootMode and #levels==0)
-        local viewportHeight = book.damageScroll:GetHeight()
-        local damageHeight=math.max(viewportHeight,contentHeight)
-        book.damageChild:SetHeight(damageHeight)
-        book.damageScroll:UpdateScrollChildRect()
-        local scrollable=contentHeight>viewportHeight
-        local currentScroll = book.damageScroll:GetVerticalScroll()
-        book.damageScroll:SetVerticalScroll(math.min(type(currentScroll) == "number" and currentScroll or 0, damageHeight-viewportHeight))
-        if book.damageScrollBar and type(book.damageScrollBar) ~= "function" then book.damageScrollBar:SetShown(scrollable) end
-        book.damageScroll:EnableMouseWheel(scrollable)
-        book.damageScroll:RefreshScrollBar()
+        refreshLootCounts(displayedLoot,true)
+        book.noLoot:SetShown(#itemIDs==0)
     end
     local function startBookUpdates()
         local elapsed, lootSearchElapsed, nameRevision = 0, 0, ns.PlayerNames and ns.PlayerNames.revision or 0
@@ -1456,8 +1541,8 @@ local ink = { 0.75, 0.8, 0.8 }
                     lootPanel.dirty,lootPanel.layoutDirty=false,false
                     local entry=selected and journal.entries[selected]
                     local loot=refreshLootControls(entry)
-                    if entry and book.lootMode then
-                        if layoutDirty then refreshDamagePanel(entry,loot) else refreshLootCounts(loot) end
+                    if entry then
+                        if layoutDirty then refreshLootPanel(loot) else refreshLootCounts(loot) end
                     end
                 end
             end
@@ -1472,10 +1557,7 @@ local ink = { 0.75, 0.8, 0.8 }
             else lootSearchElapsed=0 end
         end)
     end
-    local function build(content)
-        book=content
-        book.lootMode=true
-        local function addBackgroundLayer(...) shell:AddBackgroundLayer(...) end
+    local function buildIndex()
         -- Rebuild from retained sources/layout with tests/composite_bestiary_art.py.
         local collage=book:CreateTexture(nil,"BACKGROUND",nil,3)
         collage:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\BestiaryCollage.png")
@@ -1483,7 +1565,7 @@ local ink = { 0.75, 0.8, 0.8 }
         collage:SetSize(960,740)
         collage:SetTexCoord(0,960/1024,0,740/1024)
         collage:SetAlpha(1) -- Per-creature opacity and fades are baked into alpha.
-        addBackgroundLayer(collage,1,1,1,true)
+        shell:AddBackgroundLayer(collage,1,1,1,true)
         book.collageIllustration=collage
         book.pageTitle=ui.SectionTitle(book,"Bestiary")
         book.spine=ns.FieldbookUI.PageDivider(book)
@@ -1865,7 +1947,14 @@ local ink = { 0.75, 0.8, 0.8 }
             tab:Hide()
             book.letterButtons[i]=tab
         end
-        book.portraitFrame=CreateFrame("Frame",nil,book)
+        return filterMenu,deleteForm,sortDismiss
+    end
+    local function buildPortrait()
+        -- Keep the header visible when the map replaces the detail below it.
+        local page=CreateFrame("Frame",nil,book)
+        page:SetAllPoints(book)
+        book.creaturePage=page
+        book.portraitFrame=CreateFrame("Frame",nil,page)
         book.portraitFrame:SetPoint("TOPLEFT",portraitHeaderX-3/book:GetEffectiveScale(),-60+4/book:GetEffectiveScale());book.portraitFrame:SetSize(48,48)
         -- Every creature uses the same copper rim, beneath any dragon overlay.
         book.portraitRings={}
@@ -1898,51 +1987,48 @@ local ink = { 0.75, 0.8, 0.8 }
         -- portrait circle. Mirror it directly; no custom mask is needed.
         book.portraitBorder=book.portraitFrame:CreateTexture(nil,"OVERLAY")
         book.portraitBorder:Hide()
-        book.title=book:CreateFontString(nil,"OVERLAY",textFont("GameFontNormalLarge"))
+        book.title=page:CreateFontString(nil,"OVERLAY",textFont("GameFontNormalLarge"))
         book.title:SetJustifyH("LEFT")
         book.title:SetTextColor(1,0.82,0.14)
         book.title:SetShadowColor(0,0,0,0.85);book.title:SetShadowOffset(1,-1)
         book.title:SetWordWrap(false)
-        book.creatureNotesButton=button(book,"Notes",806,-60,58,function()
+        book.creatureNotesButton=button(page,"Notes",0,0,58,function()
             if creatureNotes then creatureNotes:Toggle(selected) end
         end)
-        book.creatureNotesButton:ClearAllPoints()
-        book.creatureLocationsButton=button(book,"Locations",710,-60,82,function()
-            if creatureLocations then creatureLocations:Toggle(selected) end
+        book.rumoursButton=button(page,"|cff72d65bRumours|r",0,0,76,function()
+            if not book.rumoursButton:IsShown() then return end
+            if creatureLocations then
+                local expanded=creatureLocations:IsExpanded()
+                creatureLocations:SetExpanded(false)
+                if expanded and rumoursWindow:IsShown() then return end
+            end
+            rumoursWindow:Toggle(selected)
         end)
-        book.creatureLocationsButton:ClearAllPoints()
-        book.creatureLocationsButton:SetPoint("TOPRIGHT",book,"TOPRIGHT",-24,-60)
-        book.rumoursButton=button(book,"Rumours",710,-60,76,function()
-            if rumoursWindow then rumoursWindow:Toggle(selected) end
-        end)
-        book.rumoursButton:SetMotionScriptsWhileDisabled(true)
+        book.rumoursButton:Hide()
         book.rumoursButton:SetScript("OnEnter",function(self)
             if not GameTooltip then return end
             GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText("Rumours")
-            GameTooltip:AddLine("Review unverified creature information shared by other players, then verify or reject it."..(not self:IsEnabled() and " No rumours are available for this creature." or ""),1,1,1,true)
+            GameTooltip:AddLine("Review unverified creature information shared by other players, then verify or reject it.",1,1,1,true)
             GameTooltip:Show()
         end)
         book.rumoursButton:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
-        book.rumoursButton:ClearAllPoints()
-        book.rumoursButton:SetPoint("RIGHT",book.creatureLocationsButton,"LEFT",-6,0)
-        book.creatureNotesButton:SetPoint("RIGHT",book.rumoursButton,"LEFT",-6,0)
-        book.killCount=label(book,"",720,-57,78,"GameFontHighlightSmall")
+        book.killCount=label(page,"",720,-57,78,"GameFontHighlightSmall")
         book.killCount:ClearAllPoints()
         book.killCount:SetPoint("RIGHT",book.creatureNotesButton,"LEFT",-8,0)
         book.killCount:SetJustifyH("RIGHT")
         book.killCount:SetWidth(0) -- Fit the text so the adjacent reward keeps a 3px gap.
-        book.killStar=createKillReward(book)
+        book.killStar=createKillReward(page)
         book.killStar:SetPoint("RIGHT",book.killCount,"LEFT",-3,0)
         local titlePath, titleSize, titleFlags = book.title:GetFont()
         if titlePath and titleSize then book.title:SetFont(titlePath, titleSize + 3, titleFlags) end
-        book.titleHover=CreateFrame("Frame",nil,book)
+        book.titleHover=CreateFrame("Frame",nil,page)
         book.titleHover:SetPoint("TOPLEFT",book.title,"TOPLEFT",0,0)
         book.titleHover:SetPoint("TOPRIGHT",book.title,"TOPRIGHT",0,0)
         book.titleHover:SetHeight(24);book.titleHover.text=book.title
         addNameScroller(book.titleHover,true)
         book.titleHover:SetMouseClickEnabled(false)
         book.titleHover:SetMouseMotionEnabled(true)
-        book.summaryArea=CreateFrame("Frame",nil,book)
+        book.summaryArea=CreateFrame("Frame",nil,page)
         book.summaryArea:SetSize(530,45)
         book.summaryArea:SetHyperlinksEnabled(true)
         book.summaryArea:SetScript("OnHyperlinkEnter",function(self,link)
@@ -1966,17 +2052,20 @@ local ink = { 0.75, 0.8, 0.8 }
         book.summaryMeasure:SetWordWrap(false); book.summaryMeasure:Hide()
         book.summaryBasicRows,book.summaryCombatRows={},{}
         book.empty = label(book, "", 342, -210, 518)
-        book.detail = CreateFrame("Frame", nil, book)
+        book.detail = CreateFrame("Frame", nil, page)
         book.detail:SetPoint("TOPLEFT",0,0); book.detail:SetSize(960,740)
         local detail = book.detail
+        book.dataArea=CreateFrame("Frame",nil,detail)
+        book.dataArea:SetPoint("TOPLEFT",342,-dataTop)
+        book.dataArea:SetSize(593,684-dataTop)
         book.modelBorder=CreateFrame("Frame",nil,detail,"BackdropTemplate")
-        book.modelBorder:SetPoint("TOPLEFT",344,-133); book.modelBorder:SetSize(227,168)
+        book.modelBorder:SetPoint("TOPLEFT",344,-portraitTop); book.modelBorder:SetSize(227,portraitHeight)
         book.modelBorder:SetBackdrop({bgFile="Interface\\Tooltips\\UI-Tooltip-Background",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=8,insets={left=2,right=2,top=2,bottom=2}})
         book.modelBorder:SetBackdropColor(0.045,0.032,0.018,0.88)
         book.modelBorder:SetBackdropBorderColor(0.37,0.25,0.11,0.90)
         book.model = CreateFrame("PlayerModel", nil, detail)
         book.modelAnimations = ns.CreateBestiaryAnimations and ns.CreateBestiaryAnimations(book.model)
-        book.model:SetPoint("TOPLEFT", 346, -135); book.model:SetSize(223, 164)
+        book.model:SetPoint("TOPLEFT",346,-portraitTop-2); book.model:SetSize(223, portraitHeight-4)
         book.model:SetPortraitZoom(0); book.model:SetCamDistanceScale(1.25)
         book.model:EnableMouse(true)
         book.modelUnknown=book.modelBorder:CreateFontString(nil,"OVERLAY",textFont("GameFontNormalLarge"))
@@ -2051,7 +2140,7 @@ local ink = { 0.75, 0.8, 0.8 }
             rotating=false; lastCursorX=nil
             if book.modelAnimations then book.modelAnimations:Reset() end
         end)
-        book.modelCaption = label(book.modelBorder, "", 8, -76, 211, "GameFontHighlightSmall")
+        book.modelCaption = label(book.modelBorder, "", 8, -portraitHeight/2+8, 211, "GameFontHighlightSmall")
         book.modelCaption:SetJustifyH("CENTER")
         book.model:SetScript("OnModelLoaded", function(self,...)
             modelProbe("Reference",book,self,...)
@@ -2079,7 +2168,7 @@ local ink = { 0.75, 0.8, 0.8 }
             -- asynchronously, normal throttled retries handle recovery.
             if book.modelWakeBudget then verifyModel(book.modelWanted) end
         end)
-        book.confirm = CreateFrame("Button", nil, book)
+        book.confirm = CreateFrame("Button", nil, detail)
         book.confirm:SetSize(24, 24)
         book.confirm:SetPoint("TOPLEFT",book.modelBorder,"TOPLEFT",6,-6)
         book.confirm:SetFrameLevel(detail:GetFrameLevel() + 5)
@@ -2148,17 +2237,18 @@ local ink = { 0.75, 0.8, 0.8 }
         end)
         book.confirm:SetLockedState(false)
         book.confirm:Hide()
-        book.damageBorder=CreateFrame("Frame",nil,detail,"BackdropTemplate")
-        book.damageBorder:SetPoint("TOPLEFT",579,-133); book.damageBorder:SetSize(346,115)
-        book.damageBorder:SetBackdrop({bgFile="Interface\\Tooltips\\UI-Tooltip-Background",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12,insets={left=2,right=2,top=2,bottom=2}})
-        -- Neutral translucent cream separates this panel without a coloured cast.
-        book.damageBorder:SetBackdropColor(0.045,0.032,0.018,0.88)
-        book.damageBorder:SetBackdropBorderColor(0.36,0.23,0.10,0.48)
-        local damageHeading = label(book.damageBorder, "Damage taken", 13, -9, 311)
-        book.damageHeading=damageHeading
-        damageHeading:SetWidth(296);damageHeading:SetWordWrap(false)
+    end
+    local function buildLoot(detail)
+        book.lootBorder=CreateFrame("Frame",nil,detail,"BackdropTemplate")
+        book.lootBorder:SetPoint("TOPLEFT",579,-portraitTop); book.lootBorder:SetSize(346,portraitHeight)
+        book.lootBorder:SetBackdrop({bgFile="Interface\\Tooltips\\UI-Tooltip-Background",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12,insets={left=2,right=2,top=2,bottom=2}})
+        book.lootBorder:SetBackdropColor(0.045,0.032,0.018,0.88)
+        book.lootBorder:SetBackdropBorderColor(0.36,0.23,0.10,0.48)
+        local lootHeading = label(book.lootBorder, "Loot", 13, -9, 311)
+        book.lootHeading=lootHeading
+        lootHeading:SetWidth(296);lootHeading:SetWordWrap(false)
         book.lootQualityHidden={}
-        book.lootFilter=ui.FilterButton(book.damageBorder,0,0,function()
+        book.lootFilter=ui.FilterButton(book.lootBorder,0,0,function()
             book.lootFilterMenu:SetShown(not book.lootFilterMenu:IsShown())
         end)
         local filter=book.lootFilter
@@ -2178,7 +2268,8 @@ local ink = { 0.75, 0.8, 0.8 }
         local qualityColors={{0.62,0.62,0.62},{1,1,1},{0.12,1,0},{0,0.44,0.87},{0.64,0.21,0.93},{1,0.5,0}}
         local function updateFilter()
             filter:SetSelected(next(book.lootQualityHidden)~=nil or qualityMenu:IsShown())
-            book.damageScroll:SetVerticalScroll(0);refresh()
+            book.lootScroll:SetVerticalScroll(0)
+            refreshLootPanel(refreshLootControls(journal.entries[selected]))
         end
         filter.ResetFilters=function()
             book.lootQualityHidden={};for _,check in ipairs(checks) do check:SetChecked(true) end
@@ -2209,7 +2300,7 @@ local ink = { 0.75, 0.8, 0.8 }
             if issecretvalue and (issecretvalue(itemID) or issecretvalue(success)) then return end
             if not success or type(itemID) ~= "number" then return end
             if lootSearch.names[itemID] == false then queueLootSearchName(itemID) end
-            if not book.lootMode or not book:IsVisible() then return end
+            if not book:IsVisible() then return end
             local e = selected and journal.entries[selected]
             local loot = e and (book.pickpocketMode and e.pickpocketLoot or e.loot)
             if loot and loot.items and loot.items[itemID] then
@@ -2218,18 +2309,18 @@ local ink = { 0.75, 0.8, 0.8 }
             end
         end)
 
-        damageHeading:SetTextColor(1.00, 0.82, 0.14)
-        local damageScroll=CreateFrame("ScrollFrame",nil,detail,"UIPanelScrollFrameTemplate")
-        damageScroll:SetPoint("TOPLEFT",592,-163); damageScroll:SetSize(296,75)
-        book.damageChild=CreateFrame("Frame",nil,damageScroll)
-        book.damageChild:SetSize(296,75); damageScroll:SetScrollChild(book.damageChild)
-        ns.AutoHideScrollBar(damageScroll,function() return book.damageChild:GetHeight() end)
-        book.damageScroll=damageScroll
-        book.damageScrollBar=damageScroll.ScrollBar
-        if type(book.damageScrollBar)=="function" then book.damageScrollBar=nil end
-        if not book.damageScrollBar and type(damageScroll.GetScrollBar)=="function" then book.damageScrollBar=damageScroll:GetScrollBar() end
-        if book.damageScrollBar and type(book.damageScrollBar)~="function" then
-            local bar=book.damageScrollBar
+        lootHeading:SetTextColor(1.00, 0.82, 0.14)
+        local lootScroll=CreateFrame("ScrollFrame",nil,detail,"UIPanelScrollFrameTemplate")
+        lootScroll:SetPoint("TOPLEFT",592,-portraitTop-30); lootScroll:SetSize(296,portraitHeight-40)
+        book.lootChild=CreateFrame("Frame",nil,lootScroll)
+        book.lootChild:SetSize(296,portraitHeight-40); lootScroll:SetScrollChild(book.lootChild)
+        ns.AutoHideScrollBar(lootScroll,function() return book.lootChild:GetHeight() end)
+        book.lootScroll=lootScroll
+        book.lootScrollBar=lootScroll.ScrollBar
+        if type(book.lootScrollBar)=="function" then book.lootScrollBar=nil end
+        if not book.lootScrollBar and type(lootScroll.GetScrollBar)=="function" then book.lootScrollBar=lootScroll:GetScrollBar() end
+        if book.lootScrollBar and type(book.lootScrollBar)~="function" then
+            local bar=book.lootScrollBar
             local up,down=bar.ScrollUpButton,bar.ScrollDownButton
             -- Keep all native controls inside the existing panel backdrop.
             -- A separate opaque track creates a seam against its translucent fill.
@@ -2247,8 +2338,8 @@ local ink = { 0.75, 0.8, 0.8 }
                 end
             end
             bar:ClearAllPoints()
-            bar:SetPoint("TOPRIGHT",book.damageBorder,"TOPRIGHT",-inset,-inset-width)
-            bar:SetPoint("BOTTOMRIGHT",book.damageBorder,"BOTTOMRIGHT",-inset,inset+width)
+            bar:SetPoint("TOPRIGHT",book.lootBorder,"TOPRIGHT",-inset,-inset-width)
+            bar:SetPoint("BOTTOMRIGHT",book.lootBorder,"BOTTOMRIGHT",-inset,inset+width)
             if up and type(up)~="function" then
                 up:ClearAllPoints();up:SetPoint("BOTTOM",bar,"TOP",0,0)
             end
@@ -2259,60 +2350,55 @@ local ink = { 0.75, 0.8, 0.8 }
             if thumb and type(thumb)~="function" then thumb:SetSize(width,width) end
         end
         local function layoutLootFilter()
-            local scrolling=book.damageScrollBar and book.damageScrollBar:IsShown()
+            local scrolling=book.lootScrollBar and book.lootScrollBar:IsShown()
             filter:ClearAllPoints()
-            filter:SetPoint("TOPRIGHT",book.damageBorder,"TOPRIGHT",scrolling and -26 or -6,-4)
-            damageHeading:SetWidth(scrolling and 276 or 296)
+            filter:SetPoint("TOPRIGHT",book.lootBorder,"TOPRIGHT",scrolling and -26 or -6,-4)
+            lootHeading:SetWidth(scrolling and 276 or 296)
         end
-        local refreshDamageScrollBar=damageScroll.RefreshScrollBar
-        function damageScroll:RefreshScrollBar()
-            refreshDamageScrollBar(self)
+        local refreshLootScrollBar=lootScroll.RefreshScrollBar
+        function lootScroll:RefreshScrollBar()
+            refreshLootScrollBar(self)
             layoutLootFilter()
         end
-        if book.damageScrollBar then
-            book.damageScrollBar:HookScript("OnShow",layoutLootFilter)
-            book.damageScrollBar:HookScript("OnHide",layoutLootFilter)
+        if book.lootScrollBar then
+            book.lootScrollBar:HookScript("OnShow",layoutLootFilter)
+            book.lootScrollBar:HookScript("OnHide",layoutLootFilter)
         end
         layoutLootFilter()
-        book.damageRows={}
-        book.noDamage=label(book.damageChild,"No damage recorded.",3,-3,281,"GameFontHighlightSmall")
-        book.noDamage:SetTextColor(0.55,0.58,0.58)
-        -- Abilities and observations are alternate native views of this page.
+        book.lootRows={}
+        book.noLoot=label(book.lootChild,"No item drops observed yet.",3,-3,281,"GameFontHighlightSmall")
+        book.noLoot:SetTextColor(0.55,0.58,0.58)
+    end
+    local function build(content)
+        book=content
+        book.dataTab="abilities"
+        local filterMenu,deleteForm,sortDismiss=buildIndex()
+        buildPortrait()
+        local detail=book.detail
+        buildLoot(detail)
         local abilityPanel=CreateFrame("Frame",nil,detail)
         abilityPanel:SetAllPoints(detail)
         function abilityPanel.ListHeight(editorOpen)
-            return editorOpen and 168 or 328
+            return (editorOpen and 528 or 688)-abilityTop
         end
         book.abilityPanel=abilityPanel
-        local abilityDivider = CreateFrame("Frame",nil,detail)
-        abilityDivider:SetPoint("TOPLEFT",330,-315); abilityDivider:SetSize(608,3)
-        ns.FieldbookUI.EntryDivider(abilityDivider,0,608,nil,3)
-        local abilitiesHeading = label(abilityPanel, "Recorded abilities", 342, -325, 232, "GameFontNormalLarge")
-        abilitiesHeading:SetTextColor(1.00, 0.82, 0.14)
-        book.abilityCount = label(abilityPanel, "", 580, -331, 346, "GameFontHighlightSmall")
+        book.abilityCount=label(abilityPanel,"",342,-dataTop,593,"GameFontHighlightSmall")
         book.abilityCount:SetJustifyH("RIGHT")
-        book.abilityScrollBar=CreateFrame("Slider",nil,abilityPanel,"UIPanelScrollBarTemplate")
-        book.abilityScrollBar:SetPoint("TOPLEFT",918,-377)
-        book.abilityScrollBar:SetSize(16,150)
-        local abilityTrackBorder=book.abilityScrollBar:CreateTexture(nil,"BACKGROUND",nil,-2)
-        abilityTrackBorder:SetPoint("TOPLEFT",-2,2);abilityTrackBorder:SetPoint("BOTTOMRIGHT",2,-2)
-        abilityTrackBorder:SetColorTexture(0.37,0.25,0.11,0.9)
-        local abilityTrack=book.abilityScrollBar:CreateTexture(nil,"BACKGROUND",nil,-1)
-        abilityTrack:SetPoint("TOPLEFT",-1,1);abilityTrack:SetPoint("BOTTOMRIGHT",1,-1)
-        abilityTrack:SetColorTexture(0.045,0.032,0.018,0.9)
-        book.abilityScrollBar:SetMinMaxValues(0,0)
-        book.abilityScrollBar:SetValueStep(1)
-        book.abilityScrollBar:SetObeyStepOnDrag(true)
-        book.abilityScrollBar:SetScript("OnValueChanged",function(_,value)
-            if book.updatingAbilityScroll then return end
-            local nextOffset=math.floor(value+0.5)
-            if nextOffset ~= abilityOffset then abilityOffset=nextOffset; refresh() end
-        end)
-        book.abilityScrollBar:Hide()
-        book.abilities = {}
-        local function editAbility(name, ability)
-            local ok,combat=pcall(InCombatLockdown)
-            if not ok or (issecretvalue and issecretvalue(combat)) or combat~=false then
+        book.abilityScroll=CreateFrame("ScrollFrame",nil,abilityPanel,"UIPanelScrollFrameTemplate")
+        book.abilityScroll:SetPoint("TOPLEFT",342,-abilityTop)
+        book.abilityScroll:SetSize(569,abilityPanel.ListHeight(true))
+        book.abilityBody=CreateFrame("Frame",nil,book.abilityScroll)
+        book.abilityBody:SetSize(569,book.abilityScroll:GetHeight())
+        book.abilityScroll:SetScrollChild(book.abilityBody)
+        ns.AutoHideScrollBar(book.abilityScroll,function() return book.abilityBody:GetHeight() end)
+        book.abilityScrollBar=book.abilityScroll.ScrollBar
+        if book.abilityScrollBar and type(book.abilityScrollBar)~="function" then
+            ns.StyleScrollBarTrack(book.abilityScrollBar)
+        end
+        book.abilities={}
+        local function editAbility(id, name, ability)
+            if not openAbilityEditor(id) then return end
+            if not canLinkSpells() then
                 message("Spell linking is available outside combat.")
                 return
             end
@@ -2327,14 +2413,13 @@ local ink = { 0.75, 0.8, 0.8 }
                 if success and not (issecretvalue and issecretvalue(link)) and type(link)=="string" then reference=link end
             end
             book.spellLink:SetText(reference)
-            if journal:IsAbilityEditorCollapsed() then journal:SetAbilityEditorCollapsed(false);refresh() end
             message(ability.spellID and "Ability loaded below. Edit its details, then confirm."
                 or "Ability loaded below. Add an optional spell ID, link, or name, then confirm.")
             return true
         end
-        for i=1,10 do
-            local row = CreateFrame("Frame", nil, abilityPanel)
-            row:SetPoint("TOPLEFT", 342, -360-(i-1)*62); row:SetSize(593, 58)
+        function book.CreateAbilityRow(i)
+            local row=CreateFrame("Frame",nil,book.abilityBody)
+            row:SetSize(book.abilityBody:GetWidth(),58)
             row.divider=ns.FieldbookUI.EntryDivider(row,6,569)
             row.tooltipCheck=CreateFrame("CheckButton",nil,row,"UICheckButtonTemplate")
             row.tooltipCheck:SetPoint("TOPLEFT",-2,5); row.tooltipCheck:SetSize(20,20)
@@ -2370,7 +2455,7 @@ local ink = { 0.75, 0.8, 0.8 }
                 if ok then refresh() end
             end)
             row.link = button(row,"Edit",322,0,54,function()
-                editAbility(row.name,journal.entries[selected].abilities[row.name])
+                editAbility(selected,row.name,journal.entries[selected].abilities[row.name])
             end)
             row.accept = CreateFrame("Button",nil,row,"UIPanelCloseButton")
             row.accept:SetFrameStrata("MEDIUM");row.accept:SetFrameLevel(row:GetFrameLevel()+1)
@@ -2446,12 +2531,8 @@ local ink = { 0.75, 0.8, 0.8 }
             row.tooltipArea:SetScript("OnLeave",function()
                 if GameTooltip and type(GameTooltip.Hide)=="function" then GameTooltip:Hide() end
             end)
-            row:EnableMouse(true)
-            row:EnableMouseWheel(true)
-            row:SetScript("OnMouseWheel",function(_,delta) abilityOffset=abilityOffset-delta; refresh() end)
-            row.tooltipArea:EnableMouseWheel(true)
-            row.tooltipArea:SetScript("OnMouseWheel",function(_,delta) abilityOffset=abilityOffset-delta; refresh() end)
             book.abilities[i]=row
+            return row
         end
         local abilityEditor=CreateFrame("Frame",nil,abilityPanel)
         abilityEditor:SetAllPoints(abilityPanel)
@@ -2488,42 +2569,47 @@ local ink = { 0.75, 0.8, 0.8 }
             message(msg)
             if ok then book.manualName:SetText(""); book.manualNote:SetText(""); book.spellLink:SetText(""); book.manualEffects={}; book.effectButton:SetText("Choose effects"); refresh() end
         end)
-        book.damageButton=button(detail,"Record damage taken",579,-248,227,function()
-            book.damageForm:SetShown(not book.damageForm:IsShown())
+        local area=book.dataArea
+        local function dataPanel(name)
+            local panel=CreateFrame("Frame",name,area)
+            panel:SetPoint("TOPLEFT",0,0)
+            panel:SetSize(area:GetWidth(),area:GetHeight())
+            panel:Hide()
+            return panel
+        end
+        book.beastLoreButton=button(book.creaturePage,"Known Beast Lore",0,0,142,function()
+            book.RefreshDataTab(journal.entries[selected],book.dataTab=="lore" and book.entryTab or "lore")
         end)
-        book.beastLoreButton=button(detail,"Known Beast Lore",344,-277,227,function()
-            book.beastLore:SetShown(not book.beastLore:IsShown())
-        end)
+        styleSelection(book.beastLoreButton,nil,true)
         book.beastLoreButton:Hide()
-        book.pickpocketButton=button(detail,"Pickpocket Loot",344,-277,227,function()
+        book.pickpocketButton=button(book.creaturePage,"Pickpocket Loot",0,0,128,function()
+            if creatureLocations then creatureLocations:SetExpanded(false) end
             book.pickpocketMode=not book.pickpocketMode
-            book.lootMode=true;book.lootButton:SetSelected(false)
-            book.damageScroll:SetVerticalScroll(0);refresh()
+            book.lootScroll:SetVerticalScroll(0)
+            refreshLootPanel(refreshLootControls(journal.entries[selected]))
         end)
         styleSelection(book.pickpocketButton,nil,true)
         book.pickpocketButton:Hide()
-        -- Lore replaces the abilities view inside the page, using the same heading and footer bounds.
-        local beastLore=CreateFrame("Frame","AzerothFieldbookKnownBeastLore",detail)
-        beastLore:SetSize(593,389); beastLore:SetPoint("TOPLEFT",342,-325)
+        local beastLore=dataPanel("AzerothFieldbookKnownBeastLore")
         beastLore:SetScript("OnHide",function(self) self.recipient:ClearFocus() end)
         label(beastLore,"Known Beast Lore",0,0,300,"GameFontNormalLarge"):SetTextColor(1,0.82,0.14)
-        beastLore.provenance=label(beastLore,"",0,-33,593,"GameFontHighlightSmall")
+        beastLore.provenance=label(beastLore,"",0,-24,593,"GameFontHighlightSmall")
         local loreBorder=CreateFrame("Frame",nil,beastLore,"BackdropTemplate")
-        loreBorder:SetPoint("TOPLEFT",0,-57);loreBorder:SetSize(593,214)
+        loreBorder:SetPoint("TOPLEFT",0,-45);loreBorder:SetSize(593,166)
         loreBorder:SetBackdrop({bgFile="Interface\\Tooltips\\UI-Tooltip-Background",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12,insets={left=2,right=2,top=2,bottom=2}})
         loreBorder:SetBackdropColor(0.045,0.032,0.018,0.88)
         loreBorder:SetBackdropBorderColor(0.36,0.23,0.10,0.48)
         beastLore.area=CreateFrame("ScrollFrame",nil,beastLore,"UIPanelScrollFrameTemplate")
-        beastLore.area:SetPoint("TOPLEFT",12,-67);beastLore.area:SetSize(553,194)
-        beastLore.body=CreateFrame("Frame",nil,beastLore.area);beastLore.body:SetSize(553,194)
+        beastLore.area:SetPoint("TOPLEFT",12,-55);beastLore.area:SetSize(553,146)
+        beastLore.body=CreateFrame("Frame",nil,beastLore.area);beastLore.body:SetSize(553,146)
         beastLore.area:SetScrollChild(beastLore.body)
         ns.AutoHideScrollBar(beastLore.area,function() return beastLore.body:GetHeight() end)
         beastLore.content=label(beastLore.body,"",2,-2,543,"GameFontHighlightSmall")
         beastLore.content:SetSpacing(3)
-        label(beastLore,"Recipient's full name (including surname)",0,-288,593,"GameFontHighlightSmall")
-        beastLore.recipient=edit(beastLore,6,-309,330,100)
-        beastLore.status=label(beastLore,"Free to send • 0 Knowledge",0,-345,593,"GameFontHighlightSmall")
-        beastLore.send=button(beastLore,"Send Beast Lore",357,-309,190,function()
+        label(beastLore,"Recipient's full name (including surname)",0,-219,593,"GameFontHighlightSmall")
+        beastLore.recipient=edit(beastLore,6,-238,330,100)
+        beastLore.status=label(beastLore,"Free to send • 0 Knowledge",0,-272,593,"GameFontHighlightSmall")
+        beastLore.send=button(beastLore,"Send Beast Lore",357,-238,190,function()
             local captured,err=ns.SharingReport.CaptureLore(journal,selected)
             local tx
             if captured and journal.sharing then tx,err=journal.sharing:Start(captured,beastLore.recipient:GetText(),{}) end
@@ -2532,26 +2618,42 @@ local ink = { 0.75, 0.8, 0.8 }
             if tx and sharingWindow then sharingWindow:Open(selected) end
         end)
         beastLore.recipient:SetScript("OnEnterPressed",function(self) self:ClearFocus();beastLore.send:Click() end)
-        beastLore:Hide(); book.beastLore=beastLore
-        book.offenseButton=button(detail,"Offenses",579,-277,111,function()
-            book.offensePicker:SetShown(not book.offensePicker:IsShown())
-        end)
-        book.defenseButton=button(detail,"Defenses",695,-277,111,function()
-            book.defensePicker:SetShown(not book.defensePicker:IsShown())
-        end)
-        book.lootButton=button(detail,"Show Damage",811,-248,111,function()
-            if rumoursWindow and rumoursWindow:IsShown() then rumoursWindow:Hide();book.lootMode=true end
-            book.pickpocketMode=false
-            book.lootMode=not book.lootMode
-            if book.lootMode and book.notesForm then book.notesForm:Hide() end
-            book.lootButton:SetSelected(not book.lootMode)
-            book.damageScroll:SetVerticalScroll(0)
-            refresh()
-        end)
-        styleSelection(book.lootButton,nil,true)
-        book.behaviourButton=button(detail,"Behaviour",811,-277,111,function()
-            book.behaviourPicker:SetShown(not book.behaviourPicker:IsShown())
-        end)
+        book.beastLore=beastLore
+        -- Tab selection is independent of editing permissions. A locked or
+        -- shared entry still has the same six readable pages.
+        book.dataTabs={}
+        local tabX=342
+        for _,spec in ipairs({
+            {"locations","Locations",91},{"abilities","Recorded Abilities",148},
+            {"offenses","Offenses",86},{"defenses","Defenses",87},
+            {"behaviour","Behaviour",97},{"damage","Damage",79},
+        }) do
+            local key,caption,width=unpack(spec)
+            local tab=CreateFrame("Button",nil,detail,"BackdropTemplate")
+            tab:SetPoint("TOPLEFT",tabX,-tabTop);tab:SetSize(width,27)
+            tabX=tabX+width+1
+            ui.StyleMenuRow(tab)
+            local title=tab:CreateFontString(nil,"OVERLAY",textFont("GameFontHighlight"))
+            title:SetPoint("CENTER",0,1);title:SetWordWrap(false)
+            tab:SetFontString(title);tab:SetText(caption)
+            local edge=tab:CreateTexture(nil,"ARTWORK")
+            edge:SetPoint("BOTTOMLEFT",2,0);edge:SetPoint("BOTTOMRIGHT",-2,0)
+            edge:SetHeight(2);edge:SetColorTexture(1,0.76,0.16,1)
+            local selectRow=tab.SetSelected
+            function tab:SetSelected(active)
+                self.afbSelected=active
+                selectRow(self,active)
+                edge:SetShown(active)
+                if active then title:SetTextColor(1,0.82,0.14) else title:SetTextColor(unpack(ink)) end
+            end
+            tab:SetSelected(key==book.dataTab)
+            tab:SetScript("OnClick",function() book.SelectDataTab(key) end)
+            book.dataTabs[key]=tab
+        end
+        book.creatureLocationsButton=book.dataTabs.locations
+        book.offenseButton=book.dataTabs.offenses
+        book.defenseButton=book.dataTabs.defenses
+        book.behaviourButton=book.dataTabs.behaviour
         book.message=label(detail,"",342,-716,593,"GameFontHighlightSmall")
         book.message:SetHeight(18); book.message:SetJustifyV("TOP")
         if ns.BestiaryCombatLog then
@@ -2560,12 +2662,12 @@ local ink = { 0.75, 0.8, 0.8 }
             end,function(observed)
                 local id, name = observed.creatureID, observed.spellName
                 local entry=journal.entries[id]
-                if not entry or entry.confirmed then message("Unlock this creature to review an ability.");return end
+                if not entry then return end
                 if book.manualName:GetText()~="" or book.manualNote:GetText()~="" or book.spellLink:GetText()~="" or next(book.manualEffects) then
+                    openAbilityEditor(selected)
                     message("Finish or clear the current ability edit before loading another observation.")
                     return
                 end
-                if id~=selected then choose(id,true) end
                 local ability = {spellID=observed.spellID}
                 for key, known in pairs(entry.abilities) do
                     if observed.spellID and known.spellID==observed.spellID then name,ability=key,known;break end
@@ -2574,14 +2676,16 @@ local ink = { 0.75, 0.8, 0.8 }
                 if named and not named.spellID then
                     ability = {spellID=observed.spellID, note=named.note, effects=named.effects}
                 elseif named and not observed.spellID then
+                    if not openAbilityEditor(id) then return end
                     message("This name already has a linked ability. Choose the spell variant in the editor.")
                     return
                 end
-                if editAbility(name,ability) and (not observed.kind or observed.kind=="buff") then
+                if editAbility(id,name,ability) and (not observed.kind or observed.kind=="buff") then
                     message("Check that this creature used the ability before confirming. A buff can come from another creature.")
                 end
             end)
             book.combatLog, book.combatLogButton=drawer, toggle
+            -- The footer belongs to the section, including the expanded map.
             toggle:SetFrameLevel(abilityEditor:GetFrameLevel()+2)
         end
         local lastAnchor
@@ -2590,7 +2694,7 @@ local ink = { 0.75, 0.8, 0.8 }
             local anchor=editing and book.confirmAbilityButton or editorToggle
             if anchor==lastAnchor then return end
             lastAnchor=anchor
-            editorToggle:SetPoint("TOPLEFT",342,-360-abilityPanel.ListHeight(editing))
+            editorToggle:SetPoint("TOPLEFT",342,-abilityTop-abilityPanel.ListHeight(editing))
             local toggle=book.combatLogButton
             if toggle then
                 toggle:ClearAllPoints()
@@ -2618,7 +2722,7 @@ local ink = { 0.75, 0.8, 0.8 }
         effectPaper:SetPoint("TOPLEFT",effectPicker,"TOPLEFT",6,-6); effectPaper:SetPoint("BOTTOMRIGHT",effectPicker,"BOTTOMRIGHT",-6,6)
         effectPaper:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\ParchmentBook.png")
         effectPaper:SetTexCoord(0,1,0,1)
-        addBackgroundLayer(effectPaper, 0.504,0.504,0.48888)
+        shell:AddBackgroundLayer(effectPaper, 0.504,0.504,0.48888)
         label(effectPicker,"Effects",25,-25,350,"GameFontNormalLarge"):SetTextColor(1,0.82,0.14)
         label(effectPicker,"Choose every effect you personally observed for this ability.",25,-54,470,"GameFontHighlightSmall")
         cornerClose(effectPicker)
@@ -2654,51 +2758,35 @@ local ink = { 0.75, 0.8, 0.8 }
         end
         effectPicker:Hide(); book.effectPicker=effectPicker
 
-        local observationPickers = {beastLore}
-        local function showObservationPicker(self)
-            for _,other in ipairs(observationPickers) do
-                if other~=self then other:Hide() end
-            end
-            abilityPanel:Hide()
-            book.manualName:ClearFocus(); book.manualNote:ClearFocus(); book.spellLink:ClearFocus()
-            effectPicker:Hide()
-            if GameTooltip then GameTooltip:Hide() end
+        local function observationPanel(name,title,description)
+            local panel=dataPanel(name)
+            panel.title=label(panel,title,0,0,300,"GameFontNormalLarge")
+            panel.title:SetTextColor(1,0.82,0.14)
+            panel.readOnly=label(panel,"",284,-3,309,"GameFontHighlightSmall")
+            panel.readOnly:SetJustifyH("RIGHT")
+            panel.readOnly:SetTextColor(0.8,0.72,0.52)
+            label(panel,description,0,-25,593,"GameFontHighlightSmall")
+            return panel
         end
-        local function hideObservationPicker()
-            for _,other in ipairs(observationPickers) do
-                if other:IsShown() then return end
-            end
-            abilityPanel:Show()
-        end
-        beastLore:SetScript("OnShow",showObservationPicker)
-        beastLore:HookScript("OnHide",hideObservationPicker)
-        local function createObservationPicker(globalName,title,description)
-            local picker=CreateFrame("Frame",globalName,detail)
-            picker:SetPoint("TOPLEFT",detail,"TOPLEFT",342,-325)
-            picker:SetSize(593,389)
-            picker:EnableMouse(true)
-            observationPickers[#observationPickers+1]=picker
-            picker:SetScript("OnShow",showObservationPicker)
-            picker.title=label(picker,title,0,0,593,"GameFontNormalLarge")
-            picker.title:SetTextColor(1,0.82,0.14)
-            label(picker,description,0,-33,593,"GameFontHighlightSmall")
-            picker:SetScript("OnHide",hideObservationPicker)
-            return picker
-        end
-
-        local offensePicker=createObservationPicker("AzerothFieldbookBestiaryOffenses","Observed offenses","Select every magic school this creature has been observed casting.")
+        local offensePicker=observationPanel("AzerothFieldbookBestiaryOffenses","Observed offenses",
+            "Select each magic school you have seen this creature cast.")
         offensePicker.schoolButtons={}
         local refreshOffensePicker
         for i,school in ipairs(magicSchools) do
             local schoolName,schoolColor=school.name,school.color
             local column=(i-1)%2
             local row=math.floor((i-1)/2)
-            local control=button(offensePicker,"",25+column*185,-91-row*40,165,function()
+            local control=button(offensePicker,"",8+column*294,-72-row*68,283,function()
                 local entry=selected and journal.entries[selected]
                 local enabled=entry and type(entry.offenses)=="table" and entry.offenses[schoolName] == true
                 journal:SetOffense(selected,schoolName,not enabled)
-                refresh(); refreshOffensePicker()
+                refresh()
             end)
+            control:SetHeight(40)
+            styleSelection(control,nil,true)
+            control.mark=control:CreateTexture(nil,"OVERLAY")
+            control.mark:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+            control.mark:SetSize(24,24);control.mark:SetPoint("LEFT",10,0)
             control.schoolName=schoolName; control.schoolColor=schoolColor
             offensePicker.schoolButtons[#offensePicker.schoolButtons+1]=control
         end
@@ -2707,15 +2795,17 @@ local ink = { 0.75, 0.8, 0.8 }
             for _,control in ipairs(offensePicker.schoolButtons) do
                 local enabled=entry and type(entry.offenses)=="table" and entry.offenses[control.schoolName] == true
                 control:SetText("|cff"..control.schoolColor..control.schoolName.."|r")
-                control:SetAlpha(enabled and 1 or 0.45); control:SetEnabled(entry ~= nil and not entry.confirmed)
+                control:SetSelected(enabled==true)
+                control.mark:SetShown(enabled==true)
+                control:SetAlpha(enabled and 1 or 0.55);control:SetEnabled(canEdit(entry))
             end
         end
-        offensePicker:HookScript("OnShow",refreshOffensePicker)
-        offensePicker:Hide(); book.offensePicker=offensePicker; book.refreshOffensePicker=refreshOffensePicker
+        book.offensePicker=offensePicker;book.refreshOffensePicker=refreshOffensePicker
 
-        local defensePicker=createObservationPicker("AzerothFieldbookBestiaryDefenses","Observed defenses","Record observed defenses. [Type] means expected, not verified.\nUncheck expectations to override; unmarked means unknown.")
-        for _,spec in ipairs({{"Magic school",35,120,"LEFT"},{"Resistant",170,80,"CENTER"},{"Immune",265,70,"CENTER"}}) do
-            local heading=label(defensePicker,spec[1],spec[2],-88,spec[3],"GameFontHighlightSmall")
+        local defensePicker=observationPanel("AzerothFieldbookBestiaryDefenses","Observed defenses",
+            "Unmarked defenses are unknown. Uncheck an expected immunity [Type] to override it.")
+        for _,spec in ipairs({{"School",0,80,"LEFT"},{"Resistant",82,80,"CENTER"},{"Immune",164,72,"CENTER"},{"Effect immunities",257,330,"LEFT"}}) do
+            local heading=label(defensePicker,spec[1],spec[2],-53,spec[3],"GameFontHighlightSmall")
             heading:SetJustifyH(spec[4]);heading:SetTextColor(1,0.82,0.14)
             local font,size,flags=heading:GetFont()
             if font and size then heading:SetFont(font,size+2,flags) end
@@ -2724,38 +2814,27 @@ local ink = { 0.75, 0.8, 0.8 }
         local refreshDefensePicker
         for i,school in ipairs(magicSchools) do
             local schoolName,schoolColor=school.name,school.color
-            local y=-112-(i-1)*34
-            local schoolLabel=label(defensePicker,"|cff"..schoolColor..schoolName.."|r",40,y-5,120)
+            local y=-76-(i-1)*36
+            local schoolLabel=label(defensePicker,"|cff"..schoolColor..schoolName.."|r",0,y-5,82)
             local resistant=CreateFrame("CheckButton",nil,defensePicker,"UICheckButtonTemplate")
-            resistant:SetPoint("TOPLEFT",198,y); resistant:SetSize(24,24)
+            resistant:SetPoint("TOPLEFT",110,y); resistant:SetSize(24,24)
             local immune=CreateFrame("CheckButton",nil,defensePicker,"UICheckButtonTemplate")
-            immune:SetPoint("TOPLEFT",288,y); immune:SetSize(24,24)
-            resistant:SetScript("OnClick",function(self) journal:SetResistance(selected,schoolName,self:GetChecked()==true); refresh(); refreshDefensePicker() end)
-            immune:SetScript("OnClick",function(self) journal:SetImmunity(selected,schoolName,self:GetChecked()==true); refresh(); refreshDefensePicker() end)
+            immune:SetPoint("TOPLEFT",188,y); immune:SetSize(24,24)
+            resistant:SetScript("OnClick",function(self) journal:SetResistance(selected,schoolName,self:GetChecked()==true); refresh() end)
+            immune:SetScript("OnClick",function(self) journal:SetImmunity(selected,schoolName,self:GetChecked()==true); refresh() end)
             defensePicker.rows[#defensePicker.rows+1]={ schoolName=schoolName, label=schoolLabel, resistant=resistant, immune=immune }
         end
-        local effectMenu=CreateFrame("Frame",nil,defensePicker,"BackdropTemplate")
-        effectMenu:SetSize(330,302);effectMenu:SetClampedToScreen(true)
-        effectMenu:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12})
-        effectMenu:SetBackdropColor(0.08,0.06,0.04,1)
-        effectMenu:SetFrameLevel(defensePicker:GetFrameLevel()+10)
-        defensePicker.effectMenu=effectMenu
-        local effectDropdown=ui.MenuButton(defensePicker,"Effect Immunities",30,-325,330,function()
-            effectMenu:SetShown(not effectMenu:IsShown())
-        end)
-        effectMenu:SetPoint("BOTTOMLEFT",effectDropdown,"TOPLEFT",0,2)
-        effectMenu:Hide();defensePicker.effectDropdown=effectDropdown
-        defensePicker:HookScript("OnHide",function() effectMenu:Hide() end)
+        -- Keep all twenty effects in view alongside the school observations.
         defensePicker.effectRows={}
         for i,name in ipairs(ns.BestiaryImmunityEffects) do
             local effect=name
-            local x=12+((i-1)%2)*158
-            local y=-12-math.floor((i-1)/2)*28
-            local control=CreateFrame("CheckButton",nil,effectMenu,"UICheckButtonTemplate")
-            control:SetPoint("TOPLEFT",x,y);control:SetSize(24,24)
-            local text=label(effectMenu,effect,x+28,y-5,126,"GameFontHighlightSmall")
+            local x=257+((i-1)%2)*169
+            local y=-73-math.floor((i-1)/2)*22
+            local control=CreateFrame("CheckButton",nil,defensePicker,"UICheckButtonTemplate")
+            control:SetPoint("TOPLEFT",x,y);control:SetSize(22,22)
+            local text=label(defensePicker,effect,x+24,y-4,143,"GameFontHighlightSmall")
             control:SetScript("OnClick",function(self)
-                journal:SetImmunity(selected,effect,self:GetChecked()==true);refresh();refreshDefensePicker()
+                journal:SetImmunity(selected,effect,self:GetChecked()==true);refresh()
             end)
             control:SetMotionScriptsWhileDisabled(true)
             control:SetScript("OnEnter",function(self)
@@ -2774,24 +2853,19 @@ local ink = { 0.75, 0.8, 0.8 }
             for _,row in ipairs(defensePicker.rows) do
                 row.resistant:SetChecked(entry and type(entry.resistances)=="table" and entry.resistances[row.schoolName] == true)
                 row.immune:SetChecked(entry and type(entry.immunities)=="table" and entry.immunities[row.schoolName] == true)
-                row.resistant:SetEnabled(entry ~= nil and not entry.confirmed); row.immune:SetEnabled(entry ~= nil and not entry.confirmed)
+                row.resistant:SetEnabled(canEdit(entry));row.immune:SetEnabled(canEdit(entry))
             end
-        end
-        local refreshSchools=refreshDefensePicker
-        refreshDefensePicker=function()
-            refreshSchools()
-            local entry=selected and journal.entries[selected]
             local expected=journal:GetExpectedImmunities(selected)
             for _,row in ipairs(defensePicker.effectRows) do
                 row.text:SetText(row.name..(expected[row.name] and " [Type]" or ""))
                 row.control:SetChecked(expected[row.name] or (entry and entry.immunities and entry.immunities[row.name]==true))
-                row.control:SetEnabled(entry~=nil and not entry.confirmed)
+                row.control:SetEnabled(canEdit(entry))
             end
         end
-        defensePicker:HookScript("OnShow",refreshDefensePicker)
-        defensePicker:Hide(); book.defensePicker=defensePicker; book.refreshDefensePicker=refreshDefensePicker
+        book.defensePicker=defensePicker;book.refreshDefensePicker=refreshDefensePicker
 
-        local behaviourPicker=createObservationPicker("AzerothFieldbookBestiaryBehaviour","Observed behaviour","Record behaviour you have seen. Blue [A] entries\ncome from automatic observations.")
+        local behaviourPicker=observationPanel("AzerothFieldbookBestiaryBehaviour","Observed behaviour",
+            "Mark the behaviours you have seen. Blue [A] marks an automatic observation.")
         local behaviourEvidence = {
             monsterEmote = {
                 ["Flees at low health"]="this creature's flee emote",
@@ -2806,26 +2880,27 @@ local ink = { 0.75, 0.8, 0.8 }
         }
         behaviourPicker.controls={}
         local refreshBehaviourPicker
-        local groupY={-88,-182}
+        local groupY={-62,-145}
         for groupIndex,group in ipairs(behaviourGroups) do
-            local heading=label(behaviourPicker,group[1],30,groupY[groupIndex],180,"GameFontHighlightSmall")
+            local heading=label(behaviourPicker,group[1],4,groupY[groupIndex],180,"GameFontHighlightSmall")
             local headingFont,headingSize,headingFlags=heading:GetFont()
             if headingFont and headingSize then heading:SetFont(headingFont,headingSize+2,headingFlags) end
             heading:SetTextColor(1,0.82,0.14)
             for i,name in ipairs(group[2]) do
-                local column=(i-1)%2
-                local row=math.floor((i-1)/2)
-                local y=groupY[groupIndex]-25-row*32
+                local columns=groupIndex==1 and 3 or 2
+                local x=4+((i-1)%columns)*(columns==3 and 196 or 294)
+                local y=groupY[groupIndex]-24-math.floor((i-1)/columns)*32
                 local control=CreateFrame("CheckButton",nil,behaviourPicker,"UICheckButtonTemplate")
-                control:SetPoint("TOPLEFT",30+column*180,y); control:SetSize(24,24)
+                control:SetPoint("TOPLEFT",x,y); control:SetSize(24,24)
                 control.behaviourName=name
-                control.text=label(behaviourPicker,name,60+column*180,y-5,column==0 and 135 or 85,"GameFontHighlightSmall")
+                control.text=label(behaviourPicker,name,x+28,y-5,columns==3 and 164 or 262,"GameFontHighlightSmall")
                 local checkboxFont,checkboxSize,checkboxFlags=control.text:GetFont()
                 if checkboxFont and checkboxSize then control.text:SetFont(checkboxFont,checkboxSize+1,checkboxFlags) end
                 control:SetScript("OnClick",function(self)
                     journal:SetBehaviour(selected,self.behaviourName,self:GetChecked()==true)
-                    refresh(); refreshBehaviourPicker()
+                    refresh()
                 end)
+                control:SetMotionScriptsWhileDisabled(true)
                 control:SetScript("OnEnter",function(self)
                     if GameTooltip then
                         local entry=selected and journal.entries[selected]
@@ -2835,7 +2910,9 @@ local ink = { 0.75, 0.8, 0.8 }
                         GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(self.behaviourName)
                         GameTooltip:AddLine(automatic and ("[A] Automatically recorded from "..evidence..".")
                             or "A personal behaviour record.",automatic and 0.5 or 1,automatic and 0.82 or 1,1,true)
-                        GameTooltip:AddLine("Uncheck to remove the mark for now. Fresh automatic evidence will restore it. Previously observed behaviours keep their [A] provenance when rechecked.",0.7,0.7,0.7,true)
+                        if self:IsEnabled() then
+                            GameTooltip:AddLine("Uncheck to remove the mark for now. Fresh automatic evidence will restore it. Previously observed behaviours keep their [A] provenance when rechecked.",0.7,0.7,0.7,true)
+                        end
                         GameTooltip:Show()
                     end
                 end)
@@ -2848,22 +2925,53 @@ local ink = { 0.75, 0.8, 0.8 }
             local entry=selected and journal.entries[selected]
             for _,control in ipairs(behaviourPicker.controls) do
                 control:SetChecked(entry and type(entry.behaviours)=="table" and entry.behaviours[control.behaviourName] == true)
-                control:SetEnabled(entry ~= nil and not entry.confirmed)
+                control:SetEnabled(canEdit(entry))
                 control.text:SetText(entry and behaviourText(entry,control.behaviourName) or control.behaviourName)
             end
         end
-        behaviourPicker:HookScript("OnShow",refreshBehaviourPicker)
-        behaviourPicker:Hide(); book.behaviourPicker=behaviourPicker; book.refreshBehaviourPicker=refreshBehaviourPicker
+        book.behaviourPicker=behaviourPicker;book.refreshBehaviourPicker=refreshBehaviourPicker
 
-        local form=createObservationPicker(nil,"Your damage observations","Same-level observations are recommended; other levels are welcome.\nHits are affected by your armor and buffs. Record your level at the time.")
-        label(form,"Player level",28,-103,100); label(form,"Creature level",143,-103,110)
-        label(form,"Smallest hit",266,-103,105); label(form,"Largest hit",386,-103,110)
-        local playerLevel=edit(form,34,-129,94,4)
+        local damagePanel=dataPanel()
+        book.damagePanel=damagePanel
+        book.damageHeading=label(damagePanel,"Damage taken",0,-3,364,"GameFontNormalLarge")
+        book.damageHeading:SetTextColor(1,0.82,0.14)
+        book.damageButton=button(damagePanel,"Record damage taken",388,0,205,function()
+            book.ShowDamageView(not book.damageForm:IsShown() and "record" or nil)
+        end)
+        styleSelection(book.damageButton,nil,true)
+        book.damageButton:Hide()
+        book.damageScroll=CreateFrame("ScrollFrame",nil,damagePanel,"UIPanelScrollFrameTemplate")
+        book.damageScroll:SetPoint("TOPLEFT",0,-38);book.damageScroll:SetSize(565,area:GetHeight()-40)
+        book.damageChild=CreateFrame("Frame",nil,book.damageScroll)
+        book.damageChild:SetSize(565,book.damageScroll:GetHeight())
+        book.damageScroll:SetScrollChild(book.damageChild)
+        ns.AutoHideScrollBar(book.damageScroll,function() return book.damageChild:GetHeight() end)
+        book.damageRows={}
+        local empty=CreateFrame("Frame",nil,book.damageChild)
+        book.noDamage=empty
+        empty:SetPoint("CENTER",book.damageChild,"CENTER",(damagePanel:GetWidth()-book.damageChild:GetWidth())/2,0)
+        empty:SetWidth(456)
+        empty.title=label(empty,"No damage recorded yet.",0,0,456,"GameFontNormalLarge")
+        empty.title:SetJustifyH("CENTER");empty.title:SetTextColor(1,0.82,0.14)
+        empty.guide=label(empty,"",0,0,456,"GameFontHighlight")
+        empty.guide:ClearAllPoints();empty.guide:SetPoint("TOP",empty.title,"BOTTOM",0,-14)
+        empty.guide:SetTextColor(1,1,1);empty.guide:SetWordWrap(true)
+        local function damageView(name,description)
+            local panel=CreateFrame("Frame",name,damagePanel)
+            panel:SetPoint("TOPLEFT",0,-36);panel:SetSize(593,area:GetHeight()-36)
+            label(panel,description,0,0,593,"GameFontHighlightSmall")
+            panel:Hide()
+            return panel
+        end
+        local form=damageView(nil,"Same-level observations are recommended. Other levels are welcome.\nHits depend on your armor and buffs. Record your level at the time.")
+        label(form,"Player level",4,-64,126); label(form,"Creature level",151,-64,136)
+        label(form,"Smallest hit",308,-64,132); label(form,"Largest hit",456,-64,132)
+        local playerLevel=edit(form,10,-88,124,4)
         form.playerLevel=playerLevel
         local selectedLevel
         local level=CreateFrame("Frame",nil,form,"UIDropDownMenuTemplate")
-        level:SetPoint("TOPLEFT",128,-126)
-        if UIDropDownMenu_SetWidth then UIDropDownMenu_SetWidth(level,95) end
+        level:SetPoint("TOPLEFT",136,-85)
+        if UIDropDownMenu_SetWidth then UIDropDownMenu_SetWidth(level,110) end
         if UIDropDownMenu_Initialize then
             UIDropDownMenu_Initialize(level,function(_,menuLevel)
                 local entry=selected and journal.entries[selected]
@@ -2876,74 +2984,137 @@ local ink = { 0.75, 0.8, 0.8 }
                 end
             end)
         end
-        local low=edit(form,272,-129,99,9)
-        local high=edit(form,392,-129,104,9)
-        button(form,"Confirm observation",28,-172,290,function()
+        local low=edit(form,314,-88,124,9)
+        local high=edit(form,462,-88,124,9)
+        button(form,"Confirm observation",4,-136,284,function()
+            if not form:IsShown() or not canEdit(journal.entries[selected]) then return end
             local ok,msg=journal:AddDamage(selected,selectedLevel,low:GetText(),high:GetText(),playerLevel:GetText())
-            if ok then form:Hide(); low:SetText(""); high:SetText("") end
+            if ok then book.ShowDamageView() end
             message(msg); refresh()
         end)
-        button(form,"Cancel",350,-172,146,function() form:Hide() end)
-        form:Hide(); book.damageForm=form
-        form:HookScript("OnShow",function()
+        button(form,"Cancel",304,-136,284,function() book.ShowDamageView() end)
+        book.damageForm=form
+        local function startDamageRecord()
             local ok,currentLevel=pcall(UnitLevel,"player")
             if not ok or (issecretvalue and issecretvalue(currentLevel)) or type(currentLevel)~="number" or currentLevel<=0 then currentLevel=nil end
             playerLevel:SetText(currentLevel and tostring(currentLevel) or "")
             local entry=selected and journal.entries[selected]
             selectedLevel=entry and entry.levelMin or nil
             if UIDropDownMenu_SetText then UIDropDownMenu_SetText(level,selectedLevel and tostring(selectedLevel) or "No observed level") end
-        end)
-        local notesForm=createObservationPicker("AzerothFieldbookBestiaryDamageNotes","Damage observations",
+        end
+        local notesForm=damageView("AzerothFieldbookBestiaryDamageNotes",
             "Each row is one observation. Removing it recalculates the displayed range.")
         notesForm.rows={}
         for i=1,6 do
             local row=CreateFrame("Frame",nil,notesForm)
-            row:SetPoint("TOPLEFT",27,-91-(i-1)*31); row:SetSize(440,29)
-            row.text=label(row,"",2,-6,320)
-            row.remove=button(row,"Remove",340,-1,92,function()
-                if notesForm:IsShown() and row.owner==selected and row.entry==journal.entries[selected]
+            row:SetPoint("TOPLEFT",0,-29-(i-1)*32);row:SetSize(593,30)
+            row.text=label(row,"",4,-6,474)
+            row.remove=button(row,"Remove",487,-1,106,function()
+                if notesForm:IsShown() and canEdit(row.entry) and row.owner==selected and row.entry==journal.entries[selected]
                     and row.level==book.notesLevel and row.noteIndex
                     and journal:DamageNotes(row.owner,row.level)[row.noteIndex]==row.observation then
                     journal:RemoveDamageNote(row.owner,row.level,row.noteIndex)
-                    refresh(); refreshDamageNotes()
+                    refresh()
                 end
             end)
             notesForm.rows[i]=row
         end
-        notesForm.previous=button(notesForm,"Previous",27,-282,105,function() noteOffset=math.max(0,noteOffset-6); refreshDamageNotes() end)
-        notesForm.next=button(notesForm,"Next",140,-282,105,function() noteOffset=noteOffset+6; refreshDamageNotes() end)
+        notesForm.previous=button(notesForm,"Previous",0,-230,105,function() noteOffset=math.max(0,noteOffset-6);refreshDamageNotes() end)
+        notesForm.next=button(notesForm,"Next",113,-230,105,function() noteOffset=noteOffset+6;refreshDamageNotes() end)
+        notesForm.back=button(notesForm,"Back to damage",405,-230,188,function() book.ShowDamageView() end)
         refreshDamageNotes=function()
             local notes=selected and book.notesLevel and journal:DamageNotes(selected,book.notesLevel) or {}
             noteOffset=math.max(0,math.min(noteOffset,math.max(0,#notes-6)))
-            notesForm.title:SetText("Creature level "..tostring(book.notesLevel or "?").." damage observations")
+            book.damageHeading:SetText("Damage observations · Level "..tostring(book.notesLevel or "?"))
             for i,row in ipairs(notesForm.rows) do
                 local index=noteOffset+i; local note=notes[index]
                 row.noteIndex=note and index or nil
                 row.owner=selected;row.entry=journal.entries[selected];row.level=book.notesLevel;row.observation=note
                 if note then
                     local entry=selected and journal.entries[selected]
-                    row.remove:SetEnabled(entry ~= nil and not entry.confirmed)
-                    row.remove:SetAlpha(entry and not entry.confirmed and 1 or 0.45)
+                    row.remove:SetEnabled(canEdit(entry))
+                    row.remove:SetAlpha(canEdit(entry) and 1 or 0.45)
                     row.text:SetText("Player "..note.playerLevel.." · "..(note.legacy and "Older range: " or "Range: ")..note.low.."-"..note.high)
                     row:Show()
                 else row:Hide() end
             end
             notesForm.previous:SetEnabled(noteOffset>0)
             notesForm.next:SetEnabled(noteOffset+6<#notes)
-            if #notes==0 then notesForm:Hide() end
+            if #notes==0 then book.ShowDamageView() end
         end
         notesForm:HookScript("OnHide",function(self)
             for _,row in ipairs(self.rows) do row.owner=nil;row.entry=nil;row.observation=nil;row.noteIndex=nil end
         end)
-        notesForm:Hide(); book.notesForm=notesForm
+        book.notesForm=notesForm
+        function book.ShowDamageView(view)
+            if view and book.dataTab~="damage" then return end
+            if view=="record" and not canEdit(journal.entries[selected]) then return end
+            if form:IsShown() then
+                playerLevel:ClearFocus();low:ClearFocus();high:ClearFocus()
+                low:SetText("");high:SetText("")
+                form:Hide()
+            end
+            if notesForm:IsShown() then notesForm:Hide() end
+            book.damageScroll:SetShown(view==nil)
+            book.damageButton:SetSelected(view=="record")
+            book.damageHeading:SetText(view=="record" and "Your damage observations" or "Damage taken")
+            if view=="record" then
+                startDamageRecord()
+                form:Show()
+            elseif view=="notes" then
+                notesForm:Show()
+                refreshDamageNotes()
+            end
+        end
+
+        local panels={abilities=abilityPanel,offenses=offensePicker,defenses=defensePicker,
+            behaviour=behaviourPicker,damage=damagePanel,lore=beastLore}
+        local refreshTraits={offenses=refreshOffensePicker,defenses=refreshDefensePicker,behaviour=refreshBehaviourPicker}
+        function book.RefreshDataTab(entry,key,locationMap)
+            if key=="locations" and not creatureLocations then key="abilities" end
+            local changed=key~=book.dataTab
+            if changed then
+                if book.dataTab=="damage" then book.ShowDamageView() end
+                if book.dataTab=="abilities" then
+                    book.manualName:ClearFocus();book.manualNote:ClearFocus();book.spellLink:ClearFocus()
+                    effectPicker:Hide()
+                end
+                if GameTooltip then GameTooltip:Hide() end
+                message("")
+                book.dataTab=key
+                for name,tab in pairs(book.dataTabs) do tab:SetSelected(name==key) end
+                book.beastLoreButton:SetSelected(key=="lore")
+                book.damageButton:SetShown(key=="damage")
+                for name,panel in pairs(panels) do panel:SetShown(name==key) end
+                if key~="locations" and creatureLocations then creatureLocations:Hide() end
+                layoutAbilityFooter()
+            end
+            if not entry then return end
+            if refreshTraits[key] then
+                panels[key].readOnly:SetText(canEdit(entry) and "" or
+                    (entry.confirmed and "Unlock this entry to edit." or "Personal encounter required to edit."))
+                refreshTraits[key]()
+            elseif key=="damage" then refreshDamagePanel(entry)
+            elseif key=="locations" then
+                if changed or locationMap then creatureLocations:Open(selected,locationMap)
+                else creatureLocations:Refresh() end
+            end
+        end
+        function book.SelectDataTab(key,locationMap)
+            if key=="locations" and not creatureLocations then return end
+            -- Clicking the already highlighted fallback makes it the saved choice.
+            if not journal:SetBestiaryDataTab(key) then return end
+            book.entryTab=key
+            if key==book.dataTab and not locationMap then return end
+            book.RefreshDataTab(journal.entries[selected],key,locationMap)
+        end
 
         local rankFrame=book.filterSubmenus.Ranks
         local locationFrame=book.filterSubmenus.Locations
         book.rankFrame,book.locationFrame=rankFrame,locationFrame
 
         ns.CreateBestiaryPages(journal,shell,book)
-        -- Drive window-button borders from visibility, including close buttons,
-        -- Escape, shared observation panels and windows opened elsewhere.
+        -- Independent windows and filter menus may also close from outside the page.
         local function watchWindow(control,window,alreadyStyled,activeFilters)
             if not alreadyStyled then styleSelection(control,nil,true) end
             local function update()
@@ -2954,16 +3125,11 @@ local ink = { 0.75, 0.8, 0.8 }
             window:HookScript("OnHide",update)
             update()
         end
-        for _,pair in ipairs({
-            {book.damageButton,form},{book.beastLoreButton,beastLore},{book.offenseButton,offensePicker},
-            {book.defenseButton,defensePicker},{book.behaviourButton,behaviourPicker},
-            {book.effectButton,effectPicker},
-        }) do watchWindow(pair[1],pair[2]) end
+        watchWindow(book.effectButton,effectPicker)
         watchWindow(book.locationsButton,locationFrame,true,locationFilters)
         watchWindow(book.ranksButton,rankFrame,true,rankFilters)
         for _,pair in ipairs({
             {book.rumoursButton,rumoursWindow},{book.creatureNotesButton,creatureNotes},
-            {book.creatureLocationsButton,creatureLocations},
             {book.shareButton,sharingWindow},
         }) do
             local control,controller=pair[1],pair[2]
@@ -2972,43 +3138,27 @@ local ink = { 0.75, 0.8, 0.8 }
                 controller:SetVisibilityCallback(function(shown)
                     control:SetSelected(shown)
                     if controller==rumoursWindow then
-                        book.damageBorder:SetHeight(shown and book.modelBorder:GetHeight() or 115)
-                        if shown then rumoursWindow:Refresh() end
-                        book.damageHeading:SetShown(not shown);book.damageScroll:SetShown(not shown)
-                        for _,button in ipairs({book.damageButton,book.lootButton,book.offenseButton,book.defenseButton,book.behaviourButton}) do
-                            button:SetShown(not shown)
-                        end
-                        local entry=selected and journal.entries[selected]
-                        book.pickpocketButton:SetShown(not shown and entry~=nil and entry.pickpocketLoot~=nil and ((entry.pickpocketLoot.samples or 0)>0 or next(entry.pickpocketLoot.items or {})~=nil))
-                        local loot=entry and (book.pickpocketMode and entry.pickpocketLoot or entry.loot)
-                        book.lootFilter:SetShown(not shown and book.lootMode and loot~=nil and next(loot.items or {})~=nil)
-                        if shown then book.lootFilterMenu:Hide() end
+                        book.lootHeading:SetShown(not shown)
+                        book.lootScroll:SetShown(not shown)
+                        refreshLootControls(journal.entries[selected])
                     end
                 end)
             end
         end
-        book:SetScript("OnHide",function() filterMenu:Hide();rankFrame:Hide(); deleteForm:Hide(); book.search:ClearFocus(); book.manualName:ClearFocus(); book.manualNote:ClearFocus(); book.spellLink:ClearFocus(); form:Hide(); notesForm:Hide(); effectPicker:Hide(); locationFrame:Hide(); offensePicker:Hide(); defensePicker:Hide(); behaviourPicker:Hide() end)
-        book:HookScript("OnHide",function() beastLore:Hide();if rumoursWindow then rumoursWindow:Hide() end end)
-        book:HookScript("OnHide",function() sortDismiss:Hide() end)
-        book:HookScript("OnHide",function() if creatureLocations then creatureLocations:Hide() end end)
-        local function resetOverlayState()
-            -- Hiding an ancestor fires OnHide while children can still be
-            -- IsShown(). Hiding those children afterwards need not fire it
-            -- again, so restore the base panel and borders explicitly.
-            for _,picker in ipairs(observationPickers) do picker:Hide() end
-            abilityPanel:Show()
-            for _,control in ipairs({book.damageButton,book.beastLoreButton,
-                book.offenseButton,book.defenseButton,book.behaviourButton,
-                book.effectButton,book.locationsButton,book.ranksButton}) do
+        book:SetScript("OnHide",function()
+            filterMenu:Hide();rankFrame:Hide();locationFrame:Hide();deleteForm:Hide();sortDismiss:Hide()
+            book.search:ClearFocus();book.manualName:ClearFocus();book.manualNote:ClearFocus();book.spellLink:ClearFocus()
+            effectPicker:Hide();book.lootFilterMenu:Hide()
+            if rumoursWindow then rumoursWindow:Hide() end
+            if creatureLocations then creatureLocations:SetExpanded(false) end
+            if book.dataTab=="damage" then book.ShowDamageView() end
+            if book.dataTab=="lore" then book.RefreshDataTab(journal.entries[selected],book.entryTab) end
+            -- Ancestor hiding may suppress a child's own visibility event.
+            for _,control in ipairs({book.effectButton,book.locationsButton,book.ranksButton}) do
                 control.UpdateWindowBorder()
             end
-            if creatureLocations then creatureLocations:Hide() end
-            book.creatureLocationsButton:SetSelected(false)
-        end
-        book:HookScript("OnHide",resetOverlayState)
-        book:HookScript("OnShow",resetOverlayState)
+        end)
         startBookUpdates()
-        if UISpecialFrames then UISpecialFrames[#UISpecialFrames+1]="AzerothFieldbookBestiaryDamageNotes"; UISpecialFrames[#UISpecialFrames+1]="AzerothFieldbookBestiaryOffenses"; UISpecialFrames[#UISpecialFrames+1]="AzerothFieldbookBestiaryDefenses"; UISpecialFrames[#UISpecialFrames+1]="AzerothFieldbookBestiaryBehaviour" end
         local bookScale=shell:GetBaseScale()
         -- Independent roots can move in front of or behind the book. Preserve
         -- the scale formerly inherited by its child dialogs and their anchors.
@@ -3043,8 +3193,8 @@ local ink = { 0.75, 0.8, 0.8 }
                 for key in pairs(locationFilters) do locationFilters[key]=nil end
                 for key in pairs(rankFilters) do rankFilters[key]=nil end
                 book.search:SetText("")
-                book.notesForm:Hide();book.effectPicker:Hide()
-                book.offensePicker:Hide();book.defensePicker:Hide();book.behaviourPicker:Hide()
+                book.RefreshDataTab(nil,"abilities")
+                book.effectPicker:Hide()
                 if not selected or not journal.entries[selected] then
                     local rows=journal:List()
                     selected=rows[1] and rows[1].id
@@ -3058,11 +3208,16 @@ local ink = { 0.75, 0.8, 0.8 }
         getFilteredZone=getFilteredZone,
         title="Bestiary",icon="Interface\\Icons\\Ability_Tracking",frameName="AzerothFieldbookBestiarySection",build=build,
         onOpen=function(context)
+            book.entryTab=nil
             if context and context.zone then book.listFilterButton.ResetFilters(context.zone);return end
             if context and context.creatureID then
+                if context.abilityEditor then
+                    if openAbilityEditor(context.creatureID,true) then book.PrepareObservedSpell(context.observedSpellID) end
+                    return
+                end
                 choose(context.creatureID,true)
                 if context.locationMap and creatureLocations and journal.entries[context.creatureID] then
-                    creatureLocations:Open(context.creatureID,context.locationMap)
+                    book.SelectDataTab("locations",context.locationMap)
                 end
                 return
             end

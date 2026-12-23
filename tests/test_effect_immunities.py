@@ -51,7 +51,7 @@ class EffectImmunityTests(unittest.TestCase):
             assert(not next(j:GetExpectedImmunities(42)),'shared category alone grants no assumptions')
         ''')
 
-    def test_optional_polymorph_guidance_and_dropdown(self):
+    def test_optional_polymorph_guidance_and_grid(self):
         lua=client()
         lua.execute(r'''
             e.category='Undead';e.personalEncountered=true
@@ -65,9 +65,12 @@ class EffectImmunityTests(unittest.TestCase):
             end
             e.category='Undead';book:Refresh();section.refreshDefensePicker()
             local picker=section.defensePicker
-            assert(not picker.effectMenu:IsShown() and picker:GetWidth()==593)
-            picker.effectDropdown.scripts.OnClick(picker.effectDropdown)
-            assert(picker.effectMenu:IsShown())
+            section.dataTabs.defenses.scripts.OnClick()
+            assert(picker:IsVisible() and picker:GetWidth()==593)
+            for _,row in ipairs(picker.effectRows) do
+                assert(row.control:IsVisible() and row.control.parent==picker)
+                assert(-row.control.point[3]+row.control:GetHeight()<=picker:GetHeight())
+            end
             assert(j:SetImmunity(42,'Polymorph',false) and not j:GetExpectedImmunities(42).Polymorph)
             j:SetShowExpectedImmunities(false);j:SetShowExpectedImmunities(true)
             assert(not j:GetExpectedImmunities(42).Polymorph and e.ignoredTypeImmunities.Polymorph)

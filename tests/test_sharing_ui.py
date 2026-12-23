@@ -357,48 +357,62 @@ notes.pinButton.scripts.OnClick()
 main.creatureNotesButton.scripts.OnClick();assert(notes.shown,'Creature Notes toggle respects pinning')
 notes.pinButton.scripts.OnClick()
 assert(notes.notesArea.shown and notes.rumoursToggle==nil,'Rumours moved out of Creature Notes')
-eq(main.rumoursButton.point[2],main.creatureLocationsButton)
-eq(main.creatureLocationsButton.point[2],main)
-eq(main.creatureNotesButton.point[2],main.rumoursButton)
-eq(main.killCount.point[2],main.creatureNotesButton,'Kills sits immediately left of Notes')
-main.rumoursButton.scripts.OnClick()
-local rumours=AzerothFieldbookRumours
-assert(rumours.shown and rumours.parent==main.damageBorder and notes.shown)
-eq(rumours.point[2],main.damageBorder,'Rumours overlays the loot panel')
-eq(main.offensePicker.point[2],main.detail,'observations belong to the main detail page')
-eq(main.rankFrame.point[2],main.filterControls.Ranks.control,'rank submenu anchors to its filter row')
-local escapeRegistered=false
-for _,name in ipairs(UISpecialFrames) do if name=='AzerothFieldbookRumours' then escapeRegistered=true end end
-assert(escapeRegistered,'Escape closes the separate Rumours window')
-assert(rumours.rows[1].text.text:find('No unverified rumours',1,true))
-main.rumoursButton.scripts.OnClick();assert(not rumours.shown,'button toggles closed')
-main.rumoursButton.scripts.OnClick();assert(rumours.shown)
-notes.notesToggle.scripts.OnClick();assert(not notes.notesArea.shown and rumours.shown)
+assert(not main.rumoursButton.shown)
+eq(main.creatureNotesButton.point[4],-24,'Notes uses the outer slot when no actions apply')
+notes.notesToggle.scripts.OnClick();assert(not notes.notesArea.shown)
 notes.notes.text='Unsaved widget input';notes.notes.focus=true;notes.spellInput:SetText('Unsubmitted ID')
 local value={version=1,transaction='1000000-1-1',created=now,recipient='Alice Sunstrider',creatureID=42,
     name='Reported name',category='Humanoid',levelMin=8,levelMax=11,locations={'Reported zone'},
     rumours={{kind='ability',value=string.rep('Longname',12)}}}
 assert(j:ImportReport(value,'Bob Stonewell',now));book:Refresh()
+assert(main.rumoursButton.shown and main.rumoursButton:IsEnabled())
+eq(main.rumoursButton.point[2],main)
+eq(main.creatureLocationsButton.parent,main.detail)
+eq(main.creatureNotesButton.point[2],main)
+eq(main.creatureNotesButton.point[4],-24-main.rumoursButton:GetWidth()-6)
+eq(main.killCount.point[2],main.creatureNotesButton,'Kills sits immediately left of Notes')
+main.rumoursButton.scripts.OnClick()
+local rumours=AzerothFieldbookRumours
+assert(rumours.shown and rumours.parent==main.lootBorder and notes.shown)
+eq(rumours.point[2],main.lootBorder,'Rumours overlays the loot panel')
+eq(main.offensePicker.parent,main.dataArea,'observations belong to the main detail page')
+eq(main.rankFrame.point[2],main.filterControls.Ranks.control,'rank submenu anchors to its filter row')
+local escapeRegistered=false
+for _,name in ipairs(UISpecialFrames) do if name=='AzerothFieldbookRumours' then escapeRegistered=true end end
+assert(escapeRegistered,'Escape closes Rumours')
+main.rumoursButton.scripts.OnClick();assert(not rumours.shown,'button toggles closed')
+main.rumoursButton.scripts.OnClick();assert(rumours.shown)
+rumours.scripts.OnShow(rumours)
+assert(main.rumoursButton.afbSelected and not main.lootScroll.shown)
 eq(notes.notes.text,'Unsaved widget input');assert(notes.notes.focus)
 eq(notes.spellInput:GetText(),'Unsubmitted ID');assert(not notes.notesArea.shown and rumours.shown)
 assert(plain(rumours.rows[1].text.text):find('Reported by Bob Stonewell',1,true))
 assert(plain(rumours.rows[2].text.text):find('Shared basics from Bob Stonewell:',1,true),'attributed basics remain inspectable')
-eq(rumours.height,main.damageBorder.height,'Rumours keeps the fixed panel height')
-assert(rumours.area.height<rumours.body.height,'Long rumours scroll inside the panel')
+eq(rumours.height,main.lootBorder.height,'Rumours keeps the fixed panel height')
+assert(rumours.area.height>=rumours.body.height,'the expanded panel fits this wrapped rumour and its attribution')
 local baseScale=rumours:GetScale()
 j:SetUIScale(1.5);eq(rumours:GetScale(),baseScale)
 assert(rumours.height*rumours:GetScale()<=UIParent:GetHeight()-30)
 rumours.rows[1].remove.scripts.OnClick();eq(#j:GetRumours(42),0)
+assert(not rumours.shown and not main.rumoursButton.shown and not main.rumoursButton.afbSelected)
+assert(main.lootScroll.shown and main.lootHeading.shown and notes.shown)
+eq(main.creatureNotesButton.point[4],-24,'rejecting the last claim frees the entire slot')
 value.transaction='1000000-2-1'
 assert(j:ImportReport(value,'Bob Stonewell',now));book:Refresh()
+assert(main.rumoursButton.shown and not rumours.shown,'a new report restores the button without opening the panel')
+main.rumoursButton.scripts.OnClick();rumours.scripts.OnShow(rumours)
 assert(rumours.rows[1].text.text:find('Previously rejected',1,true))
 assert(rumours.rows[1].verify.enabled and rumours.rows[1].remove.shown)
 local points=j:GetSharingBalance()
 rumours.rows[1].verify.scripts.OnClick();eq(#j:GetRumours(42),0)
+assert(not main.rumoursButton.shown and not rumours.shown and main.lootScroll.shown)
+eq(main.creatureNotesButton.point[4],-24,'verifying the last claim frees the entire slot')
 eq(j.entries[42].abilities[value.rumours[1].value].state,'confirmed');eq(j:GetSharingBalance(),points)
 eq(notes.notes.text,'Unsaved widget input');assert(notes.notes.focus)
 value.transaction='1000000-3-1';value.rumours={{kind='offense',value='Fire'}}
 assert(j:ImportReport(value,'Bob Stonewell',now));j:SetEntryConfirmed(42,true);book:Refresh()
+assert(main.rumoursButton.shown,'locked entries can still have unverified claims')
+main.rumoursButton.scripts.OnClick()
 assert(not rumours.rows[1].verify.enabled and rumours.rows[1].remove.enabled)
 assert(rumours.instructions.text:find('locked',1,true))
 rumours.rows[1].verify.scripts.OnClick();assert(not j.entries[42].offenses.Fire)
@@ -414,7 +428,7 @@ for i=2,12 do
     assert(row.point[3]<=previous.point[3]-previous.height,'wrapped rows do not overlap')
 end
 rumours.closeButton.scripts.OnClick();assert(not rumours.shown)
-main:Show();main.rumoursButton.scripts.OnClick();assert(rumours.shown)
+main:Show();book:Refresh();main.rumoursButton.scripts.OnClick();assert(rumours.shown)
 notes.pinButton.scripts.OnClick();notes.closeButton.scripts.OnClick();assert(notes.shown,'notes pin remains effective')
 notes.pinButton.scripts.OnClick()
 npcID=43;book:FollowNotesTarget();eq(notes.creature.text,'Creature 43 |cff999999[#43]|r')
@@ -423,7 +437,7 @@ eq(rumours.creature.text,'Creature 42','Rumours follows the book independently o
 book:OpenAtUnit('target');eq(rumours.creature.text,'Creature 43','changing book selection updates Rumours')
 assert(rumours.rows[1].text.text:find('No unverified rumours',1,true))
 assert(not rumours.shown,'changing creatures closes Rumours')
-j:DeleteEntry(43);book:Refresh();assert(not main.rumoursButton.enabled,'empty Rumours is disabled')
+j:DeleteEntry(43);book:Refresh();assert(not main.rumoursButton.shown,'empty Rumours is hidden')
 book:OpenAtUnit('target')
 
 -- The live receive dialog performs consent only; import still requires commit.
@@ -567,8 +581,8 @@ for _,frame in ipairs({window,main.help,main.options,
         'independent window state: '..tostring(frame.name)..'; strata='..tostring(frame.strata)..'; toplevel='..tostring(frame.toplevel))
     frame.scripts.OnMouseDown(frame); eq(focusedWindow,frame)
 end
-assert(main.damageForm.parent==main.detail,'damage observations are an in-page view')
-assert(main.notesForm.parent==main.detail and not main.notesForm.scripts.OnDragStop,'collated damage notes stay in the book')
+assert(main.damageForm.parent==main.damagePanel,'damage observations are an in-page view')
+assert(main.notesForm.parent==main.damagePanel and not main.notesForm.scripts.OnDragStop,'collated damage notes stay in the book')
 composer.recipient.scripts.OnMouseDown(composer.recipient)
 eq(focusedWindow,composer,'clicking a text field raises its own window')
 npcID=42;book:OpenAtUnit('target');book:OpenNotes()
@@ -656,14 +670,15 @@ assert(main.summaryCombatRows[1].text:find('Casts: |cff72d65bNature|r',1,true))
 assert(not main.summaryCombatRows[1].text:find('Behaviour:',1,true))
 assert(main.summaryCombatRows[2].text:find('Behaviour:',1,true)==1 and main.summaryCombatRows[2].indentedWrap)
 local function checkSummaryPanels()
-    local bottom=84+main.summaryArea:GetHeight()
+    local bottom=92+main.summaryArea:GetHeight()
     local extra=-main.detail.point[3]
     assert(extra-main.modelBorder.point[3]>=bottom+5,'summary stays above the illustration')
-    assert(extra-main.damageBorder.point[3]>=bottom+5,'summary stays above the damage panel')
-    eq(main.damageScroll:GetHeight(),75,'expanded summary preserves the damage viewport')
-    eq(main.model:GetHeight(),164,'expanded summary preserves the illustration size')
+    assert(extra-main.lootBorder.point[3]>=bottom+5,'summary stays above the loot panel')
+    eq(main.lootScroll:GetHeight(),170,'expanded summary preserves the loot viewport')
+    eq(main.model:GetHeight(),206,'expanded summary preserves the illustration size')
     eq(main:GetHeight(),740+extra,'the book grows from the shared height to include its shifted content')
-    assert(main.confirm.parent==main,'entry lock stays alongside the creature title')
+    assert(main.confirm.parent==main.detail and main.confirm.point[2]==main.modelBorder,
+        'entry lock follows the creature preview as the summary grows')
     assert(main.message.parent==main.detail,'footer status follows the shifted controls')
     assert(main.summaryArea.kind=='Frame' and not main.summaryArea:IsMouseClickEnabled(),
         'summary is a plain container without scrollbars or intercepted clicks')
@@ -680,10 +695,12 @@ entry.locations=shortLocations;entry.offenses={};entry.resistances={};entry.immu
 book:Refresh();checkSummaryPanels()
 assert(not main.summaryCombatRows[1]:IsShown() and not main.summaryCombatRows[2]:IsShown(),'cleared groups leave no stale text')
 eq(-main.modelBorder.point[3],133,'short summary restores the original panel layout')
-eq(main.damageScroll:GetHeight(),75)
+eq(main.lootScroll:GetHeight(),170)
 eq(main:GetHeight(),740,'clearing the expanded summary restores the shared book height')
 
 -- Full reset clears in-flight composition as well as saved accounting and positions.
+entry.rumours={{kind='offense',value='Fire',sender='Erna Lionguard'}}
+j:Touch();book:Refresh()
 main.shareButton.scripts.OnClick();assert(composer.shown)
 main.rumoursButton.scripts.OnClick();assert(rumours.shown)
 j:ResetDatabase();assert(not composer.shown);eq(j:GetSharingBalance(),0)
@@ -734,10 +751,11 @@ backups:Hide();options.restoreButton.scripts.OnClick()
 assert(backups:IsShown() and backups.preview.text:find('creatures',1,true))
 eq(#j:GetBackups().saved,1,'opening Restore does not create another manual backup')
 -- Simulate native visibility scripts (this mock's Show does not dispatch OnShow).
+j.entries[43].rumours={{kind='offense',value='Fire',sender='Erna Lionguard'}}
+j:Touch();book:OpenAtUnit('target')
+assert(main.rumoursButton.shown)
 for _,pair in ipairs({
     {main.rumoursButton,rumours},{main.creatureNotesButton,notes},{main.shareButton,composer},
-    {main.damageButton,main.damageForm},{main.offenseButton,main.offensePicker},
-    {main.defenseButton,main.defensePicker},{main.behaviourButton,main.behaviourPicker},
     {main.effectButton,main.effectPicker},
 
 }) do
@@ -751,11 +769,12 @@ for _,pair in ipairs({
     window:Hide()
     assert(not control.afbSelected,'closing without clicking the launcher clears its border')
 end
-main.offensePicker:Show();main.offensePicker.scripts.OnShow(main.offensePicker)
-main.defensePicker:Show();main.defensePicker.scripts.OnShow(main.defensePicker)
+main.dataTabs.offenses.scripts.OnClick()
+main.dataTabs.defenses.scripts.OnClick()
+book:Refresh()
 assert(not main.offenseButton.afbSelected and main.defenseButton.afbSelected,
-    'switching the shared observation panel updates both launchers')
-main.defensePicker:Hide()
+    'refresh preserves the active observation tab')
+main.dataTabs.abilities.scripts.OnClick()
 ''')
 lua.execute(r'''
 do
@@ -847,8 +866,17 @@ local window=book:GetShell():GetFrame()
     assert(main.modelUnknown.shown and not main.model.shown,'shared-only portrait is a question mark')
     assert(main.rows[1].unknownMark.shown and not main.rows[1].killReward.shown,'shared-only list entry shows a question mark instead of a reward')
     eq(main.rows[1].text:GetWidth(),184,'question mark reserves name space')
-    local observationButtons={main.damageButton,main.offenseButton,main.defenseButton,
-        main.behaviourButton,main.effectButton,main.confirmAbilityButton}
+    for _,key in ipairs({'offenses','defenses','behaviour','damage'}) do
+        local tab=main.dataTabs[key]
+        assert(tab.enabled,'shared pages can be read')
+        tab.scripts.OnClick()
+        assert(tab.afbSelected)
+        if key=='offenses' then assert(not main.offensePicker.schoolButtons[1].enabled) end
+        if key=='defenses' then assert(not main.defensePicker.rows[1].immune.enabled) end
+        if key=='behaviour' then assert(not main.behaviourPicker.controls[1].enabled) end
+    end
+    main.dataTabs.abilities.scripts.OnClick()
+    local observationButtons={main.damageButton,main.effectButton,main.confirmAbilityButton}
     for _,control in ipairs(observationButtons) do
         assert(not control.enabled and control.encounterHint.shown,'shared-only observations are disabled with a hover explanation')
     end
@@ -885,6 +913,11 @@ local window=book:GetShell():GetFrame()
     book:Refresh()
     assert(main.sourceStatus.text:find('+5 others',1,true),'many sources use a compact label')
     for _,name in ipairs(j:GetSharedSources(42)) do assert(main.sourceTooltip.text:find(name,1,true)) end
+    assert(not main.rumoursButton.shown and not main.sourceTooltip.text:find('Rumours',1,true),
+        'shared basics alone do not offer an empty review')
+    e.rumours={{kind='offense',value='Frost',sender='Erna Lionguard'}}
+    j:Touch();book:Refresh()
+    assert(main.rumoursButton.shown and main.sourceTooltip.text:find('Rumours',1,true))
     main.rumoursButton.scripts.OnClick()
     local rumours=AzerothFieldbookRumours
     assert(plain(rumours.rows[2].text.text):find('Shared basics from Erna Lionguard:',1,true))
@@ -932,7 +965,7 @@ local window=book:GetShell():GetFrame()
     options.lockNewCritters:SetChecked(false);options.lockNewCritters.scripts.OnClick(options.lockNewCritters)
     options.scripts.OnShow(options)
     assert(not j:GetLockNewCritters() and not options.lockNewCritters:GetChecked())
-    e.sharedReports={};book:Refresh()
+    e.sharedReports={};e.rumours={};j:Touch();book:Refresh()
     eq(main.sourceStatus.text,'');assert(not main.sourceTooltip.shown)
     -- Only outstanding rumours colour a name; shared basics/history alone do not.
     local function rowFor(id)
@@ -956,14 +989,14 @@ local window=book:GetShell():GetFrame()
     j:Ensure(43,false,'Another creature',{level=9});book:Refresh()
     local other=rowFor(43);other.scripts.OnClick(other)
     assert(isGreen(rowFor(42)) and not isGreen(rowFor(43)))
-    eq(main.rumoursButton:GetText(),'Rumours','another creature does not inherit the green button')
+    assert(not main.rumoursButton.shown,'another creature does not inherit the green button')
     assert(j:DismissRumour(42,rejected));book:Refresh()
     assert(isGreen(rowFor(42)),'one remaining rumour keeps the name green')
     local active=rowFor(42);active.scripts.OnClick(active)
     eq(main.rumoursButton:GetText(),'|cff72d65bRumours|r','one unresolved rumour keeps the button green')
     assert(j:ConfirmRumour(42,verified));book:Refresh()
     assert(not isGreen(rowFor(42)) and #j:GetRumours(42)==0)
-    eq(main.rumoursButton:GetText(),'Rumours','resolving the last rumour restores normal text')
+    assert(not main.rumoursButton.shown,'old and dismissed reports do not reserve a button')
     local other=rowFor(43);other.scripts.OnClick(other)
     eq(rowFor(42).text.textColor[1],0.75,'unselected name returns to normal ink')
     local row=rowFor(42);row.scripts.OnClick(row)
@@ -972,8 +1005,8 @@ local window=book:GetShell():GetFrame()
     e.pickpocketLoot={samples=1,items={[123]={quantity=2,drops=1}},recent={}}
     j:Touch();book:Refresh();assert(main.pickpocketButton.shown)
     main.pickpocketButton.scripts.OnClick()
-    assert(main.pickpocketMode and main.lootMode)
-    assert(main.damageHeading.text:find('Pickpocket Loot',1,true))
+    assert(main.pickpocketMode and main.lootScroll:IsVisible())
+    assert(main.lootHeading.text:find('Pickpocket Loot',1,true))
     main.pickpocketButton.scripts.OnClick();assert(not main.pickpocketMode)
     main.pickpocketButton.scripts.OnClick()
     rowFor(43).scripts.OnClick(rowFor(43));assert(not main.pickpocketMode and not main.pickpocketButton.shown)
@@ -981,40 +1014,61 @@ local window=book:GetShell():GetFrame()
     e.pickpocketLoot={samples=2,items={},recent={}};j:Touch();book:Refresh()
     assert(main.pickpocketButton.shown,'Successful picks reveal the toggle without items')
     main.pickpocketButton.scripts.OnClick()
-    assert(main.damageHeading.text:find('2 observed picks',1,true))
-    assert(main.noDamage.text=='No pickpocket items observed yet.')
+    assert(main.lootHeading.text:find('2 observed picks',1,true))
+    assert(main.noLoot.text=='No pickpocket items observed yet.')
     e.pickpocketLoot={samples=0,items={},recent={}};j:Touch();book:Refresh()
     assert(not main.pickpocketButton.shown)
     e.pickpocketLoot=nil;j:Touch();book:Refresh();assert(not main.pickpocketButton.shown)
-    -- Beast Lore borrows exactly one button row, preserving every other anchor.
+    -- Beast Lore uses a header action without borrowing space from either panel.
     local detailPoint=main.detail.point
     local offensePoint=main.offenseButton.point
     local defensePoint=main.defenseButton.point
     local behaviourPoint=main.behaviourButton.point
     assert(not main.beastLoreButton.shown)
-    eq(main.damageBorder:GetHeight(),115);eq(main.damageScroll:GetHeight(),75)
-    eq(main.damageButton.point[3],-248)
+    eq(main.lootBorder:GetHeight(),210);eq(main.lootScroll:GetHeight(),170)
+    assert(not main.damageButton:IsShown())
     e.category='Beast';j:Touch();book:Refresh()
+    assert(not main.beastLoreButton.shown and not main.beastLore.send.enabled)
+    eq(main.creatureNotesButton.point[4],-24,'beasts without lore free the header space')
+    e.beastLore={level=12,observed=now,rows={}}
+    j:Touch();book:Refresh()
+    assert(not main.beastLoreButton.shown,'an empty record has no readable lore')
+    e.beastLore={level=12,observed=now,rows={{left='Health:',right='244'},{left='Diet:',right='Meat'}}}
+    e.beastLoreSource='gameTooltip';j:Touch();book:Refresh()
     assert(main.beastLoreButton.shown)
-    eq(main.damageBorder:GetHeight(),115);eq(main.damageScroll:GetHeight(),75)
-    eq(main.modelBorder:GetHeight(),139);eq(main.model:GetHeight(),135)
-    eq(main.beastLoreButton.point[2],344);eq(main.beastLoreButton:GetWidth(),227)
-    eq(main.damageButton.point[3],-248);eq(main.beastLoreButton.point[3],-277)
-    eq(main.damageBorder.point[3],-133);eq(main.damageScroll.point[3],-163)
+    eq(main.creatureNotesButton.point[4],-24-main.beastLoreButton:GetWidth()-6)
+    e.pickpocketLoot={samples=1,items={},recent={}}
+    e.rumours={{kind='offense',value='Frost',sender='Erna Lionguard'}}
+    j:Touch();book:Refresh()
+    local inset=24
+    for _,control in ipairs({main.pickpocketButton,main.beastLoreButton,main.rumoursButton,main.creatureNotesButton}) do
+        assert(control:IsShown())
+        eq(control.point[4],-inset,'header actions fit side by side')
+        inset=inset+control:GetWidth()+6
+    end
+    eq(main.title.point[2],main.killStar);eq(main.killStar.point[2],main.killCount)
+    local previous=main.creatureNotesButton.point[4]
+    main.rumoursButton.scripts.OnClick();rumours.scripts.OnShow(rumours)
+    assert(not main.pickpocketButton.shown and main.beastLoreButton.shown)
+    rumours.rows[1].remove.scripts.OnClick()
+    assert(main.pickpocketButton.shown and main.beastLoreButton.shown and not main.rumoursButton.shown)
+    eq(main.creatureNotesButton.point[4]-previous,main.rumoursButton:GetWidth()+6,'name regains the button and its gap')
+    e.pickpocketLoot=nil;j:Touch();book:Refresh()
+    eq(main.lootBorder:GetHeight(),210);eq(main.lootScroll:GetHeight(),170)
+    eq(main.modelBorder:GetHeight(),210);eq(main.model:GetHeight(),206)
+    eq(main.beastLoreButton.point[2],main);eq(main.beastLoreButton.point[5],-60)
+    eq(main.lootBorder.point[3],-133);eq(main.lootScroll.point[3],-163)
     eq(main.modelBorder.point[3],-133);eq(main.model.point[3],-135)
     for _,pair in ipairs({{main.detail,detailPoint},
         {main.offenseButton,offensePoint},{main.defenseButton,defensePoint},{main.behaviourButton,behaviourPoint}}) do
         for index,value in ipairs(pair[2]) do eq(pair[1].point[index],value,'existing anchor stays fixed') end
     end
     main.beastLoreButton.scripts.OnClick();assert(main.beastLore.shown)
-    main.beastLore.scripts.OnShow(main.beastLore)
+    assert(main.beastLoreButton.afbSelected and main.lootScroll:IsVisible())
     assert(not main.abilityPanel.shown,'lore replaces ability rows and editing controls')
     assert(main.beastLore.closeButton==nil,'lore is a page view without a close button')
     assert(main.beastLore.creature==nil,'overlay uses the creature name above it')
-    eq(main.beastLore.area:GetHeight(),194,'name row space enlarges the lore box')
-    assert(not main.beastLore.send.enabled,'empty lore cannot be sent')
-    e.beastLore={level=12,observed=now,rows={{left='Health:',right='244'},{left='Diet:',right='Meat'}}}
-    e.beastLoreSource='gameTooltip';j:Touch();book:Refresh()
+    eq(main.beastLore.area:GetHeight(),146,'scrolling lore fits above the recipient and send controls')
     assert(main.beastLore.content.text:find('|cff80d0ffHealth:|r  244',1,true))
     assert(main.beastLore.provenance.text:find('Locked',1,true))
     local sentRecipient
@@ -1030,14 +1084,28 @@ local window=book:GetShell():GetFrame()
     j:SetEntryConfirmed(42,true);book:Refresh()
     assert(main.beastLore.shown and main.beastLoreButton.enabled~=false,'locked beasts can read lore')
     main.beastLoreButton.scripts.OnClick();assert(not main.beastLore.shown)
-    main.beastLore.scripts.OnHide(main.beastLore)
+    assert(not main.beastLoreButton.afbSelected)
     assert(main.abilityPanel.shown,'toggling lore off restores abilities')
+    main.dataTabs.defenses.scripts.OnClick()
     main.beastLoreButton.scripts.OnClick();assert(main.beastLore.shown)
+    eq(j:GetBestiaryDataTab(),'defenses','lore does not replace the saved tab')
+    j.entries[43].category='Beast';j:Touch();book:Refresh()
     local other=rowFor(43);other.scripts.OnClick(other)
     assert(not main.beastLore.shown and not main.beastLoreButton.shown)
-    eq(main.damageBorder:GetHeight(),115);eq(main.damageScroll:GetHeight(),75)
-    eq(main.damageBorder.point[3],-133);eq(main.damageScroll.point[3],-163)
-    eq(main.damageButton.point[3],-248)
+    eq(main.creatureNotesButton.point[4],-24,'switching to a beast without lore reclaims the slot')
+    assert(main.dataTabs.defenses.afbSelected and main.defensePicker.shown)
+    j.entries[43].beastLore=e.beastLore
+    j.entries[43].beastLoreSource='WHISPER'
+    j.entries[43].beastLoreSender='Bob Stonewell';j:Touch();book:Refresh()
+    assert(main.beastLoreButton.shown and main.defensePicker.shown)
+    main.beastLoreButton.scripts.OnClick()
+    assert(main.beastLore.provenance:GetText():find('Shared by Bob Stonewell',1,true))
+    j.entries[43].beastLore=nil;j:Touch();book:Refresh()
+    assert(not main.beastLoreButton.shown and not main.beastLore.shown and main.defensePicker.shown)
+    main.dataTabs.abilities.scripts.OnClick()
+    eq(main.lootBorder:GetHeight(),210);eq(main.lootScroll:GetHeight(),170)
+    eq(main.lootBorder.point[3],-133);eq(main.lootScroll.point[3],-163)
+    assert(not main.damageButton:IsShown())
     eq(main.sortButton:GetWidth(),main.sortButton:GetHeight(),'sort control is square')
     assert(main.search.point[2]+main.search:GetWidth()<main.sortButton.point[2])
     main.sortButton.scripts.OnClick();assert(main.sortMenu.shown)
