@@ -1,4 +1,4 @@
-# Azeroth Fieldbook 0.57.1 (Pre-1.0)
+# Azeroth Fieldbook 0.57.2 (Pre-1.0)
 
 Bestiary Options includes a master AFB tooltip switch (on by default) and separate
 spell observation/ID chat feedback (off by default). Player debuffs and Loss of
@@ -754,7 +754,7 @@ one zone to display and sort by its recorded levels. Hover over a location
 to check its levels and subzones.
 WoW colours each end of the range by difficulty relative to your level.
 The parchment follows **Dark Mode** and **Background brightness**.
-**Tracking** switches between observations and historical kills.
+**Tracking** switches between observations and recorded kills.
 Reopening the same zone restores your search, filters, scroll position and
 selected overlay. Left-click the active map button again to close the drawer.
 
@@ -828,9 +828,18 @@ Reopening the book restores the compact view. The map uses the client's artwork
 and explored terrain. Previously saved
 kill locations remain available. Kill totals alone cannot recover missing coordinates.
 
-The **Tracking: Kills / Observations** button beside **Combat Log** switches
-between violet kill positions and cyan observer positions, each with a bright
-border. Kills count toward credit and rewards without recording locations.
+**Locations** defaults to cyan observations. Click the sword
+beside the expand arrow to show credited kills in violet. The sword glows
+gold until you switch back. Each character keeps their choice across tabs,
+creatures and reloads. The map border, sword and expand arrow stay hidden
+on the **No locations recorded yet** page.
+
+The Bestiary records credited kills in either view, including on locked entries.
+Violet markers show the creature's position when WoW provides it. Otherwise,
+an **approximate** marker shows where you stood at the time of the kill.
+If neither position is available, the kill still counts and earns its usual rewards.
+Kill markers leave zone discoveries, subzones, zone levels and cyan observations unchanged.
+
 Mouse over or target a creature to discover it. Once you have personally
 encountered it, the Bestiary keeps recording locations through nameplates
 and WoW's automatic enemy and interaction targets as you move. A shared
@@ -844,9 +853,9 @@ With enemy nameplates off, soft targets still work when WoW provides them.
 They may cover only the creature you're facing. If WoW supplies neither,
 mouse over the creature or target it. Fieldbook leaves your nameplate and
 targeting settings alone. The cyan point marks where you stood.
-The selected layer is saved per character, and existing saved locations remain intact.
+Switching layers preserves your saved locations and the zone you're viewing.
 
-Nearby creature location recording is **enabled automatically after reload for
+Nearby observation recording is **enabled automatically after reload for
 live testing**. The creature must be alive, out of combat and positively confirmed
 within 40 yards. If WoW hides the creature's combat state, the Bestiary skips
 the location. Your own combat state does not affect this check.
@@ -860,24 +869,23 @@ suppressed. A newly recorded zone announces **New Location Observed** when
 creature announcements are enabled. Saved zones stay silent after reload.
 If you discover the creature and the zone together, the discovery message
 includes the zone. Further captures in that zone stay silent.
-Kills never add zones, subzones or coordinates; saved history remains available.
 
 The Bestiary remembers up to 2,048 recent individuals until reload. Each can
 contribute one observation. Once the Bestiary sees an individual in combat,
-it skips that individual's location for as long as it remembers the sighting.
+it skips further observations of that individual for as long as it remembers the sighting.
 This includes the run back after combat ends and the time spent back at its
 spawn point. A point recorded before the fight stays intact. Another individual
 of the same creature type can still add a point. Saved map points survive reload.
 
-The Bestiary attempts location capture at most once per second per entry.
+The Bestiary attempts observation capture at most once per second per entry.
 After a successful observation, move about 10 yards or change maps to record a
 different individual. An unreadable combat state or a failed range or zone check
 can be retried. New captures check the current position after movement.
 Previously saved points are not refreshed just to update their timestamps.
 Point history is sorted for eviction only when adding beyond its 256-point limit.
 
-`/fieldbook debug locations off` pauses nearby observation locations until the
-next reload. Use `on` to resume. Saved points are retained.
+`/fieldbook debug locations off` pauses nearby observations until the
+next reload. Use `on` to resume. Kill recording continues and saved points are retained.
 
 Run `/fieldbook debug locations` to see which creatures WoW is exposing through
 nameplates, `softenemy` and `softinteract`. Each row shows the readable name and
@@ -894,11 +902,8 @@ world-coordinate comparisons or wider compass probes.
 This is a finite sampling heuristic. UI-map classifications can differ from
 terrain zone lines; live accuracy remains under test.
 
-New cyan points describe where you stood during the qualified observation.
-Historical violet kill points may contain readable creature coordinates or an
-**approximate** player-position fallback. Hover a dot to inspect its coordinates.
-
-One or two distinct positions remain dots. Three or more nearby positions can
+Hover a dot to inspect its coordinates. One or two distinct positions remain
+dots. Three or more nearby positions can
 form translucent triangles with a soft glow around their outer
 boundary, with every edge limited to **180 yards**. The **Brightness** slider
 on the left of the Locations footer adjusts the terrain (20–100%, default 80%).
@@ -1048,6 +1053,8 @@ Each creature entry can contain:
 
 Magic schools are color-coded in the creature summary. Creature observations
 remain manual where the client does not expose reliable addon-readable evidence.
+Under **Behaviour → Traits**, check **Interrupts** when you see a creature
+interrupt a spell cast.
 
 The exact English monster emote **"attempts to run away in fear!"** can record
 **Flees at low health** automatically for an existing personal entry when the

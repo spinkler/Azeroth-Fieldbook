@@ -184,7 +184,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
     local behaviourNames = {
         Melee=true, Ranged=true, Caster=true,
         ["Flees at low health"]=true, ["Calls allies"]=true, Patrols=true,
-        Summons=true, Heals=true, Enrages=true, Stealths=true,
+        Summons=true, Heals=true, Enrages=true, Stealths=true, Interrupts=true,
     }
     local function public(v) return not (issecretvalue and issecretvalue(v)) end
     local function str(v) return public(v) and type(v) == "string" and v ~= "" end
@@ -212,6 +212,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
     local function clearTerminal(guid, observed)
         if observed.deadline then decision(guid, "stale: living reset or combat state unknown") end
         observed.dead, observed.eligible, observed.rejected, observed.deadline = nil, nil, nil, nil
+        observed.killLocation = nil
     end
     local function pruneInstances(at)
         for guid, observed in pairs(killInstances) do
@@ -240,6 +241,12 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
             killInstances[guid] = observed
         end
         observed.seenAt = at
+        -- Remember only the map ID while alive. A delayed death must not put
+        -- a marker on a different map after the player has moved on.
+        if not observed.deadline then
+            local mapID = read(C_Map and C_Map.GetBestMapForUnit, "player")
+            if number(mapID) then observed.locationMapID = mapID end
+        end
     end
     local function clean(value, limit)
         if not str(value) then return end
@@ -990,7 +997,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         db.locationMapBrightness=math.max(0.2,math.min(1,value))
     end
     function journal:GetLocationTrackingMode()
-        return db.locationTrackingMode=="observations" and "observations" or "kills"
+        return db.locationTrackingMode=="kills" and "kills" or "observations"
     end
     function journal:SetLocationTrackingMode(mode)
         if mode~="kills" and mode~="observations" then return end
@@ -1617,10 +1624,6 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         pruneInstances(at)
         return killInstances[guid]
     end
-    local function startPending(observed, at)
-        -- Repeated scans/events never extend an ambiguous death indefinitely.
-        observed.deadline = observed.deadline or (at + pendingSeconds)
-    end
     local function sampleEligibility(observed, unit, guid)
         if read(UnitGUID, unit) ~= guid then return end
         local exists, controlled = read(UnitExists, unit), read(UnitPlayerControlled, unit)
@@ -1635,8 +1638,36 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         -- only at kill/death time, never from an ordinary unclaimed living mob.
         -- Tag eligibility decides credit, regardless of the finishing attacker,
         -- group/raid loot distribution, XP, or whether loot actually dropped.
+        return unit
     end
-    local function completeKill(self, guid, observed)
+    local function sampleKillEvidence(observed, guid, at, unit)
+        -- Repeated scans/events never extend an ambiguous death indefinitely.
+        local first = not observed.deadline
+        observed.deadline = observed.deadline or (at + pendingSeconds)
+        if unit then
+            unit = sampleEligibility(observed, unit, guid)
+        else
+            -- Check both tokens for denial, even when the first one matches.
+            local target = sampleEligibility(observed, "target", guid)
+            local mouseover = sampleEligibility(observed, "mouseover", guid)
+            unit = target or mouseover
+        end
+        -- A pet's kill may only become eligible on corpse hover. Keep the
+        -- first event's player position so walking to the corpse cannot move
+        -- the marker. At credit time allow a precise match on the same map.
+        if observed.rejected or not ns.CreatureLocations then return end
+        if not first and not (unit and observed.dead and observed.eligible) then return end
+        local previous = observed.killLocation
+        if previous and not previous.point.approximate then return end
+        local expectedMapID = previous and previous.mapID or observed.locationMapID
+        local sample = read(ns.CreatureLocations.Sample, unit, guid, expectedMapID)
+        if not sample or (not first and sample.point.approximate) then return end
+        if sample.point.x == 0 and sample.point.y == 0 then return end
+        if read(C_Map and C_Map.GetBestMapForUnit, "player") ~= sample.mapID then return end
+        observed.killLocation = sample
+    end
+    local function completeKill(self, guid, observed, at, unit)
+        sampleKillEvidence(observed, guid, at, unit)
         if observed.rejected then return decision(guid, "rejected: tap denied or player-controlled") end
         if not observed.dead then return decision(guid, "pending: death not readable yet") end
         if observed.eligible ~= true then return decision(guid, "pending: eligibility unknown") end
@@ -1656,6 +1687,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         if #credit.killGUIDs > 16 then table.remove(credit.killGUIDs, 1) end
         self:Ensure(id)
         entry.kills = math.max(0, tonumber(entry.kills) or 0) + 1
+        if observed.killLocation then ns.CreatureLocations.Record(entry, observed.killLocation, "kills") end
         self:TrackStableContent(id)
         if not entry.confirmed then
             entry.unchangedKills=self:GetAutoLockEnabled() and ((entry.unchangedKills or 0)+1) or 0
@@ -1681,17 +1713,10 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         if killedGUIDs[victimGUID] then return decision(victimGUID, "duplicate") end
         local observed = getInstance(victimGUID, at)
         if not observed then return decision(victimGUID, "rejected: no recent living observation") end
-        startPending(observed, at)
         -- Optional early eligibility sample if this event arrives before the
         -- target clears. Pet kills need not emit it; death + tag eligibility
         -- also completes through RecordUnitDeath/RecordKill without an attacker.
-        -- Query only watched tokens that STILL identify this event's victim.
-        -- Eligibility is sampled only with a kill/death notification or corpse,
-        -- never cached from ordinary living observations before either event.
-        for _, unit in ipairs({ "target", "mouseover" }) do
-            sampleEligibility(observed, unit, victimGUID)
-        end
-        return completeKill(self, victimGUID, observed)
+        return completeKill(self, victimGUID, observed, at)
     end
     function journal:RecordUnitDeath(guid)
         if not creatureID(guid) then return false end
@@ -1700,11 +1725,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         local observed = getInstance(guid, at)
         if not observed then return false end
         observed.dead = true
-        startPending(observed, at)
-        for _, unit in ipairs({ "target", "mouseover" }) do
-            sampleEligibility(observed, unit, guid)
-        end
-        return completeKill(self, guid, observed)
+        return completeKill(self, guid, observed, at)
     end
     function journal:RecordKill(unit)
         if ns.KillDiagnostics and ns.KillDiagnostics.enabled then ns.KillDiagnostics:Sample(unit, self) end
@@ -1728,9 +1749,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         end
         if dead ~= true then return false end
         observed.dead = true
-        startPending(observed, at)
-        sampleEligibility(observed, unit, guid)
-        return completeKill(self, guid, observed)
+        return completeKill(self, guid, observed, at, unit)
     end
     function journal:ObserveEncounter(id, name)
         if not number(id) or not creatureName(name) then return false end

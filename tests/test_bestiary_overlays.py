@@ -95,10 +95,13 @@ class BestiaryOverlayTests(unittest.TestCase):
                     assert(not section.behaviourPicker:IsVisible() and section.lootScroll:IsVisible())
                     checkFooter()
                     local map=AzerothFieldbookCreatureLocations
+                    map.trackingMode.scripts.OnClick()
                     local function checkLocationFooter()
                         checkFooter()
                         local tracking=map.trackingMode
-                        assert(tracking:IsVisible() and tracking.point[1]=='RIGHT' and tracking.point[2]==logButton)
+                        assert(tracking.halo[1]:IsVisible() and tracking.glow:IsVisible())
+                        assert(tracking:IsVisible() and tracking.point[1]=='RIGHT' and tracking.point[2]==map.expandButton)
+                        assert(tracking.parent==map.map and tracking:GetWidth()==map.expandButton:GetWidth())
                         assert(tracking.point[3]=='LEFT' and tracking.point[4]<0 and tracking.point[5]==0)
                     end
                     checkLocationFooter()

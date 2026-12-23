@@ -536,17 +536,17 @@ class LocationPrototypeTests(unittest.TestCase):
             journal:SetCreatureAnnouncement(true);captureTick();assert(#messages==0)
         ''')
 
-    def test_terminal_events_cannot_bypass_guard_or_add_a_location_when_range_turns_positive(self):
+    def test_range_turning_positive_at_death_adds_only_a_kill_point(self):
         lua=prototype_client()
         lua.execute('''
             item40Range=false;fire('PLAYER_TARGET_CHANGED')
             assert(entry() and not next(entry().locations))
             item40Range=true;units.target.combat=true;units.target.dead=true
-            ns.CreatureLocations.Sample=function() error('no kill location sampling') end
             local guid=units.target.guid;fire('PARTY_KILL',UnitGUID('player'),guid)
             fire('UNIT_DIED',guid);captureTick();fire('PLAYER_TARGET_CHANGED')
             assert(entry().kills==1 and points()==1)
-            assert(not next(entry().locations) and not observations() and not entry().killLocations)
+            assert(count(entry().killLocations[37].points)==1)
+            assert(not next(entry().locations) and not observations() and not entry().levelsByZone)
         ''')
 
     def test_enabled_by_default_real_target_and_mouseover_events_record_without_commands(self):
@@ -817,7 +817,7 @@ class LocationPrototypeTests(unittest.TestCase):
             assert(not entry() and L.prototypeEnabled)
         ''')
 
-    def test_kill_credit_continues_without_locations_when_proximity_or_border_fails(self):
+    def test_kill_points_are_independent_of_observation_proximity_and_border_checks(self):
         for setup in ('item40Range=false;itemRange=false;interactRange=false', 'borderX=px+41/4000'):
             with self.subTest(setup=setup):
                 lua=prototype_client();lua.execute(setup)
@@ -826,7 +826,7 @@ class LocationPrototypeTests(unittest.TestCase):
                     units.target.combat=true
                     local guid=units.target.guid;fire('PARTY_KILL',UnitGUID('player'),guid)
                     units.target.dead=true;fire('UNIT_DIED',guid);captureTick()
-                    assert(entry().kills==1 and points()==1 and not entry().killLocations)
+                    assert(entry().kills==1 and points()==1 and entry().killLocations[37].points[1+4000*10001+5000])
                     assert(not next(entry().locations) and not next(entry().subzones or {}))
                     assert(not observations())
                 ''')

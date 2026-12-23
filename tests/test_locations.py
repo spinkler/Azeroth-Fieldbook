@@ -1,4 +1,4 @@
-"""Kill-credit isolation, bounded historical location data, geometry and native-widget calls."""
+"""Credited kill locations, bounded location data, geometry and native-widget calls."""
 import unittest
 from kill_test_harness import new_client, ROOT
 from ui_test_harness import new_ui_client
@@ -26,12 +26,12 @@ MAP_API = '''
 '''
 
 
-def kills_client():
-    lua = new_client()
+def kills_client(tracking=False):
+    lua = new_client(tracking=tracking)
     lua.execute((ROOT/'CreatureLocations.lua').read_text(encoding='utf-8'), 'AzerothFieldbook', lua.globals().ns)
     lua.execute(MAP_API)
     lua.execute('''
-        function entry() return AzerothFieldbookDB.bestiary.entries[42] end
+        function entry() return (AzerothFieldbookAccountDB or AzerothFieldbookDB).bestiary.entries[42] end
         function pointsIn(id) local maps=entry().killLocations;return maps and maps[id or 37] and maps[id or 37].points end
     ''')
     return lua
@@ -62,31 +62,96 @@ def geometry_client():
 
 
 class LocationStorageTests(unittest.TestCase):
-    def test_kills_and_replays_never_create_zone_subzone_or_coordinate_history(self):
+    def test_credited_kills_only_add_violet_points_even_while_viewing_observations(self):
         lua=kills_client()
         lua.execute("""
             function GetSubZoneText() return 'Small settlement' end
             beginKill('1');assert(not next(entry().locations))
             local guid=finishKill('Pet-0-1-2-3-9-1')
             assert(kills()==1 and points()==1)
-            fire('UNIT_DIED',guid);tick();tick();assert(kills()==1)
-            beginKill('2');units.target.denied=true;finishKill();assert(kills()==1)
-            beginKill('3');nx=0.41;finishKill();assert(kills()==2)
+            local p=pointsIn()[1+4000*10001+5000]
+            assert(not p.approximate and p.seenAt==stamp and entry().killLocations[37].width==4000)
+            nx=0.6;stamp=stamp+1
+            fire('UNIT_DIED',guid);tick();tick()
+            beginKill('2');units.target.denied=true;finishKill()
+            assert(kills()==1 and count(pointsIn())==1 and p.seenAt==stamp-1)
+            beginKill('3');nx=0.41;finishKill()
+            assert(kills()==2 and count(pointsIn())==2 and pointsIn()[1+4100*10001+5000])
             assert(not next(entry().locations) and not next(entry().subzones or {}))
-            assert(not entry().killLocations and not entry().observationLocations)
+            assert(not entry().observationLocations and not entry().levelsByZone)
             publicTree(AzerothFieldbookDB)
         """)
 
-    def test_kill_location_apis_are_never_queried_even_after_map_changes(self):
+    def test_map_changes_do_not_relocate_a_kill_or_prevent_the_next_sample(self):
         lua=kills_client()
         lua.execute("""
-            ns.CreatureLocations.Sample=function() error('kills must not sample positions') end
-            ns.CreatureLocations.Record=function() error('kills must not save positions') end
             beginKill('border');mapID=38;mapName='Other zone';finishKill()
-            assert(kills()==1 and not next(entry().locations))
+            assert(kills()==1 and not entry().killLocations)
             beginKill('denied');units.target.denied=true;finishKill()
+            assert(not entry().killLocations)
             beginKill('credited');finishKill()
-            assert(kills()==2 and not next(entry().locations) and not entry().killLocations)
+            assert(kills()==2 and count(pointsIn(38))==1 and not next(entry().locations))
+            beginKill('moving')
+            UnitPosition=function() mapID=39;return .6,.7,0,0 end
+            finishKill()
+            assert(kills()==3 and count(pointsIn(38))==1 and not pointsIn(39))
+        """)
+
+    def test_account_kill_markers_follow_credit_through_auto_lock_and_reload(self):
+        lua=kills_client(tracking=True)
+        lua.execute("""
+            local guid
+            for i=1,25 do
+                beginKill('account'..i);nx=i/100
+                guid=finishKill()
+            end
+            local e=entry()
+            assert(e.kills==25 and e.confirmed and e.autoLocked and count(pointsIn())==25)
+            assert(AzerothFieldbookAccountDB.bestiary.points.earned==2)
+            assert(not AzerothFieldbookDB.bestiary.entries[42])
+            fire('ADDON_LOADED','AzerothFieldbook')
+            nx=0.9;fire('UNIT_DIED',guid);tick()
+            assert(entry().kills==25 and count(pointsIn())==25 and not pointsIn()[1+9000*10001+5000])
+        """)
+
+    def test_approximate_position_survives_target_loss_and_delayed_credit(self):
+        lua=kills_client()
+        lua.execute("""
+            nx=secret;local guid=beginKill('player')
+            fire('PARTY_KILL','Player-1-1',guid)
+            assert(kills()==0 and not pointsIn())
+            units.target=nil;px=0.9;stamp=stamp+1
+            fire('UNIT_DIED',guid)
+            local p=pointsIn()[1+2000*10001+3000]
+            assert(p.approximate and p.seenAt==stamp-1)
+
+            -- Pet finish with no PARTY_KILL or target. Eligibility arrives on hover.
+            guid=beginKill('pet');units.target=nil;px=0.35
+            fire('UNIT_DIED',guid);assert(kills()==1 and count(pointsIn())==1)
+            px=0.8;units.mouseover=spawn('pet',true)
+            fire('UPDATE_MOUSEOVER_UNIT');tick()
+            assert(kills()==2 and count(pointsIn())==2 and pointsIn()[1+3500*10001+3000].approximate)
+            publicTree(AzerothFieldbookDB)
+        """)
+
+    def test_matching_corpse_can_improve_a_pending_approximation(self):
+        lua=kills_client()
+        lua.execute("""
+            local guid=beginKill('pet')
+            units.target=spawn('other',false)
+            fire('UNIT_DIED',guid)
+            assert(not pointsIn())
+            nx=0.6;units.mouseover=spawn('pet',true)
+            fire('UPDATE_MOUSEOVER_UNIT');tick()
+            assert(kills()==1 and count(pointsIn())==1 and not pointsIn()[1+6000*10001+5000].approximate)
+        """)
+
+    def test_watched_death_alone_uses_player_fallback_when_unit_position_fails(self):
+        lua=kills_client()
+        lua.execute("""
+            UnitPosition=function() error('blocked') end
+            beginKill('health');units.target.dead=true;fire('UNIT_HEALTH','target')
+            assert(kills()==1 and pointsIn()[1+2000*10001+3000].approximate)
         """)
 
     def test_secret_or_missing_coordinates_do_not_affect_kill_credit(self):
@@ -94,14 +159,17 @@ class LocationStorageTests(unittest.TestCase):
         lua.execute("""
             nx=secret;px=secret;beginKill('1');finishKill()
             mapID=secret;beginKill('2');finishKill()
+            mapID=37
             UnitPosition=function() error('not available') end
             C_Map.GetPlayerMapPosition=function() error('blocked') end
             beginKill('3');finishKill()
-            assert(kills()==3 and not next(entry().locations) and not pointsIn())
+            C_Map.GetPlayerMapPosition=function() return {x=0,y=0} end
+            beginKill('4');finishKill()
+            assert(kills()==4 and points()==1 and not next(entry().locations) and not entry().killLocations)
             publicTree(AzerothFieldbookDB)
         """)
 
-    def test_legacy_sampler_rejects_identity_and_map_changes(self):
+    def test_sampler_rejects_identity_and_map_changes(self):
         lua=kills_client()
         lua.execute("""
             local guid=beginKill('1')
@@ -111,7 +179,7 @@ class LocationStorageTests(unittest.TestCase):
             assert(not ns.CreatureLocations.Sample(nil,nil,37))
         """)
 
-    def test_historical_kill_points_survive_locked_kills_and_reload(self):
+    def test_locked_kills_preserve_history_and_add_new_maps_through_reload(self):
         lua=kills_client()
         lua.execute("""
             beginKill('1')
@@ -120,21 +188,23 @@ class LocationStorageTests(unittest.TestCase):
             entry().locations['Test zone']=true;entry().subzones={['Test zone']={Old=true}}
             entry().confirmed=true
             finishKill();mapID=52;mapName='Other zone';beginKill('2');finishKill()
-            assert(kills()==2 and count(entry().killLocations)==1 and count(pointsIn())==1)
+            assert(kills()==2 and count(entry().killLocations)==2 and count(pointsIn())==1)
             assert(not entry().locations['Other zone'] and count(entry().subzones['Test zone'])==1)
             local j=ns.CreateBestiaryJournal(AzerothFieldbookDB,function() return 42 end)
             assert(j.entries[42].killLocations[37].points[1+4000*10001+5000])
-            assert(#ns.CreatureLocations.Zones(j.entries[42])==1)
+            assert(j.entries[42].killLocations[52].points[1+4000*10001+5000])
+            assert(#ns.CreatureLocations.Zones(j.entries[42])==2)
             j:DeleteEntry(42);assert(not j.entries[42])
         """)
 
-    def test_pending_kill_and_living_reset_do_not_record_positions(self):
+    def test_living_reset_discards_pending_position(self):
         lua=kills_client()
         lua.execute("""
-            local guid=beginKill('1');fire('PARTY_KILL','Player-1-1',guid)
+            nx=nil;local guid=beginKill('1');fire('PARTY_KILL','Player-1-1',guid)
             px=0.9;py=0.9;units.target.combat=false;tick()
+            assert(not pointsIn() and kills()==0)
             px=0.7;units.target.combat=true;finishKill()
-            assert(kills()==1 and not pointsIn() and not next(entry().locations))
+            assert(kills()==1 and count(pointsIn())==1 and pointsIn()[1+7000*10001+9000].approximate)
         """)
 
     def test_legacy_zone_name_resolution_rejects_ambiguous_and_secret_maps(self):
@@ -351,9 +421,12 @@ class LocationsWindowTests(unittest.TestCase):
             assert(shell.active=='atlas','Do not open a deleted creature')
         ''')
 
-    def test_default_layer_prefers_kill_positions_and_falls_back_to_observations(self):
+    def test_locations_defaults_to_observations_and_remembers_the_selected_layer(self):
         lua=self.client()
         lua.execute('''
+            eq(j:GetLocationTrackingMode(),'observations')
+            window:Open(42,{mapID=37,name='Test zone'})
+            eq(window:GetFrame().status.text,'No mapped observations.')
             e.observationLocations=e.killLocations;e.killLocations={}
             window:Open(42);local f=window:GetFrame()
             eq(j:GetLocationTrackingMode(),'observations')
@@ -361,17 +434,54 @@ class LocationsWindowTests(unittest.TestCase):
             f.trackingMode.scripts.OnClick();window:Refresh()
             eq(j:GetLocationTrackingMode(),'kills','manual selection survives refresh')
             window:Hide();window:Open(42)
-            eq(j:GetLocationTrackingMode(),'observations','reopening chooses useful default')
+            eq(j:GetLocationTrackingMode(),'kills','reopening keeps the selected layer')
+            assert(f.trackingMode.halo[1]:IsVisible())
             ns.CreatureLocations.Record(e,{mapID=37,name='Test zone',point={x=1200,y=1000,seenAt=now}})
             window:Hide();window:Open(42)
-            eq(j:GetLocationTrackingMode(),'kills','kill positions take precedence')
+            eq(j:GetLocationTrackingMode(),'kills')
             assert(f.status.text:find('1 mapped position •',1,true))
             local other=j:Ensure(43,false,'Observed creature')
             other.observationLocations=e.observationLocations
-            window:SetCreature(43);eq(j:GetLocationTrackingMode(),'observations')
-            window:SetCreature(42);eq(j:GetLocationTrackingMode(),'kills')
+            window:SetCreature(43);eq(j:GetLocationTrackingMode(),'kills')
+            eq(f.status.text,'No mapped kills.')
+            assert(f.trackingMode.halo[1]:IsVisible() and f.mapBorder:IsVisible())
             j:Ensure(44,false,'Unmapped creature')
             window:SetCreature(44);eq(j:GetLocationTrackingMode(),'kills')
+            assert(not f.trackingMode:IsVisible() and not f.mapBorder:IsVisible())
+            window:Open(42,{mapID=37,name='Test zone'})
+            assert(f.trackingMode.halo[1]:IsVisible() and not f.trackingMode.sword.desaturated)
+            eq(ns.CreateBestiaryJournal(db,function() end):GetLocationTrackingMode(),'kills')
+            f.trackingMode.scripts.OnClick()
+            window:SetCreature(43);eq(j:GetLocationTrackingMode(),'observations')
+            assert(f.trackingMode.sword.desaturated and not f.trackingMode.halo[1]:IsVisible())
+        ''')
+
+    def test_older_kill_total_starts_empty_then_the_open_sword_view_gets_a_marker(self):
+        lua=self.client()
+        lua.execute('''
+            e.kills=42;e.killLocations=nil
+            window:Open(42)
+            local f=window:GetFrame()
+            f.trackingMode.scripts.OnClick()
+            eq(f.status.text,'No mapped kills.')
+            assert(f.legend.text:find('Older kills',1,true))
+            function GetTime() return 100 end
+            function UnitExists(unit) return unit=='target' end
+            function UnitPlayerControlled() return false end
+            function UnitIsTapDenied() return false end
+            j:Observe('target')
+            assert(not e.killLocations)
+            function UnitIsDead() return true end
+            assert(j:RecordKill('target'))
+            window:Refresh()
+            eq(e.kills,43)
+            eq(f.status.text,'1 mapped position • 0 approximate')
+            assert(f.legend.text:find('Violet',1,true))
+            assert(f.activeZone.zone.data==e.killLocations[37])
+            f.trackingMode.scripts.OnClick()
+            eq(f.status.text,'No mapped observations.')
+            f.trackingMode.scripts.OnClick()
+            eq(f.status.text,'1 mapped position • 0 approximate')
         ''')
 
     def test_location_map_native_highlight_and_one_level_navigation(self):
@@ -409,6 +519,7 @@ class LocationsWindowTests(unittest.TestCase):
         lua=self.client()
         lua.execute("""
             window:Open(42);local f=window:GetFrame();local m=f.map;local c=m.canvas
+            f.trackingMode.scripts.OnClick()
             local x,y=.25,.5
             m.GetLeft=function() return 0 end;m.GetTop=function() return m:GetHeight() end
             m.GetEffectiveScale=function() return 2 end;m.IsMouseOver=function() return true end
@@ -443,6 +554,7 @@ class LocationsWindowTests(unittest.TestCase):
         lua=self.client()
         lua.execute('''
             window:Open(42);f=window:GetFrame()
+            f.trackingMode.scripts.OnClick()
             assert(f:IsShown() and not f.zoneName and not f.zoneButton and not f.menu and not f.currentZone)
             assert(f.zoneButtons[1]==f.activeZone and f.activeZone.selected:IsShown())
             assert(f.currentMarker:IsVisible() and f.currentMarker.button==f.activeZone)
@@ -479,9 +591,10 @@ class LocationsWindowTests(unittest.TestCase):
             e.locations={};e.killLocations=nil;e.observationLocations=nil;j:Touch()
             AzerothFieldbookBestiarySection.dataTabs.locations.scripts.OnClick()
             local f=AzerothFieldbookCreatureLocations
-            for i=1,2 do
+            local function checkEmpty()
                 eq(f.empty:GetText(),'No locations recorded yet.')
-                assert(f.empty:IsVisible() and f.emptyGuide:IsVisible() and f.expandButton:IsVisible())
+                assert(f.empty:IsVisible() and f.emptyGuide:IsVisible())
+                assert(not f.expandButton:IsVisible() and not f.trackingMode:IsVisible() and not f.mapBorder:IsVisible())
                 assert(not f.brightness.panel:IsVisible() and not f.playerCoordinates:IsVisible())
                 for _,phrase in ipairs({'instances','nameplates','soft targets','target','mouse over','living','40 yards','out of combat',
                     'seen it fighting','25 map checks','42 yards','zone borders'}) do
@@ -489,13 +602,23 @@ class LocationsWindowTests(unittest.TestCase):
                 end
                 local bottom=-f.empty.point[5]+f.empty:GetStringHeight()+14+f.emptyGuide:GetStringHeight()
                 assert(bottom<=f.map:GetHeight())
-                f.expandButton.scripts.OnClick()
-                f.scripts.OnUpdate(f,0.3)
             end
-            ns.CreatureLocations.RememberMap(e,{mapID=37,name='Test zone'},'observations')
-            j:Touch();book:Refresh()
-            assert(not f.empty:IsVisible() and not f.emptyGuide:IsVisible())
-            assert(f.brightness.panel:IsVisible() and f.playerCoordinates:IsVisible())
+            checkEmpty()
+            for _,dt in ipairs({0.08,0.16,0.3}) do
+                ns.CreatureLocations.RememberMap(e,{mapID=37,name='Test zone'},'observations')
+                j:Touch();book:Refresh()
+                assert(not f.empty:IsVisible() and not f.emptyGuide:IsVisible())
+                assert(f.brightness.panel:IsVisible() and f.playerCoordinates:IsVisible())
+                assert(f.expandButton:IsVisible() and f.trackingMode:IsVisible() and f.mapBorder:IsVisible())
+                f.expandButton.scripts.OnClick()
+                f.scripts.OnUpdate(f,dt)
+                e.observationLocations=nil;j:Touch();book:Refresh()
+                f.scripts.OnUpdate(f,0.3)
+                checkEmpty()
+                local b=AzerothFieldbookBestiarySection
+                assert(not f.expanded and b.modelBorder:IsVisible() and b.lootScroll:IsVisible())
+                eq(f.map:GetScale(),1);eq(b.detail.alpha,1)
+            end
         ''')
 
     def test_current_zone_follows_player_without_switching_the_view_or_adding_zones(self):
@@ -572,9 +695,10 @@ class LocationsWindowTests(unittest.TestCase):
             assert(third:GetHeight()>first:GetHeight() and third:GetHeight()>third.caption:GetStringHeight())
             second.scripts.OnClick(second)
             eq(f.activeZone.zone.mapID,38)
+            eq(f.activeZone.zone.data,e.observationLocations[38])
             f.trackingMode.scripts.OnClick()
             eq(f.activeZone.zone.mapID,38)
-            eq(f.activeZone.zone.data,e.observationLocations[38])
+            eq(f.status.text,'No mapped kills.')
             assert(f.status.point[2]==f.zoneScroll and f.legend.point[2]==f.status)
         ''')
 
@@ -590,7 +714,6 @@ class LocationsWindowTests(unittest.TestCase):
             local b=AzerothFieldbookBestiarySection
             b.dataTabs.locations.scripts.OnClick()
             local f=AzerothFieldbookCreatureLocations
-            f.trackingMode.scripts.OnClick()
             local other=f.zoneButtons[1]
             other.scripts.OnClick(other)
             mapID=38;mapName='Other zone'
@@ -697,6 +820,8 @@ class LocationsWindowTests(unittest.TestCase):
             local b=AzerothFieldbookBestiarySection
             b.dataTabs.locations.scripts.OnClick()
             local f=AzerothFieldbookCreatureLocations
+            f.trackingMode.scripts.OnClick()
+            assert(f.trackingMode.glow:IsVisible())
             local draw,redraws=C_Map.GetMapArtLayerTextures,0
             C_Map.GetMapArtLayerTextures=function(...) redraws=redraws+1;return draw(...) end
             local dot
@@ -729,6 +854,8 @@ class LocationsWindowTests(unittest.TestCase):
                 near(f.playerArrow.point[4]*f.map:GetScale(),width()*px)
                 near(f.playerArrow:GetWidth()*f.map:GetScale(),27)
                 near(f.expandButton:GetScale()*f.map:GetScale(),1)
+                near(f.trackingMode:GetScale()*f.map:GetScale(),1)
+                assert(f.trackingMode.glow:IsVisible() and f.trackingMode.halo[1]:IsVisible())
                 prior,priorY=width(),y
             end
             tick(0.01);settled()
@@ -748,6 +875,8 @@ class LocationsWindowTests(unittest.TestCase):
             assert(b.damagePanel:IsVisible() and not f:IsVisible())
             b.dataTabs.locations.scripts.OnClick()
             tick(0.3);settled();near(width(),initial)
+            assert(f.trackingMode.glow:IsVisible() and f.trackingMode.halo[1]:IsVisible())
+            eq(j:GetLocationTrackingMode(),'kills')
             assert(not f.expanded and b.lootScroll:IsVisible())
         ''')
 
@@ -869,6 +998,7 @@ class LocationsWindowTests(unittest.TestCase):
             ns.CreatureLocations.Record(e,{mapID=37,name='Test zone',point={x=1000,y=1200,seenAt=now,approximate=false}})
             window:Open(42)
             local f=window:GetFrame();local dots=0
+            f.trackingMode.scripts.OnClick()
             for _,o in ipairs(objects) do if o.parent==f.map.canvas and o.location and o:IsShown() then dots=dots+1 end end
             eq(dots,0);assert(f.status.text:find('nearby groups shaded',1,true))
             ns.CreatureLocations.Record(e,{mapID=37,name='Test zone',point={x=9000,y=9000,seenAt=now,approximate=false}})
@@ -907,10 +1037,11 @@ class LocationsWindowTests(unittest.TestCase):
             ns.CreatureLocations.Record(e,{mapID=37,name='Test zone',point={x=1000,y=1200,seenAt=now,approximate=false}})
             window:Open(42)
             local tile,overlay,triangle
+            window:GetFrame().trackingMode.scripts.OnClick()
             for _,o in ipairs(objects) do
                 if o.textureID==12 then tile=o end
                 if o.textureID==104 then overlay=o end
-                if o.vertices and o.rgba[4]==0.46 then triangle=o end
+                if o.parent==window:GetFrame().map.canvas and o.vertices and o.rgba[4]==0.46 then triangle=o end
             end
             assert(tile and overlay and triangle)
             eq(tile.texCoord[2],232/256);eq(tile.texCoord[4],156/256)
@@ -932,13 +1063,14 @@ class LocationsWindowTests(unittest.TestCase):
                 ns.CreatureLocations.Record(e,{mapID=37,name='Test zone',point={x=p[1],y=p[2],seenAt=now,approximate=false}})
             end
             window:Open(42);local f=window:GetFrame()
+            f.trackingMode.scripts.OnClick()
             assert(f.paper.textureID:find('ParchmentBook.png',1,true))
             j:SetBackgroundBrightness(1.2);window:Refresh()
             eq(f.paper.tint[1],0.504*1.2*0.34);eq(f.paper.tint[3],f.paper.tint[1])
             assert(f.paper.desaturated)
             local glows,fillCount=0,0
             for _,o in ipairs(objects) do
-                if o.vertices and o:IsShown() then
+                if o.parent==f.map.canvas and o.vertices and o:IsShown() then
                     if o.rgba[4]==0.46 then fillCount=fillCount+1 else glows=glows+1 end
                 end
             end
@@ -951,7 +1083,7 @@ class LocationsWindowTests(unittest.TestCase):
             eq(f.paper.tint[1],0.504*1.2*0.34,'map brightness does not dim the parchment')
             for _,o in ipairs(objects) do
                 if o.textureID and type(o.textureID)=='number' then eq(o.tint[1],0.35)
-                elseif o.vertices then assert(not o.tint,'fill and glow are not dimmed') end
+                elseif o.parent==f.map.canvas and o.vertices then assert(not o.tint,'fill and glow are not dimmed') end
             end
             local reloaded=ns.CreateBestiaryJournal(db,function() return 42 end)
             eq(reloaded:GetLocationMapBrightness(),0.35)
@@ -960,7 +1092,9 @@ class LocationsWindowTests(unittest.TestCase):
             j:SetLocationMapBrightness(10);eq(j:GetLocationMapBrightness(),1)
             C_Map.GetMapArtLayers=function() return nil end
             window:Open(42)
-            for _,o in ipairs(objects) do if o.vertices then assert(not o:IsShown(),'no stale glow on missing map') end end
+            for _,o in ipairs(objects) do
+                if o.parent==f.map.canvas and o.vertices then assert(not o:IsShown(),'no stale glow on missing map') end
+            end
         ''')
 
 

@@ -168,6 +168,13 @@ have automated coverage. No owner journal was reset for testing.
 
 ## Owner-operated native checks
 
+Compare a Galak Centaur with a smaller creature. Check the head and hooves
+while rotating, then switch back and check the smaller creature's original
+framing. Repeat with a live target and an offline entry. The camera uses
+the verified model file for the classic centaur, caster, khan and warrior.
+The widget tests check distance selection and reset, while the client renders
+the actual silhouette.
+
 Guide one action at a time. Reload first and confirm no Lua errors; keep the
 comparison probe OFF for initial visible tests so it cannot warm the cache.
 Check offline entries of different types, rapid switches and revisits, a matching

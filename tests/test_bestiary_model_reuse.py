@@ -26,6 +26,33 @@ class BestiaryModelReuseTests(unittest.TestCase):
         ''')
         return lua
 
+    def test_camera_uses_verified_centaur_mesh_and_resets_on_the_shared_frame(self):
+        lua = self.client()
+        lua.execute('''
+            local file,refreshed
+            local load=model.LoadScene
+            function model:LoadScene(id)
+                load(self,id)
+                self.file=file
+            end
+            function model:SetCamDistanceScale(scale)
+                assert(self.alpha==0)
+                self.camera=scale
+            end
+            function model:RefreshCamera() refreshed=self.camera end
+            function model:SetRotation(angle) self.rotation=angle end
+            for i,mesh in ipairs({123170,123171,123182,123194}) do
+                file=mesh;npcID=500+i;c:OpenAtUnit('target')
+                eq(model.alpha,1);eq(refreshed,1.8)
+                model.afbRotation=0.73
+                model.scripts.OnModelLoaded(model)
+                eq(model.rotation,0.73);eq(model.camera,1.8)
+            end
+            file=125512;npcID=505;c:OpenAtUnit('target')
+            assert(section.model==model and model.alpha==1)
+            eq(refreshed,1.25)
+        ''')
+
     def test_distinct_entries_revisits_delete_repopulate_and_reset_keep_one_frame(self):
         lua = self.client()
         lua.execute('''

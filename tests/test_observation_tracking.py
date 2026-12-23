@@ -152,15 +152,36 @@ class ObservationTrackingTests(unittest.TestCase):
                     point={x=p[1],y=p[2],seenAt=now,approximate=false}},'observations')
             end
             window:Open(42);local f=window:GetFrame();local toggle=f.trackingMode
-            eq(toggle.text,'Tracking: Kills')
-            assert(toggle.point[1]=='TOPRIGHT' and toggle.point[2]==f)
-            assert(toggle.point[3]=='BOTTOMRIGHT' and toggle.point[5]<0)
+            eq(toggle:GetText(),'')
+            assert(not rawget(toggle,'template') and not toggle.glow:IsShown())
+            eq(toggle.glow.textureID,toggle.sword.textureID)
+            eq(toggle.glow.blendMode,'ADD')
+            assert(#toggle.halo>1)
+            local width,centre,edge=0,0,0
+            for _,disc in ipairs(toggle.halo) do
+                assert(not disc:IsShown() and disc.point[2]==toggle.sword)
+                assert(disc.textureID:find('GatheringDot.png',1,true))
+                eq(disc:GetWidth(),disc:GetHeight())
+                local tl,bl,tr,br=unpack(disc.vertices)
+                assert(tl[1]<0 and tl[2]>0 and br[1]==-tl[1] and br[2]==-tl[2])
+                assert(bl[1]>0 and bl[2]>0 and tr[1]==-bl[1] and tr[2]==-bl[2])
+                assert(disc:GetWidth()>width and disc.tint[4]>0 and disc.tint[4]<1)
+                width=disc:GetWidth()
+                centre=centre+disc.tint[4]
+                if width>=toggle.sword:GetWidth() then edge=edge+disc.tint[4] end
+                eq(disc.blendMode,'ADD')
+            end
+            assert(width>toggle.sword:GetWidth())
+            assert(edge<centre/2,'the glow fades before reaching the sword texture edge')
+            assert(toggle.sword.textureID:find('Attack',1,true) and toggle.sword.desaturated)
+            assert(toggle.point[2]==f.expandButton and toggle.point[3]=='LEFT')
             GameTooltip={SetOwner=function() end,SetText=function(_,t) tooltipTitle=t end,
-                AddLine=function(_,t) tooltipLine=t end,Show=function() end,Hide=function() end}
-            toggle.scripts.OnEnter(toggle);eq(tooltipTitle,'Location tracking')
+                AddLine=function(_,t) tooltipLine=(tooltipLine or '')..t end,Show=function() end,Hide=function() tooltipLine='' end}
+            toggle.scripts.OnEnter(toggle);eq(tooltipTitle,'Showing observations')
+            assert(tooltipLine:find('credited kills in violet',1,true))
+            assert(tooltipLine:find('saved in either view',1,true))
             assert(tooltipLine:find('out of combat',1,true) and tooltipLine:find('one observation',1,true))
-            toggle.scripts.OnClick()
-            eq(toggle.text,'Tracking: Observations');eq(j:GetLocationTrackingMode(),'observations')
+            eq(j:GetLocationTrackingMode(),'observations')
             assert(f.status.text:find('4 observation positions',1,true))
             assert(f.legend.text:find('Cyan',1,true))
             local triangles,edges,dots=0,0,0
@@ -178,17 +199,22 @@ class ObservationTrackingTests(unittest.TestCase):
             end
             eq(triangles,1);eq(edges,9);eq(dots,1)
             f.brightness.scripts.OnValueChanged(f.brightness,0.2)
-            window:Hide();window:Open(42);eq(toggle.text,'Tracking: Kills')
-            toggle.scripts.OnClick();eq(toggle.text,'Tracking: Observations')
+            window:Hide();window:Open(42);assert(toggle.sword.desaturated)
             local reloaded=ns.CreateBestiaryJournal(db,function() end)
             eq(reloaded:GetLocationTrackingMode(),'observations')
-            toggle.scripts.OnClick();eq(toggle.text,'Tracking: Kills')
+            toggle.scripts.OnClick();assert(not toggle.sword.desaturated and toggle.glow:IsVisible())
+            for _,disc in ipairs(toggle.halo) do assert(disc:IsVisible()) end
+            toggle.scripts.OnEnter(toggle);eq(tooltipTitle,'Showing kill locations')
+            assert(tooltipLine:find('observations in cyan',1,true))
+            toggle.scripts.OnLeave()
             assert(f.status.text:find('1 approximate',1,true))
             for _,o in ipairs(objects) do if o.parent==f.map.canvas and o.location and o:IsShown() then
                 eq(o.border.rgba[1],1);eq(o.border.rgba[2],0.55)
                 o.scripts.OnEnter(o);eq(tooltipTitle,'Approximate kill location')
             end end
             e.observationLocations=nil;j:Touch();toggle.scripts.OnClick()
+            assert(toggle.sword.desaturated and not toggle.glow:IsShown())
+            for _,disc in ipairs(toggle.halo) do assert(not disc:IsShown()) end
             assert(f.status.text:find('No mapped observations.',1,true))
         ''')
 

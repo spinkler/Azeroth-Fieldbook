@@ -1,6 +1,24 @@
 BINDING_NAME_AZEROTHFIELDBOOK_ATLAS_POINT = "Record Atlas survey point"
 local addonName, ns = ...
 local defaultModelRotation = math.rad(25)
+local defaultCameraScale = 1.25
+-- PlayerModel has no projected bounds. Use the verified model file so
+-- variants sharing a mesh get the same framing, even for live units.
+local centaurModels = {
+    [123170]=true, -- Centaur
+    [123171]=true, -- CentaurCaster
+    [123182]=true, -- CentaurKhan
+    [123194]=true, -- CentaurWarrior
+}
+local function frameVerifiedModel(model,file)
+    local scale=centaurModels[file] and 1.8 or defaultCameraScale
+    if model.afbCameraScale~=scale then
+        model.afbCameraScale=scale
+        model:SetCamDistanceScale(scale)
+        if model.RefreshCamera then model:RefreshCamera() end
+    end
+    model:SetRotation(model.afbRotation or defaultModelRotation)
+end
 local function textFont(base) return ns.TextSize and ns.TextSize:Font(base) or base end
 -- Keep the copper circle at the calibrated elite position for every rank.
 local portraitHeaderX=314-(24+(-15*48/58-10-24)*1.20)
@@ -455,7 +473,7 @@ function ns.CreateBestiaryBook(journal,shell)
         { name="Frost", color="69ccf0" }, { name="Holy", color="fff09a" },
         { name="Nature", color="72d65b" }, { name="Shadow", color="b79cff" },
     }
-    local behaviourOrder = { "Melee", "Ranged", "Caster", "Flees at low health", "Calls allies", "Patrols", "Summons", "Heals", "Enrages", "Stealths" }
+    local behaviourOrder = { "Melee", "Ranged", "Caster", "Flees at low health", "Calls allies", "Patrols", "Summons", "Heals", "Enrages", "Stealths", "Interrupts" }
     local ink = { 0.75, 0.8, 0.8 }
     local function canEdit(entry)
         return entry and entry.personalEncountered==true and not entry.confirmed or false
@@ -612,7 +630,7 @@ function ns.CreateBestiaryBook(journal,shell)
         if not source or source.method~="SetModel" or not sourceCurrent(source)
             or modelValue(book.model,"GetModelFileID")~=source.value then return false end
         book.modelPending=false
-        book.model:SetRotation(book.model.afbRotation or defaultModelRotation)
+        frameVerifiedModel(book.model,source.value)
         book.model:SetAlpha(1)
         return true
     end
@@ -653,7 +671,7 @@ function ns.CreateBestiaryBook(journal,shell)
                 and displayOK and type(display)=="number" and display==call.display
                 and (display>0 or (source.method=="SetUnit" and display==0)) then
                 book.modelPending=false;book.modelWakeBudget=true
-                model:SetRotation(model.afbRotation or defaultModelRotation)
+                frameVerifiedModel(model,file)
                 if source.method=="SetUnit" then
                     if type(SetPortraitTexture)=="function" then setPortrait(SetPortraitTexture,source.value) end
                 elseif type(SetPortraitTextureFromCreatureDisplayID)=="function" then
@@ -2113,7 +2131,9 @@ function ns.CreateBestiaryBook(journal,shell)
         book.model = CreateFrame("PlayerModel", nil, book.modelLayer)
         book.modelAnimations = ns.CreateBestiaryAnimations and ns.CreateBestiaryAnimations(book.model)
         book.model:SetPoint("TOPLEFT",346,-portraitTop-2); book.model:SetSize(223, portraitHeight-4)
-        book.model:SetPortraitZoom(0); book.model:SetCamDistanceScale(1.25)
+        book.model:SetPortraitZoom(0)
+        book.model:SetCamDistanceScale(defaultCameraScale)
+        book.model.afbCameraScale=defaultCameraScale
         book.model:EnableMouse(true)
         book.modelUnknown=book.modelBorder:CreateFontString(nil,"OVERLAY",textFont("GameFontNormalLarge"))
         book.modelUnknown:SetPoint("CENTER",book.modelBorder,"CENTER",0,6)
@@ -2713,7 +2733,7 @@ function ns.CreateBestiaryBook(journal,shell)
             title:SetPoint("CENTER",0,1);title:SetWordWrap(false)
             tab:SetFontString(title);tab:SetText(caption)
             local edge=tab:CreateTexture(nil,"ARTWORK")
-            edge:SetPoint("BOTTOMLEFT",2,0);edge:SetPoint("BOTTOMRIGHT",-2,0)
+            edge:SetPoint("BOTTOMLEFT",1,2);edge:SetPoint("BOTTOMRIGHT",-1,2)
             edge:SetHeight(2);edge:SetColorTexture(1,0.76,0.16,1)
             local selectRow=tab.SetSelected
             function tab:SetSelected(active)
@@ -2966,7 +2986,7 @@ function ns.CreateBestiaryBook(journal,shell)
         }
         local behaviourGroups={
             { "Combat style", { "Melee", "Ranged", "Caster" } },
-            { "Traits", { "Flees at low health", "Calls allies", "Patrols", "Summons", "Heals", "Enrages", "Stealths" } },
+            { "Traits", { "Flees at low health", "Calls allies", "Patrols", "Summons", "Heals", "Enrages", "Stealths", "Interrupts" } },
         }
         behaviourPicker.controls={}
         local refreshBehaviourPicker

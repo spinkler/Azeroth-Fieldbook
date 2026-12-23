@@ -36,6 +36,9 @@ end
 fire={kind='ability',value='Fireball',spellID=133}
 flee={kind='behaviour',value='Flees at low health'}
 melee={kind='behaviour',value='Melee'}
+local interrupts={kind='behaviour',value='Interrupts'}
+local trait=assert(S.Decode(assert(S.Encode(report(nil,{interrupts}))))).rumours[1]
+eq(trait.kind,'behaviour');eq(trait.value,'Interrupts')
 eq(S.Cost({}),1); eq(S.Cost({fire}),2); eq(S.Cost({fire,flee}),3); eq(S.Cost({fire,flee,melee}),4)
 assert(not S.Cost({[1]=fire,[3]=melee}) and not S.Cost({extra=fire}))
 assert(not S.Validate(report(nil,{fire,flee,fire})))

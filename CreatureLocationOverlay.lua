@@ -25,7 +25,7 @@ function ns.CreateCreatureLocationOverlay(parent,navigate,bindGestures)
             or p.approximate and "Approximate kill location" or "Creature kill location")
         GameTooltip:AddLine(string.format("%.1f, %.1f",p.u*100,p.v*100),1,1,1)
         if trackingMode=="observations" then GameTooltip:AddLine("Your position when you observed this creature.",0.7,0.7,0.7)
-        elseif p.approximate then GameTooltip:AddLine("Your position when the kill was credited.",0.7,0.7,0.7) end
+        elseif p.approximate then GameTooltip:AddLine("Your position at the time of the kill.",0.7,0.7,0.7) end
         GameTooltip:Show()
     end
     function overlay:Clear()

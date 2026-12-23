@@ -1,11 +1,10 @@
 # Creature Locations
 
-The Locations tab is separate from the Locations index filter. The tracking
-button beside Combat Log switches between retained violet kill
-history and cyan observation tracking. New locations require the automatic
-40-yard proximity / 42-yard map guard below. Clicking a creature still adds its
-entry even when its location fails the guard. Kills add no zones, subzones or
-coordinates; tag eligibility, pet credit and kill rewards continue.
+The Locations tab is separate from the Locations index filter. It defaults to
+cyan observations. The sword beside the expand arrow switches to credited
+kill positions in violet. Both layers collect data regardless of which one
+is visible. Only observations require the 40-yard proximity and 42-yard map
+checks below. Clicking a creature still adds its entry when those checks fail.
 
 ## Data and algorithm
 
@@ -64,15 +63,24 @@ coordinates; tag eligibility, pet credit and kill rewards continue.
   border lookups or writes. Existing coordinates receive no timestamp-only refresh. New eligible
   captures check the current position; no moved-position safe result is reused.
   Eviction sorts occur only when a newly inserted point exceeds the storage cap.
-- Terminal kill notifications, corpse targeting, pending credit and living resets
-  never sample or save positions, zone names or subzones. Existing location history
-  remains intact, including on locked entries and through reloads.
+- For a recently watched living creature, remember the player map ID. The first
+  kill notification, death event or watched death starts the existing ten-second
+  pending window. Hold its position with the victim's full GUID. Prefer the
+  matching target or mouseover's readable position on that map. Otherwise keep
+  the player's position at the event as approximate. A matching corpse can
+  improve an approximation with precise coordinates. Walking to the corpse
+  cannot move the original player marker.
+- Save the violet point only when the kill counter increments. A denied tag,
+  old corpse, duplicate, expired event or living reset cannot add a point.
+  Missing positions and map changes never block credit. Kills do not change
+  observed zones, subzones, zone levels, discovery notices or locked basics.
+  Locked and unlocked entries retain both layers across reloads.
 - Old zone names resolve through the client's map hierarchy when the name is
   unique. Ambiguous names/floors wait for supported map evidence instead of
   choosing an arbitrary map. This resolves artwork only, never past coordinates.
-- The historical `Sample` helper and exact/approximate storage compatibility
-  remain available for retained data; live observations use only player map
-  coordinates. No restricted coordinate is compared, formatted or saved.
+- The `Sample` helper supports exact and approximate kill coordinates.
+  Observations use only player map coordinates. No restricted coordinate
+  is compared, formatted or saved.
 - `killLocations[mapID]` holds a name, optional map dimensions in yards, and up to
   256 recent distinct points keyed by `1 + x*10001 + y`. Exact samples upgrade
   approximate ones at the same coordinate. Cap at 64 maps per creature. Retained
@@ -83,8 +91,9 @@ coordinates; tag eligibility, pet credit and kill rewards continue.
   creature position, so they do not use the kill fallback's approximate flag.
   Reload, merge, backup, restore and deletion handle both optional fields; neither
   coordinate layer is sent through sharing. Old backups still restore unchanged.
-- `locationTrackingMode` is a per-character display preference, defaulting to
-  kills. Switching layers retains the selected creature and map and reuses the
+- `locationTrackingMode` defaults to observations. The character's choice
+  persists across tabs, creatures and reloads, even when a page has no locations.
+  Switching layers retains the selected creature and map and reuses the
   map, fill, border and marker pools. Cyan and violet each have a bright border;
   terrain brightness never dims either layer. The zone buttons include maps
   from both layers, without mistaking same-named map IDs for the same map.
@@ -94,7 +103,7 @@ coordinates; tag eligibility, pet credit and kill rewards continue.
   to no retained triangle remain dots. Collinear samples and maps with no world
   dimensions remain dots. These estimate kill areas or observer positions, not spawn boundaries, and
   does not infer terrain passability, walls or floors absent a separate map ID.
-- Historical approximate kill positions can be offset by attack range or pet
+- Approximate kill positions can be offset by attack range or pet
   distance. Several observations while standing still produce one point, not a region.
 - Coordinates remain personal and are excluded from sharing. Existing backups
   without this optional field continue to work; new imports validate dimensions,
@@ -123,7 +132,8 @@ particular enemy's coordinates. Live exact-coordinate availability is unverified
   creature with a stable public GUID, a readable out-of-combat state and a positive
   check at 40 yards or less. Its recent sighting must have neither a previously
   accepted observation nor a positive combat check.
-  `/fieldbook debug locations off` pauses these writes until reload; `on` resumes.
+  `/fieldbook debug locations off` pauses only these observations until reload.
+  Use `on` to resume. Kill locations continue independently.
   No saved preference, survey, startup dialog or debug session is required.
 - `C_Item.IsItemInRange(4945, unit)` (Faintly Glowing Skull, 40 yards) is the primary
   probe. Item 18904 (35 yards) and interaction 4 (approximately 28 yards) are
@@ -150,7 +160,7 @@ particular enemy's coordinates. Live exact-coordinate availability is unverified
   coordinates with the same query map. Movement rechecks all 25 samples.
 - Passing observations add zone names (also to locked location snapshots) and
   cyan observer points through existing storage/backup paths. They do not add
-  subzones or kill credit. Kills never add locations, even if nearby at death.
+  subzones or kill credit. Credited kills add only violet positions.
 - Probe revision 10's read-only report lists active nameplates and both
   soft targets, the readable NPC names and IDs, the latest passive decisions
   and their age, and the source of the last point saved. Check with plates
@@ -171,7 +181,8 @@ For live testing, simply reload and use the Bestiary normally. Passing nearby
 observations should add cyan points, while distant targets or mixed/unavailable
 map samples should not. Existing entries also gain points. Clicked entries must
 still appear without a location when rejected; the first passing zone adds a
-New Location Observed notice. Kill credit continues without location capture.
+New Location Observed notice. A credited kill can add a violet marker even
+when observation checks fail.
 
 `test_location_kiting.py` uses the real target scan at 0.2-second intervals
 over 600 yards, with straight, curved and cross-zone routes. The creature drops
@@ -186,7 +197,8 @@ walking into range, reused tokens, failed checks without page creation,
 positive 40-yard and shorter checks, fixed-radius diagonal/intermediate coverage,
 missing/secret/error rejection without retries, stationary cache and movement,
 map hierarchies/scales, identity changes, locked snapshots, optional pause/report
-commands, storage limits, first-qualified notices, movement/time work limits and kill/location isolation. Mocks cannot establish the
+commands, storage limits, first-qualified notices, movement/time work limits
+and independent kill and observation recording. Mocks cannot establish the
 client's actual range or terrain-boundary accuracy.
 
 ### Existing locations acceptance
@@ -254,9 +266,12 @@ samples directly and performs no interpolation or diagnostic comparisons.
 4. Observe another group of the same creature far away in the zone. It must remain separate
    without a broad shaded bridge. Collinear positions may remain dots.
 5. Observe a different individual of the same creature in another zone with passing checks. Verify the new
-   zone notice, zone buttons, map art and cyan markers. Kill it with credit and confirm
-   rewards/counts continue without adding any location. Repeat with failed range
-   and border checks, an uncredited corpse and duplicate terminal notifications.
+   zone notice, zone buttons, map art and cyan markers. Kill it with credit
+   while viewing observations. Switch to the sword and check the violet
+   marker and its tooltip. If the client hides the creature's position,
+   check for an approximate marker at your position when the creature died.
+   Repeat with a pet kill and with failed range and border checks. Check that
+   an uncredited corpse and duplicate notifications add no points or kills.
 6. Adjust Map brightness from 20% to 100%: base tiles and explored terrain should
    change together, while dots, violet fill and the soft boundary glow stay bright.
    Internal triangle seams must not glow. Close/reopen and reload to check the
@@ -295,28 +310,34 @@ samples directly and performs no interpolation or diagnostic comparisons.
    portrait should update before you minimise. Verify the loaded model, loot,
    map and tabs return. Reopen the book after closing it with the map expanded
    and confirm Locations opens in the compact view. Brightness should stay at
-   the left of the footer, with Tracking and Combat Log on the right. Switching
-   tabs should hide Brightness and Tracking.
+   the left of the footer, with Combat Log on the right. The sword should stay
+   beside the resize arrow at both sizes. Switching tabs hides both map buttons.
 7. `/reload`, switch account/character tracking, and backup/export/import/restore.
    Verify locations persist in the chosen scope and through backups. Restore an
    old backup with no locations and open Locations manually. Check that the
    empty map explains targeting, range, combat and zone borders. With no map,
-   player coordinates and brightness should be hidden. Record a location and
+   the map border, expand arrow, sword, coordinates and brightness should be
+   hidden. Record a location and
    check that the guidance disappears and the controls return.
-8. Select Observations beside Combat Log. Existing cyan points should remain.
+8. Check that the sword floats over the terrain without a background or border.
+   It starts grey with observations in cyan. Click it to see violet kill
+   positions and a soft oval gold glow along the blade from top left to bottom right. Switch tabs
+   and creatures and check that the kill layer stays visible. Hover for the current
+   mode and click again to return to cyan observations.
    Target, hover and use the mouseover-open binding: only qualified living
-   observations may add cyan points/zones. Kills and corpses add none. New
-   observations must not add subzones or violet points; historical layers persist.
+   observations may add cyan points/zones. Credited kills should add violet
+   markers without changing the existing cyan points or zone levels.
    Follow one creature while it moves, retarget it and hover over it. Verify it
    adds no trail, even across a border. A first encounter during combat should
-   still add the entry and allow kill credit without adding a location. Keep it
-   targeted as it drops combat and returns home. No point or zone should appear.
+   still add the entry and allow kill credit without adding a cyan point.
+   On another individual, keep targeting it as it drops combat and returns
+   home. No point or zone should appear.
    Confirm a different peaceful individual with the same creature ID can still
    add a point and that an earlier observation survives the fight unchanged.
    Switch layers, zones and creatures and verify the layer selection.
 
 `test_locations.py` and `test_observation_tracking.py` cover the real addon event
-paths, storage, secrecy, kill/location isolation, deduplication, scopes,
+paths, storage, secrecy, independent recording, deduplication, scopes,
 backups, distance filtering, triangulation area, layer palettes/tooltips and mocked
 window controls. Mock widgets cannot validate native map textures, alpha blending,
 vertex winding, font fit, or Forever's live coordinate availability.

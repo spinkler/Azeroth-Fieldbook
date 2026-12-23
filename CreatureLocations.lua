@@ -322,9 +322,9 @@ local function reportNearby(say,journal)
     say("Target and mouseover - fresh checks")
 end
 function locations.ReportPrototype(say,journal)
-    say("Creature location live test: "..(locations.prototypeEnabled and "recording on (default)" or "recording paused until /reload"))
+    say("Nearby observations: "..(locations.prototypeEnabled and "recording on (default)" or "recording paused until /reload"))
     say("Probe revision 10: positive range <=40 yards; all 25 samples within 42 yards must agree. Uniform overlaps require the live zone to confirm the player map.")
-    say("Each individual can qualify once while remembered. Seeing it fight excludes further locations even after combat ends. Kills do not record locations.")
+    say("Each individual can qualify once while remembered. Seeing it fight excludes further observations even after combat ends. Credited kills record positions separately.")
     if journal then
         local stats=journal.prototypeLocationStats
         say("Prototype writes this session: "..(stats and stats.added or 0).." points added; "..(stats and stats.refreshed or 0).." points refreshed")

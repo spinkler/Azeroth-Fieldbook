@@ -60,6 +60,14 @@ class BestiaryDataTabTests(unittest.TestCase):
                 assert(y+tab:GetHeight()<-b.dataArea.point[3])
                 tab.scripts.OnClick()
                 tab.scripts.OnClick()
+                local edge
+                for _,o in ipairs(objects) do
+                    if o.parent==tab and o.kind=='Texture' and o:GetHeight()==2 then edge=o end
+                end
+                assert(edge and edge:IsShown())
+                local left,right=unpack(edge.points)
+                assert(left[1]=='BOTTOMLEFT' and left[2]==1 and left[3]==2)
+                assert(right[1]=='BOTTOMRIGHT' and right[2]==-1 and right[3]==2)
                 if key~='abilities' then assert(not b.manualName.focus and not b.effectPicker:IsShown()) end
                 for name,other in pairs(b.dataTabs) do eq(other.afbSelected,name==key) end
                 for k,panel in ipairs({AzerothFieldbookCreatureLocations,b.abilityPanel,b.offensePicker,b.defensePicker,b.behaviourPicker,b.damagePanel}) do
@@ -444,6 +452,29 @@ class BestiaryDataTabTests(unittest.TestCase):
             assert(shadow.afbSelected)
             j:SetInferSpellOffenses(false);book:Refresh()
             assert(fire.afbSelected and not shadow.afbSelected and not nature.afbSelected)
+        """)
+
+    def test_interrupts_is_a_manual_trait_in_the_summary_and_tooltip(self):
+        lua = client()
+        lua.execute("""
+            section.dataTabs.behaviour.scripts.OnClick()
+            local traits={}
+            for _,control in ipairs(section.behaviourPicker.controls) do
+                traits[control.behaviourName]=control
+            end
+            local mark=assert(traits.Interrupts)
+            assert(mark:IsVisible() and mark:IsEnabled() and not mark:GetChecked())
+            eq(mark.point[3],traits.Stealths.point[3])
+            assert(mark.point[2]>traits.Stealths.point[2])
+            mark:SetChecked(true);mark.scripts.OnClick(mark)
+            assert(e.behaviours.Interrupts and not e.behaviourSources.Interrupts)
+            eq(j:TooltipBehaviours(42)[1],'Interrupts')
+            assert(section.summaryCombatRows[1]:GetText():find('Interrupts',1,true))
+            j:SetEntryConfirmed(42,true);book:Refresh()
+            assert(mark:GetChecked() and not mark:IsEnabled())
+            j:SetEntryConfirmed(42,false);book:Refresh()
+            mark:SetChecked(false);mark.scripts.OnClick(mark)
+            assert(not e.behaviours.Interrupts and #j:TooltipBehaviours(42)==0)
         """)
 
     def test_locked_tabs_show_existing_observations_and_recheck_editability(self):

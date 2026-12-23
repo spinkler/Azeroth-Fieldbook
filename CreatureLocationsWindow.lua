@@ -349,6 +349,11 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
         frame.expandButton.arrow:SetTexCoord(0,1,expanded and 1 or 0,expanded and 0 or 1)
         if book then frame.expandButton:SetSelected(expanded) end
     end
+    local function setExpandedLayout(expanded)
+        frame.expanded=expanded
+        if onExpand then onExpand(expanded) end
+        layoutMap()
+    end
     local function placeMap()
         -- Move the paper and scale the live terrain as one piece. Markers,
         -- exploration and hit testing all inherit the same map transform.
@@ -363,6 +368,7 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
         frame.paper:SetSize(WIDTH+(width-WIDTH)*t,HEIGHT+(height-HEIGHT)*t)
         frame.map:SetScale(zoom)
         frame.expandButton:SetScale(1/zoom)
+        frame.trackingMode:SetScale(1/zoom)
         local size=PLAYER_SIZE/(zoom*canvas.zoom)
         frame.playerArrow:SetSize(size,size)
 
@@ -381,6 +387,9 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
         .."WoW must confirm the range and that the creature is |cffffd100out of combat|r. You can be in combat. If Fieldbook has seen it fighting, try another one.\n\n"
         .."Fieldbook marks your position once per individual. All 25 map checks within |cffffd10042 yards|r must agree on one zone. Try moving away from zone borders."
     local function showMapState(available,chosen)
+        frame.expandButton:SetShown(book~=nil and chosen~=nil)
+        frame.trackingMode:SetShown(chosen~=nil)
+        frame.mapBorder:SetShown(chosen~=nil)
         frame.brightness.panel:SetShown(available)
         frame.empty:SetShown(not available)
         frame.emptyGuide:SetShown(not available)
@@ -421,6 +430,13 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
         end
         local playerZone=ns.CreatureLocations.PlayerZone(zones,playerMapID)
         chosen=chosen or playerZone or zones[1]
+        -- An empty page has no minimise button. Restore the detail pane even
+        -- if the previous map was partway through its resize animation.
+        if not chosen and (progress>0 or goal>0) then
+            progress,goal=0,0
+            if frame.expanded then setExpandedLayout(false) end
+            placeMap()
+        end
         zoneKey=chosen and key(chosen)
         visibleKey=tostring(selected)..":"..tostring(zoneKey)..":"..mode()
         local available=drawMap(chosen and chosen.mapID)
@@ -445,9 +461,16 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
         if count>=3 and chosen.data and (not chosen.data.width or not chosen.data.height) then
             frame.status:SetText(status.." • map scale unavailable; dots only")
         end
-        frame.legend:SetText(observations and "Cyan marks where you observed this creature."
-            or "Violet marks credited kills. Approximate positions use your location at the time.")
-        frame.trackingMode:SetText(observations and "Tracking: Observations" or "Tracking: Kills")
+        if observations then
+            frame.legend:SetText("Cyan marks where you observed this creature.")
+        elseif entry and (entry.kills or 0)>0 and not next(entry.killLocations or {}) then
+            frame.legend:SetText("Older kills may lack coordinates. New kills appear in violet when a position is available.")
+        else
+            frame.legend:SetText("Violet marks credited kills. Approximate positions use your location at the time.")
+        end
+        frame.trackingMode.sword:SetDesaturated(observations)
+        for _,disc in ipairs(frame.trackingMode.halo) do disc:SetShown(not observations) end
+        frame.trackingMode.glow:SetShown(not observations)
         layoutZones(chosen,playerZone)
         frame.brightness:Display(journal:GetLocationMapBrightness())
         applyBrightness()
@@ -457,9 +480,7 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
         -- Only the midpoint changes the logical layout and redraws the tiles.
         local expanded=progress>=0.5
         if expanded~=frame.expanded then
-            frame.expanded=expanded
-            if onExpand then onExpand(expanded) end
-            layoutMap()
+            setExpandedLayout(expanded)
             render(true)
             if progress~=goal then return end
         end
@@ -501,7 +522,6 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
         arrow:SetPoint("CENTER");arrow:SetSize(16,16)
         frame.expandButton.arrow=arrow
         if book then book.StyleSelection(frame.expandButton,nil,true) end
-        frame.expandButton:SetShown(book~=nil)
         frame.expandButton:SetScript("OnEnter",function(self)
             if not GameTooltip then return end
             GameTooltip:SetOwner(self,"ANCHOR_TOP")
@@ -509,6 +529,57 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
             GameTooltip:Show()
         end)
         frame.expandButton:SetScript("OnLeave",tipLeave)
+        local tracking=CreateFrame("Button",nil,frame.map)
+        frame.trackingMode=tracking
+        tracking:SetSize(28,24)
+        tracking:SetPoint("RIGHT",frame.expandButton,"LEFT",-2,0)
+        tracking:SetFrameLevel(frame.expandButton:GetFrameLevel())
+        tracking:SetScript("OnClick",function()
+            tipLeave()
+            journal:SetLocationTrackingMode(mode()=="kills" and "observations" or "kills")
+            render(true)
+        end)
+        local swordTexture="Interface\\Cursor\\Attack"
+        tracking.sword=tracking:CreateTexture(nil,"ARTWORK")
+        tracking.sword:SetTexture(swordTexture)
+        tracking.sword:SetPoint("CENTER");tracking.sword:SetSize(22,22)
+        -- Start the fade close to the blade and keep the outer discs faint.
+        tracking.halo={}
+        for i,alpha in ipairs({0.07,0.10,0.12,0.12,0.10,0.07,0.04,0.02}) do
+            local disc=tracking:CreateTexture(nil,"BACKGROUND")
+            local size=10+3*(i-1)
+            disc:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\GatheringDot.png")
+            disc:SetPoint("CENTER",tracking.sword,"CENTER",0,0)
+            disc:SetSize(size,size)
+            -- Stretch along the blade (upper left to lower right) and taper across it.
+            local offset=size*0.13
+            disc:SetVertexOffset(1,-offset, offset)
+            disc:SetVertexOffset(2, offset, offset)
+            disc:SetVertexOffset(3,-offset,-offset)
+            disc:SetVertexOffset(4, offset,-offset)
+            disc:SetBlendMode("ADD")
+            disc:SetVertexColor(1,0.68,0.10,alpha)
+            disc:Hide()
+            tracking.halo[i]=disc
+        end
+        tracking.glow=tracking:CreateTexture(nil,"OVERLAY")
+        tracking.glow:SetTexture(swordTexture)
+        tracking.glow:SetAllPoints(tracking.sword)
+        tracking.glow:SetBlendMode("ADD")
+        tracking.glow:SetVertexColor(1,0.72,0.12,0.55)
+        tracking.glow:Hide()
+        tracking:SetScript("OnEnter",function(self)
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(self,"ANCHOR_TOP")
+            GameTooltip:SetText(mode()=="kills" and "Showing kill locations" or "Showing observations")
+            GameTooltip:AddLine(mode()=="kills" and "Click to show observations in cyan."
+                or "Click to show credited kills in violet.",1,1,1,true)
+            GameTooltip:AddLine("Each creature can add one observation while out of combat. Once seen fighting, it stays excluded while remembered, even on its way home.",1,1,1,true)
+            GameTooltip:AddLine("Kill locations are saved in either view. Approximate markers use your position at the time of the kill.",1,1,1,true)
+            GameTooltip:Show()
+        end)
+        tracking:SetScript("OnLeave",tipLeave)
+        tracking:SetScript("OnHide",tipLeave)
         frame.zoneButtons={}
         frame.zoneScroll=CreateFrame("ScrollFrame",nil,frame,"UIPanelScrollFrameTemplate")
         frame.zoneScroll:SetSize(190,130)
@@ -549,28 +620,6 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
         frame.brightnessValue=frame.brightness.valueLabel
         frame.brightness.panel:ClearAllPoints()
         frame.brightness.panel:SetPoint("TOPLEFT",area or frame,"BOTTOMLEFT",0,-4)
-        frame.trackingMode=CreateFrame("Button",nil,frame,"UIPanelButtonTemplate"); if ns.TextSize then ns.TextSize:StyleControl(frame.trackingMode) end
-        frame.trackingMode:SetSize(208,24)
-        if book and book.combatLogButton then
-            frame.trackingMode:SetPoint("RIGHT",book.combatLogButton,"LEFT",-8,0)
-        else
-            frame.trackingMode:SetPoint("TOPRIGHT",frame,"BOTTOMRIGHT",0,-2)
-        end
-        frame.trackingMode:SetScript("OnClick",function()
-            tipLeave()
-            journal:SetLocationTrackingMode(mode()=="kills" and "observations" or "kills")
-            render(true)
-        end)
-        frame.trackingMode:SetScript("OnEnter",function(self)
-            if GameTooltip then
-                GameTooltip:SetOwner(self,"ANCHOR_TOP")
-                GameTooltip:SetText("Location tracking")
-                GameTooltip:AddLine("Switch between historical kills in violet and observations in cyan. Each individual can add one observation while out of combat. If seen fighting, it stays excluded while remembered, even on its way home.",1,1,1,true)
-                GameTooltip:Show()
-            end
-        end)
-        frame.trackingMode:SetScript("OnLeave",tipLeave)
-        frame.trackingMode:SetScript("OnHide",tipLeave)
         frame:SetScript("OnHide",function() canvas.drag=nil;tipLeave() end)
         local elapsed,playerElapsed=0,0
         frame:SetScript("OnUpdate",function(_,dt)
@@ -600,9 +649,6 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
         progress=goal
         resize()
     end
-    local function defaultTrackingMode(id)
-        journal:SetLocationTrackingMode(ns.CreatureLocations.DefaultTrackingMode(journal.entries[id]))
-    end
     function controller:SetCreature(id)
         if selected~=id then
             zoneKey,browsedZone=nil,nil
@@ -610,7 +656,6 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
                 frame.zoneScroll:SetVerticalScroll(0)
                 frame.lastZoneKey=nil
             end
-            defaultTrackingMode(id)
         end
         selected=id;render()
     end
@@ -621,16 +666,11 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
     end
     function controller:IsShown() return frame and frame:IsShown() or false end
     function controller:Open(id,locationMap)
-        build();self:SetCreature(id)
+        build()
+        self:SetCreature(id)
         if locationMap then
             -- Keep the Atlas map even if this entry only has a zone name.
             browsedZone=locationMap;zoneKey=key(locationMap)
-            local entry=journal.entries[id]
-            local layer=ns.CreatureLocations.DefaultTrackingMode(entry,locationMap.mapID,"observations")
-            if not ns.CreatureLocations.MapData(entry,locationMap.mapID,layer) then layer="observations" end
-            journal:SetLocationTrackingMode(layer)
-        else
-            defaultTrackingMode(id)
         end
         frame:Show();render(true)
     end

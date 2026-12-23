@@ -9,7 +9,7 @@ report.LORE_VERSION,report.MAX_LORE_BYTES=2,8192
 local schools = { Arcane=true, Fire=true, Frost=true, Holy=true, Nature=true, Shadow=true }
 local behaviours = { Melee=true, Ranged=true, Caster=true,
     ["Flees at low health"]=true, ["Calls allies"]=true, Patrols=true, Summons=true,
-    Heals=true, Enrages=true, Stealths=true }
+    Heals=true, Enrages=true, Stealths=true, Interrupts=true }
 function report.Public(value) return not (issecretvalue and issecretvalue(value)) end
 function report.Text(value, limit)
     return report.Public(value) and type(value)=="string" and #value>0 and #value<=limit

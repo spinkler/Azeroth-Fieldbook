@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.57.2 - 2026-12-23
+
+- Added **Interrupts** under **Behaviour → Traits**. Mark it manually to include it in creature summaries, tooltips and shared reports.
+- Bestiary **Locations** defaults to cyan observations. Click the floating sword beside the expand arrow to show credited kills in violet. A soft oval glow follows the selected sword's blade. Each character keeps their choice across pages and creatures.
+- Restored location recording for new credited kills in either view, including on locked entries. When WoW hides the creature's position, an approximate marker shows where you stood. Older kills without saved coordinates cannot be mapped.
+- Delayed kill credit keeps the original position when you walk to a corpse. Map checks guard against placing a marker in the wrong zone. Tooltips, help and location diagnostics now distinguish observations from kill positions.
+- When no locations are recorded, the Bestiary hides the map border, expand arrow and sword. An expanded map closes back to the compact view so the model and loot remain accessible.
+- Raised the gold line on the selected Bestiary tab by two pixels and extended it one pixel at each end to cover the lower corners.
+- Pulled the Bestiary camera back for four classic centaur models to leave room for their heads and hooves. Other models retain their usual framing.
+- Updated the guide and regression tests for location recording, map controls, tab layout, camera framing and shared behaviour traits.
+
 ## v0.57.1 - 2026-12-23
 
 - `/fieldbook debug locations` lists active nameplates and soft targets, their last recording decisions and the source of the most recent saved point. Run the command again to refresh the snapshot.

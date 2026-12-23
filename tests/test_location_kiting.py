@@ -237,14 +237,14 @@ class LocationKitingTests(unittest.TestCase):
             assert(count(observations().points)==2)
         ''')
 
-    def test_combat_only_encounter_keeps_kill_credit_without_a_location(self):
+    def test_combat_only_encounter_adds_a_kill_point_without_an_observation(self):
         lua = prototype_client()
         lua.execute('''
             units.target.combat=true;fire('PLAYER_TARGET_CHANGED')
             local guid=units.target.guid
             fire('PARTY_KILL',UnitGUID('player'),guid)
             units.target.dead=true;fire('UNIT_DIED',guid);captureTick()
-            assert(entry().kills==1 and points()==1 and not entry().killLocations)
+            assert(entry().kills==1 and points()==1 and entry().killLocations[37].points[1+4000*10001+5000])
             assert(not observations() and not next(entry().locations))
         ''')
 
