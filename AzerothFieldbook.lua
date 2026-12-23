@@ -240,21 +240,21 @@ local function factionQuestObjective(unit, guid, knownQuest, trace)
     return knownQuest or (ok and positiveID(questID) and questID or nil)
 end
 
-local function watchedEnemy(unit, explicit, sourceGUID, trace)
+local function watchedEnemy(unit, explicit, sourceGUID, trace, nearby)
     if not publicString(unit) then return nil, "Unit token unavailable/restricted." end
     -- Effect sources and manual portrait snapshots supply an exact, public GUID.
-    -- Keep ordinary target/mouseover discovery limits unchanged.
     local effectSource = publicString(sourceGUID)
-    -- Deliberately exclude focus, bosses, group targets and background nameplates.
-    if not effectSource and unit ~= "target" and unit ~= "mouseover" then return nil, "Not target/mouseover." end
-    if not effectSource and unit == "mouseover" and not explicit then
+    -- Only location recording accepts soft targets and ordinary nameplates.
+    local passive=nearby and ns.CreatureLocations and ns.CreatureLocations.IsNearbyUnit(unit)
+    if not effectSource and not passive and unit ~= "target" and unit ~= "mouseover" then return nil, "Not target/mouseover." end
+    if not effectSource and (passive or unit == "mouseover" and not explicit) then
         -- Taxi flights do not necessarily report IsFlying. Explicit targets
         -- remain observable from either kind of flight.
         for _, flight in ipairs({{UnitOnTaxi, "player"}, {IsFlying}}) do
             if type(flight[1]) == "function" then
                 local ok, value = pcall(flight[1], flight[2])
                 if not ok or not public(value) or value ~= false then
-                    return nil, "Mouseover discovery excluded while flying or flight state unavailable."
+                    return nil, "Passive discovery excluded while flying or flight state unavailable."
                 end
             end
         end
@@ -284,7 +284,7 @@ local function watchedEnemy(unit, explicit, sourceGUID, trace)
         questObjective, service = factionQuestObjective(unit, identityGUID, journal and journal:GetFactionQuestObjective(id), trace)
         local same, guid = pcall(UnitGUID, unit)
         if not same or not publicString(guid) or guid ~= identityGUID then return nil, "Faction NPC identity changed/unavailable." end
-        if journal then journal:MarkFactionAffiliation(id, affiliation, questObjective, service) end
+        if journal and not passive then journal:MarkFactionAffiliation(id, affiliation, questObjective, service) end
         if service then return nil, "Faction civilian/service NPC excluded." end
         if not questObjective and not (journal and journal:IsFactionEnemyException(id)) then
             return nil, "Alliance/Horde-affiliated NPC excluded; no verified kill objective."
@@ -983,13 +983,79 @@ local function watchedAlias(unit)
     end
 end
 
+-- Only retain ordinary nameplate tokens supplied by WoW. Recheck a few per
+-- scan so walking into range works without a second NAME_PLATE_UNIT_ADDED.
+local plates,plateDue,plateIndex={},{},1
+local function trackPlate(unit,added)
+    local L=ns.CreatureLocations
+    if not L or not L.IsNameplate(unit) then return end
+    if added then
+        if not plateDue[unit] then plates[#plates+1]=unit end
+        plateDue[unit]=0
+    elseif plateDue[unit] then
+        plateDue[unit]=nil
+        if journal then journal.nearbyChecks[unit]=nil end
+        for i,token in ipairs(plates) do
+            if token==unit then table.remove(plates,i);break end
+        end
+    end
+end
+-- Soft targets can be available even when no nameplate was added. Read the
+-- live token, never the event's potentially restricted old/new GUIDs.
+local softDue={softenemy=0,softinteract=0}
+function ns.GetNearbyLocationSources()
+    local paused
+    if bestiaryPaused() then paused="Bestiary disabled"
+    elseif afterWipeHold then paused="waiting for a target or mouseover after reset"
+    elseif not ns.CreatureLocations.prototypeEnabled then paused="location recording off" end
+    return plates,paused
+end
+local function observeNearby()
+    if afterWipeHold or not journal or not ns.CreatureLocations or not ns.CreatureLocations.prototypeEnabled then return end
+    local at,budget=GetTime(),4
+    for unit,due in pairs(softDue) do
+        if at>=due then
+            softDue[unit]=at+1
+            journal:ObserveNearbyUnit(unit)
+        end
+    end
+    for _=1,#plates do
+        if plateIndex>#plates then plateIndex=1 end
+        local unit=plates[plateIndex]
+        plateIndex=plateIndex+1
+        if at>=plateDue[unit] then
+            plateDue[unit]=at+1
+            journal:ObserveNearbyUnit(unit)
+            budget=budget-1
+            if budget==0 then break end
+        end
+    end
+end
+
 frame:SetScript("OnEvent", function(_, event, ...)
     local unit, castGUID, spellID, sentSpellID = ...
     if event == "ADDON_LOADED" then
         if unit == addonName then initialize() end
         return
     end
+    if event=="NAME_PLATE_UNIT_ADDED" or event=="NAME_PLATE_UNIT_REMOVED" then
+        trackPlate(unit,event=="NAME_PLATE_UNIT_ADDED")
+        return
+    elseif event=="PLAYER_LEAVING_WORLD" then
+        plates,plateDue,plateIndex={},{},1
+        softDue.softenemy,softDue.softinteract=0,0
+        if journal then journal.nearbyChecks={} end
+        return
+    end
     if not db or bestiaryPaused() then return end
+    if event=="PLAYER_SOFT_ENEMY_CHANGED" or event=="PLAYER_SOFT_INTERACT_CHANGED" then
+        if journal and not afterWipeHold then
+            local token=event=="PLAYER_SOFT_ENEMY_CHANGED" and "softenemy" or "softinteract"
+            softDue[token]=GetTime()+1
+            journal:ObserveNearbyUnit(token)
+        end
+        return
+    end
     if ns.BestiaryCombatLog and (event == "DAMAGE_METER_RESET" or event == "PLAYER_ENTERING_WORLD" and unit == true) then
         ns.BestiaryCombatLog:RetainMeterSessions({})
     end
@@ -1096,9 +1162,12 @@ frame:SetScript("OnUpdate", function(_, elapsed)
     elapsedSinceScan = 0
     observeCurrent("target")
     observeCurrent("mouseover")
+    observeNearby()
 end)
 
 for _, event in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT",
+    "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_LEAVING_WORLD",
+    "PLAYER_SOFT_ENEMY_CHANGED", "PLAYER_SOFT_INTERACT_CHANGED",
     "UNIT_HEALTH", "UNIT_AURA", "CHAT_MSG_MONSTER_EMOTE",
     "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_EMPOWER_START",
     "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_SUCCEEDED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD",
@@ -1178,7 +1247,7 @@ SlashCmdList.AZEROTHFIELDBOOK = function(message)
         L.SetPrototypeEnabled(command=="debug locations on")
         say(L.prototypeEnabled and "Nearby creature locations on. Each individual can qualify once within 40 yards with matching zone samples. Creatures seen fighting stay excluded while remembered."
             or "Nearby creature locations paused until /reload. Saved locations are retained.")
-        say("/fieldbook debug locations shows combat, repeat, range and zone checks.")
+        say("/fieldbook debug locations shows nearby creatures, recording decisions, range checks and zone samples.")
     elseif command == "debug locations zone" or command == "debug locations continent" then
         local L=ns.CreatureLocations
         if not L then say("Location module unavailable; reload the UI.");return end
@@ -1228,7 +1297,7 @@ SlashCmdList.AZEROTHFIELDBOOK = function(message)
     elseif command == "debug ?" then
         say("/fieldbook debug opens a copyable diagnostic report; /fieldbook debug on | off toggles cast ID diagnostic text.")
         say("/fieldbook debug kills on | off controls the temporary kill evidence recorder; /fieldbook debug kills opens its report.")
-        say("/fieldbook debug locations opens nearby-map/range checks; append on | off for temporary observation recording, or zone | continent to compare lookup maps.")
+        say("/fieldbook debug locations shows nameplates, soft targets and recording decisions. Append on | off to control recording or zone | continent to compare lookup maps.")
     elseif command == "debug" then
         local lines = {}
         local function say(line)

@@ -22,7 +22,7 @@ local presented, lingering = false, false
 local restrictedID=false
 function display:RefreshRestrictedColour()
     if not idText then return end
-    if settings and settings.highlightRestrictedData and restrictedID then idText:SetTextColor(1,0.4,0.7)
+    if settings and settings.highlightRestrictedData ~= false and restrictedID then idText:SetTextColor(1,0.4,0.7)
     else idText:SetTextColor(1,1,1) end
 end
 local dismissed = false

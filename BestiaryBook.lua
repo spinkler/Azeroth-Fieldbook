@@ -382,6 +382,7 @@ end
 local function readLootItem(id)
     local getInfo=C_Item and C_Item.GetItemInfo or GetItemInfo
     local info=type(getInfo)=="function" and {pcall(getInfo,id)} or {}
+    local name=itemInfoField(info,2)
     local quality=itemInfoField(info,4)
     local classID,subclassID=itemInfoField(info,13),itemInfoField(info,14)
     if classID==nil or subclassID==nil then
@@ -392,11 +393,21 @@ local function readLootItem(id)
         end
     end
     return {
-        text=itemInfoField(info,3) or itemInfoField(info,2) or ("Item "..id),
+        text=itemInfoField(info,3) or name or ("Item "..id),
+        sortName=type(name)=="string" and name~="" and name:lower() or nil,
         icon=itemInfoField(info,11) or "Interface\\Icons\\INV_Misc_QuestionMark",
         quality=type(quality)=="number" and quality>=0 and quality<=5 and quality or -1,
         skinning=classID==7 and subclassID==6,
     }
+end
+
+local function lootSortValue(field,id,item,info)
+    if field=="rarity" then return info.quality>=0 and info.quality or nil end
+    if field=="name" then return info.sortName end
+    if field=="count" then return item.quantity end
+    -- Every row has the same sample count. Compare unrounded rates by numerator.
+    if field=="chance" then return item.drops end
+    return id
 end
 
 -- The portrait and drops share one fixed row. Tabs sit between that row and
@@ -413,11 +424,16 @@ function ns.CreateBestiaryBook(journal,shell)
     local book,selected,offset=nil,nil,0
     local creaturePageSize = 18
     local creatureRows, creatureRowsRevision, creatureCount = {}, nil, 0
+    local function hideLootMenus()
+        book.lootFilterMenu:Hide()
+        book.lootSortMenu:Hide()
+    end
     local creatureNotes = ns.CreateCreatureNotesWindow and ns.CreateCreatureNotesWindow(journal,shell)
     local creatureLocations = ns.CreateCreatureLocationsWindow and ns.CreateCreatureLocationsWindow(journal,
         function() return book.dataArea,book,dataTop-portraitTop end,
         function(expanded)
-            if expanded then book.lootFilterMenu:Hide() end
+            if expanded then hideLootMenus() end
+            book.model:EnableMouse(not expanded)
             book.detail:SetShown(not expanded and journal.entries[selected]~=nil)
         end)
     local sharingWindow = journal.sharing and ns.CreateSharingWindow and ns.CreateSharingWindow(journal,journal.sharing,function() return shell:GetFrame() end)
@@ -739,7 +755,12 @@ function ns.CreateBestiaryBook(journal,shell)
     local function onLootChanged(id,pocket,newItems)
         if id==selected then
             lootPanel.dirty=true
-            if newItems and pocket==(book.pickpocketMode==true) then lootPanel.layoutDirty=true end
+            if pocket==(book.pickpocketMode==true) then
+                local field=journal:GetLootSort()
+                if newItems or (lootPanel.rowCount>1 and (field=="count" or field=="chance")) then
+                    lootPanel.layoutDirty=true
+                end
+            end
         end
         if pocket or not newItems or lootSearch.query=="" then return end
         for _,itemID in ipairs(newItems) do
@@ -797,6 +818,7 @@ function ns.CreateBestiaryBook(journal,shell)
     local function choose(id,clearBlockingFilters,initialTab)
         if journal:IsFactionAffiliated(id) then id=nil end
         if id~=selected then
+            hideLootMenus()
             book.lootScroll:SetVerticalScroll(0)
             book.damageScroll:SetVerticalScroll(0)
         end
@@ -986,7 +1008,8 @@ function ns.CreateBestiaryBook(journal,shell)
         local loot=e and (book.pickpocketMode and e.pickpocketLoot or e.loot)
         local hasLoot=loot and next(loot.items or {})~=nil and showControls
         book.lootFilter:SetShown(hasLoot==true)
-        if not hasLoot then book.lootFilterMenu:Hide() end
+        book.lootSortButton:SetShown(hasLoot==true)
+        if not hasLoot then hideLootMenus() end
         return loot
     end
     local function fitScroll(scroll,child,height)
@@ -1015,6 +1038,9 @@ function ns.CreateBestiaryBook(journal,shell)
             typeButton:SetEnabled(name == "All creatures" or available[name] == true)
             typeButton:SetSelected(selectedType)
         end
+        local hideIndex=journal:GetHideBestiaryIndex()
+        if hideIndex then indexOpen,initial=false,nil end
+        book.indexButton:SetShown(not hideIndex)
         book.indexButton:SetSelected(indexOpen)
         for location in pairs(locationFilters) do
             if not observedLocations[location] then locationFilters[location] = nil end
@@ -1225,7 +1251,7 @@ function ns.CreateBestiaryBook(journal,shell)
             local territory=journal.GetLocationTerritory and journal:GetLocationTerritory(location)
             if territory then locations[i]=colorText(location,territoryColors[territory] or NORMAL_FONT_COLOR) end
             local suffix=""
-            if location~=filteredZone and (#locations>1 or e.levelsByZone) then
+            if #locations>1 and location~=filteredZone then
                 suffix=" ("..zoneLevelText(e,location)..")"
             end
             locations[i]="|Hafbzone:"..i.."|h"..locations[i]..suffix.."|h"
@@ -1469,17 +1495,26 @@ function ns.CreateBestiaryBook(journal,shell)
         for _,row in ipairs(book.lootRows) do row:Hide() end
         if book.skinningHeading then book.skinningHeading:Hide() end
         book.noLoot:SetText(book.pickpocketMode and "No pickpocket items observed yet." or "No item drops observed yet.")
+        local field,descending=journal:GetLootSort()
         local itemIDs={}
-        for id in pairs(displayedLoot and displayedLoot.items or {}) do
+        for id,item in pairs(displayedLoot and displayedLoot.items or {}) do
             local info=lootPanel.items[id]
             if not info then info=readLootItem(id);lootPanel.items[id]=info end
-            if not book.lootQualityHidden or not book.lootQualityHidden[info.quality] then itemIDs[#itemIDs+1]=id end
+            if not book.lootQualityHidden[info.quality] then
+                info.sortValue=lootSortValue(field,id,item,info)
+                itemIDs[#itemIDs+1]=id
+            end
         end
         if next(displayedLoot and displayedLoot.items or {}) and #itemIDs==0 then book.noLoot:SetText("No drops match the quality filter.") end
         table.sort(itemIDs,function(a,b)
-            local aLeather,bLeather=lootPanel.items[a].skinning,lootPanel.items[b].skinning
-            if aLeather~=bLeather then return not aLeather end
-            return a<b
+            local left,right=lootPanel.items[a],lootPanel.items[b]
+            if not book.pickpocketMode and left.skinning~=right.skinning then return not left.skinning end
+            local x,y=left.sortValue,right.sortValue
+            if x==y then return a<b end
+            -- Missing item metadata stays last until GET_ITEM_INFO_RECEIVED.
+            if x==nil or y==nil then return x~=nil end
+            if descending then return x>y end
+            return x<y
         end)
         for i,id in ipairs(itemIDs) do
             local info=lootPanel.items[id]
@@ -1557,6 +1592,53 @@ function ns.CreateBestiaryBook(journal,shell)
             else lootSearchElapsed=0 end
         end)
     end
+    local function sortButton(parent,x,y,size,tip,onClick)
+        local control=button(parent,"",x,y,size,onClick)
+        control:SetSize(size,size)
+        for row=0,4 do
+            local stroke=control:CreateTexture(nil,"OVERLAY")
+            stroke:SetSize(9-row*2,1);stroke:SetPoint("CENTER",0,2-row)
+            stroke:SetColorTexture(1,0.82,0.14,1)
+        end
+        control:SetScript("OnEnter",function(self)
+            if GameTooltip then GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(tip);GameTooltip:Show() end
+        end)
+        control:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+        return control
+    end
+    local function buildSortMenu(parent,fields,getSort,applySort,strata)
+        local menu=CreateFrame("Frame",nil,parent,"BackdropTemplate")
+        if strata then menu:SetFrameStrata(strata) end
+        local orderTop=37+#fields*27
+        menu:SetSize(184,orderTop+91);menu:SetClampedToScreen(true);menu:EnableMouse(true)
+        menu:SetFrameLevel(parent:GetFrameLevel()+(strata and 1 or 30))
+        menu:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12})
+        menu:SetBackdropColor(0.08,0.055,0.025,1)
+        menu:SetBackdropBorderColor(0.45,0.30,0.13,1)
+        local choices={}
+        function menu:Refresh()
+            local field,descending=getSort(journal)
+            for _,choice in ipairs(choices) do
+                choice.control:SetSelected(choice.field==field or (choice.field==nil and choice.descending==descending))
+            end
+        end
+        local function addChoice(title,y,field,descending)
+            local control=button(menu,title,12,-y,160,function()
+                local current,order=getSort(journal)
+                if field then applySort(field,order) else applySort(current,descending) end
+                menu:Refresh()
+            end)
+            if strata then control:SetFrameStrata(strata) end
+            styleSelection(control)
+            choices[#choices+1]={control=control,field=field,descending=descending}
+        end
+        label(menu,"Sorting by",12,-12,160,"GameFontNormal"):SetTextColor(1,0.82,0.14)
+        for i,choice in ipairs(fields) do addChoice(choice[2],32+(i-1)*27,choice[1]) end
+        label(menu,"Order",12,-orderTop,160,"GameFontNormal"):SetTextColor(1,0.82,0.14)
+        addChoice("Ascending",orderTop+20,nil,false)
+        addChoice("Descending",orderTop+47,nil,true)
+        return menu,choices
+    end
     local function buildIndex()
         -- Rebuild from retained sources/layout with tests/composite_bestiary_art.py.
         local collage=book:CreateTexture(nil,"BACKGROUND",nil,3)
@@ -1601,54 +1683,15 @@ function ns.CreateBestiaryBook(journal,shell)
         sortDismiss:SetScript("OnShow",function(self) self:SetScale(shell:GetFrame():GetScale());self:Raise() end)
         sortDismiss:EnableMouse(true)
         sortDismiss:SetScript("OnClick",function(self) self:Hide() end)
-        local sortMenu=CreateFrame("Frame",nil,sortDismiss,"BackdropTemplate")
-        sortMenu:SetFrameStrata("FULLSCREEN_DIALOG")
-        sortMenu:SetSize(184,263);sortMenu:SetClampedToScreen(true);sortMenu:EnableMouse(true)
-        sortMenu:SetFrameLevel(sortDismiss:GetFrameLevel()+1)
-        sortMenu:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12})
-        sortMenu:SetBackdropColor(0.08,0.055,0.025,1)
-        sortMenu:SetBackdropBorderColor(0.45,0.30,0.13,1)
-        label(sortMenu,"Sorting by",12,-12,160,"GameFontNormal"):SetTextColor(1,0.82,0.14)
-        local sortChoices={}
-        local function refreshSortChoices()
-            local field,descending=journal:GetListSort()
-            for _,choice in ipairs(sortChoices) do
-                choice.control:SetSelected(choice.field and choice.field==field or (choice.field==nil and choice.descending==descending))
-            end
-        end
-        for i,choice in ipairs({{"name","Name"},{"kills","Kills"},{"maxLevel","Max Level"},{"minLevel","Min Level"},{"firstEncountered","First Encountered"}}) do
-            local field=choice[1]
-            local control=button(sortMenu,choice[2],12,-32-(i-1)*27,160,function()
-                local _,descending=journal:GetListSort()
-                journal:SetListSort(field,descending);offset=0;refresh();refreshSortChoices()
-            end)
-            control:SetFrameStrata("FULLSCREEN_DIALOG")
-            styleSelection(control);sortChoices[#sortChoices+1]={control=control,field=field}
-        end
-        label(sortMenu,"Order",12,-172,160,"GameFontNormal"):SetTextColor(1,0.82,0.14)
-        for i,title in ipairs({"Ascending","Descending"}) do
-            local descending=i==2
-            local control=button(sortMenu,title,12,-192-(i-1)*27,160,function()
-                local field=journal:GetListSort()
-                journal:SetListSort(field,descending);offset=0;refresh();refreshSortChoices()
-            end)
-            control:SetFrameStrata("FULLSCREEN_DIALOG")
-            styleSelection(control);sortChoices[#sortChoices+1]={control=control,descending=descending}
-        end
-        book.sortButton=button(book,"",270,-110,22,function()
+        local sortMenu,sortChoices=buildSortMenu(sortDismiss,{
+            {"name","Name"},{"kills","Kills"},{"maxLevel","Max Level"},{"minLevel","Min Level"},{"firstEncountered","First Encountered"},
+        },journal.GetListSort,function(field,descending)
+            journal:SetListSort(field,descending);offset=0;refresh()
+        end,"FULLSCREEN_DIALOG")
+        book.sortButton=sortButton(book,270,-110,22,"Sort",function()
             if book.listFilterMenu then book.listFilterMenu:Hide() end
-            book.search:ClearFocus();refreshSortChoices();sortDismiss:SetShown(not sortDismiss:IsShown())
+            book.search:ClearFocus();sortMenu:Refresh();sortDismiss:SetShown(not sortDismiss:IsShown())
         end)
-        book.sortButton:SetSize(22,22)
-        for row=0,4 do
-            local stroke=book.sortButton:CreateTexture(nil,"OVERLAY")
-            stroke:SetSize(9-row*2,1);stroke:SetPoint("CENTER",0,2-row)
-            stroke:SetColorTexture(1,0.82,0.14,1)
-        end
-        book.sortButton:SetScript("OnEnter",function(self)
-            if GameTooltip then GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText("Sort");GameTooltip:Show() end
-        end)
-        book.sortButton:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
         sortMenu:SetPoint("TOPLEFT",book.sortButton,"BOTTOMLEFT",0,0)
         book.sortMenu,book.sortChoices=sortDismiss,sortChoices
         sortDismiss:Hide()
@@ -1805,6 +1848,8 @@ function ns.CreateBestiaryBook(journal,shell)
         ns.StyleScrollBarTrack(book.creatureScrollBar,0.3)
         book.creatureScrollBar:SetMinMaxValues(0,0)
         book.creatureScrollBar:SetValueStep(1)
+        -- Arrow clicks use row offsets here, not the template's pixel distance.
+        book.creatureScrollBar.scrollStep=creaturePageSize-1
         book.creatureScrollBar:SetObeyStepOnDrag(true)
         book.creatureScrollBar:SetScript("OnValueChanged",function(_,value)
             scrollCreatureRows(math.floor(value+0.5))
@@ -2060,10 +2105,12 @@ function ns.CreateBestiaryBook(journal,shell)
         book.dataArea:SetSize(593,684-dataTop)
         book.modelBorder=CreateFrame("Frame",nil,detail,"BackdropTemplate")
         book.modelBorder:SetPoint("TOPLEFT",344,-portraitTop); book.modelBorder:SetSize(227,portraitHeight)
-        book.modelBorder:SetBackdrop({bgFile="Interface\\Tooltips\\UI-Tooltip-Background",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=8,insets={left=2,right=2,top=2,bottom=2}})
-        book.modelBorder:SetBackdropColor(0.045,0.032,0.018,0.88)
-        book.modelBorder:SetBackdropBorderColor(0.37,0.25,0.11,0.90)
-        book.model = CreateFrame("PlayerModel", nil, detail)
+        ui.StylePreviewBorder(book.modelBorder,true)
+        -- Hiding detail stops native model updates needed by the header portrait.
+        -- A sibling layer follows its layout and fades independently of load state.
+        book.modelLayer=CreateFrame("Frame",nil,page)
+        book.modelLayer:SetAllPoints(detail)
+        book.model = CreateFrame("PlayerModel", nil, book.modelLayer)
         book.modelAnimations = ns.CreateBestiaryAnimations and ns.CreateBestiaryAnimations(book.model)
         book.model:SetPoint("TOPLEFT",346,-portraitTop-2); book.model:SetSize(223, portraitHeight-4)
         book.model:SetPortraitZoom(0); book.model:SetCamDistanceScale(1.25)
@@ -2123,6 +2170,7 @@ function ns.CreateBestiaryBook(journal,shell)
                 local interval=book.modelAttempts<4 and 0.5 or 5
                 if book.modelRetryElapsed>=interval then requestModel() end
             end
+            if not detail:IsShown() then return end
             if rotating then
                 local x=cursorX()
                 if x and lastCursorX then
@@ -2136,10 +2184,12 @@ function ns.CreateBestiaryBook(journal,shell)
                     not book.modelPending and modelEligible(book.modelEntryID) and self:IsVisible(),rotating)
             end
         end)
-        book.model:SetScript("OnHide", function()
+        local function stopModelInteraction()
             rotating=false; lastCursorX=nil
             if book.modelAnimations then book.modelAnimations:Reset() end
-        end)
+        end
+        book.model:SetScript("OnHide",stopModelInteraction)
+        detail:SetScript("OnHide",stopModelInteraction)
         book.modelCaption = label(book.modelBorder, "", 8, -portraitHeight/2+8, 211, "GameFontHighlightSmall")
         book.modelCaption:SetJustifyH("CENTER")
         book.model:SetScript("OnModelLoaded", function(self,...)
@@ -2244,15 +2294,41 @@ function ns.CreateBestiaryBook(journal,shell)
         book.lootBorder:SetBackdrop({bgFile="Interface\\Tooltips\\UI-Tooltip-Background",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12,insets={left=2,right=2,top=2,bottom=2}})
         book.lootBorder:SetBackdropColor(0.045,0.032,0.018,0.88)
         book.lootBorder:SetBackdropBorderColor(0.36,0.23,0.10,0.48)
-        local lootHeading = label(book.lootBorder, "Loot", 13, -9, 311)
+        local lootHeading = label(book.lootBorder, "Loot", 13, -9, 268)
         book.lootHeading=lootHeading
-        lootHeading:SetWidth(296);lootHeading:SetWordWrap(false)
+        lootHeading:SetWordWrap(false)
+        local function updateLootList()
+            book.lootScroll:SetVerticalScroll(0)
+            refreshLootPanel(refreshLootControls(journal.entries[selected]))
+        end
+        local sort=sortButton(book.lootBorder,0,0,24,"Sort loot\nCount uses total items. Drop chance uses the observed percentage.",function()
+            book.lootFilterMenu:Hide()
+            local menu=book.lootSortMenu
+            menu:Refresh()
+            menu:SetShown(not menu:IsShown())
+        end)
+        book.lootSortButton=sort
+        styleSelection(sort,nil,true)
+        book.lootSortMenu,book.lootSortChoices=buildSortMenu(sort,{
+            {"rarity","Rarity"},{"chance","Drop chance"},{"name","Name"},{"count","Count"},{"itemID","Item ID"},
+        },journal.GetLootSort,function(field,descending)
+            journal:SetLootSort(field,descending)
+            updateLootList()
+        end)
+        local sortMenu=book.lootSortMenu
+        sortMenu:SetPoint("TOPRIGHT",sort,"BOTTOMRIGHT",0,-2)
+        ui.DismissOnOutsideClick(sortMenu,sort)
+        sortMenu:SetScript("OnShow",function() sort:SetSelected(true) end)
+        sortMenu:SetScript("OnHide",function() sort:SetSelected(false) end)
+        sortMenu:Hide()
+        sort:HookScript("OnHide",function() sortMenu:Hide() end)
         book.lootQualityHidden={}
         book.lootFilter=ui.FilterButton(book.lootBorder,0,0,function()
+            sortMenu:Hide()
             book.lootFilterMenu:SetShown(not book.lootFilterMenu:IsShown())
         end)
         local filter=book.lootFilter
-        filter:ClearAllPoints();filter:SetPoint("TOPRIGHT",-6,-4);filter:SetSize(24,24)
+        filter:ClearAllPoints();filter:SetPoint("RIGHT",sort,"LEFT",-4,0);filter:SetSize(24,24)
         filter:SetScript("OnEnter",function(self)
             GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText("Filter loot quality\nRight-click to reset filters.");GameTooltip:Show()
         end)
@@ -2268,8 +2344,7 @@ function ns.CreateBestiaryBook(journal,shell)
         local qualityColors={{0.62,0.62,0.62},{1,1,1},{0.12,1,0},{0,0.44,0.87},{0.64,0.21,0.93},{1,0.5,0}}
         local function updateFilter()
             filter:SetSelected(next(book.lootQualityHidden)~=nil or qualityMenu:IsShown())
-            book.lootScroll:SetVerticalScroll(0)
-            refreshLootPanel(refreshLootControls(journal.entries[selected]))
+            updateLootList()
         end
         filter.ResetFilters=function()
             book.lootQualityHidden={};for _,check in ipairs(checks) do check:SetChecked(true) end
@@ -2349,28 +2424,29 @@ function ns.CreateBestiaryBook(journal,shell)
             local thumb=bar.GetThumbTexture and bar:GetThumbTexture()
             if thumb and type(thumb)~="function" then thumb:SetSize(width,width) end
         end
-        local function layoutLootFilter()
+        local function layoutLootHeader()
             local scrolling=book.lootScrollBar and book.lootScrollBar:IsShown()
-            filter:ClearAllPoints()
-            filter:SetPoint("TOPRIGHT",book.lootBorder,"TOPRIGHT",scrolling and -26 or -6,-4)
-            lootHeading:SetWidth(scrolling and 276 or 296)
+            sort:ClearAllPoints()
+            sort:SetPoint("TOPRIGHT",book.lootBorder,"TOPRIGHT",scrolling and -26 or -6,-4)
+            lootHeading:SetWidth(scrolling and 248 or 268)
         end
         local refreshLootScrollBar=lootScroll.RefreshScrollBar
         function lootScroll:RefreshScrollBar()
             refreshLootScrollBar(self)
-            layoutLootFilter()
+            layoutLootHeader()
         end
         if book.lootScrollBar then
-            book.lootScrollBar:HookScript("OnShow",layoutLootFilter)
-            book.lootScrollBar:HookScript("OnHide",layoutLootFilter)
+            book.lootScrollBar:HookScript("OnShow",layoutLootHeader)
+            book.lootScrollBar:HookScript("OnHide",layoutLootHeader)
         end
-        layoutLootFilter()
+        layoutLootHeader()
         book.lootRows={}
         book.noLoot=label(book.lootChild,"No item drops observed yet.",3,-3,281,"GameFontHighlightSmall")
         book.noLoot:SetTextColor(0.55,0.58,0.58)
     end
     local function build(content)
         book=content
+        book.StyleSelection=styleSelection
         book.dataTab="abilities"
         local filterMenu,deleteForm,sortDismiss=buildIndex()
         buildPortrait()
@@ -2776,10 +2852,9 @@ function ns.CreateBestiaryBook(journal,shell)
             local schoolName,schoolColor=school.name,school.color
             local column=(i-1)%2
             local row=math.floor((i-1)/2)
-            local control=button(offensePicker,"",8+column*294,-72-row*68,283,function()
-                local entry=selected and journal.entries[selected]
-                local enabled=entry and type(entry.offenses)=="table" and entry.offenses[schoolName] == true
-                journal:SetOffense(selected,schoolName,not enabled)
+            local control
+            control=button(offensePicker,"",8+column*294,-72-row*68,283,function()
+                journal:SetOffense(selected,schoolName,not control.afbSelected)
                 refresh()
             end)
             control:SetHeight(40)
@@ -2792,18 +2867,34 @@ function ns.CreateBestiaryBook(journal,shell)
         end
         refreshOffensePicker=function()
             local entry=selected and journal.entries[selected]
+            local inferred=journal:GetInferredOffenses(selected)
             for _,control in ipairs(offensePicker.schoolButtons) do
-                local enabled=entry and type(entry.offenses)=="table" and entry.offenses[control.schoolName] == true
-                control:SetText("|cff"..control.schoolColor..control.schoolName.."|r")
+                local automatic=inferred and inferred[control.schoolName]
+                local enabled=automatic or (entry and type(entry.offenses)=="table" and entry.offenses[control.schoolName] == true)
+                control:SetText("|cff"..control.schoolColor..control.schoolName.."|r"..(automatic and " |cff80d0ff(inferred)|r" or ""))
                 control:SetSelected(enabled==true)
                 control.mark:SetShown(enabled==true)
                 control:SetAlpha(enabled and 1 or 0.55);control:SetEnabled(canEdit(entry))
             end
         end
+        offensePicker:RegisterEvent("SPELL_TEXT_UPDATE")
+        offensePicker:SetScript("OnEvent",function(self)
+            if self:IsVisible() and journal:GetInferSpellOffenses() then refreshOffensePicker() end
+        end)
         book.offensePicker=offensePicker;book.refreshOffensePicker=refreshOffensePicker
 
+        local checkTextures={"GetNormalTexture","GetCheckedTexture","GetDisabledTexture","GetDisabledCheckedTexture"}
+        local function showTraitCheck(control,checked,editable)
+            control:SetChecked(checked)
+            control:SetEnabled(editable)
+            control:SetAlpha(editable and 1 or 0.45)
+            for _,getter in ipairs(checkTextures) do
+                local texture=control[getter] and control[getter](control)
+                if texture then texture:SetDesaturated(not editable) end
+            end
+        end
         local defensePicker=observationPanel("AzerothFieldbookBestiaryDefenses","Observed defenses",
-            "Unmarked defenses are unknown. Uncheck an expected immunity [Type] to override it.")
+            "Unmarked defenses are unknown.")
         for _,spec in ipairs({{"School",0,80,"LEFT"},{"Resistant",82,80,"CENTER"},{"Immune",164,72,"CENTER"},{"Effect immunities",257,330,"LEFT"}}) do
             local heading=label(defensePicker,spec[1],spec[2],-53,spec[3],"GameFontHighlightSmall")
             heading:SetJustifyH(spec[4]);heading:SetTextColor(1,0.82,0.14)
@@ -2850,16 +2941,15 @@ function ns.CreateBestiaryBook(journal,shell)
         end
         refreshDefensePicker=function()
             local entry=selected and journal.entries[selected]
+            local editable=canEdit(entry)
             for _,row in ipairs(defensePicker.rows) do
-                row.resistant:SetChecked(entry and type(entry.resistances)=="table" and entry.resistances[row.schoolName] == true)
-                row.immune:SetChecked(entry and type(entry.immunities)=="table" and entry.immunities[row.schoolName] == true)
-                row.resistant:SetEnabled(canEdit(entry));row.immune:SetEnabled(canEdit(entry))
+                showTraitCheck(row.resistant,entry and type(entry.resistances)=="table" and entry.resistances[row.schoolName] == true,editable)
+                showTraitCheck(row.immune,entry and type(entry.immunities)=="table" and entry.immunities[row.schoolName] == true,editable)
             end
             local expected=journal:GetExpectedImmunities(selected)
             for _,row in ipairs(defensePicker.effectRows) do
                 row.text:SetText(row.name..(expected[row.name] and " [Type]" or ""))
-                row.control:SetChecked(expected[row.name] or (entry and entry.immunities and entry.immunities[row.name]==true))
-                row.control:SetEnabled(canEdit(entry))
+                showTraitCheck(row.control,expected[row.name] or (entry and entry.immunities and entry.immunities[row.name]==true),editable)
             end
         end
         book.defensePicker=defensePicker;book.refreshDefensePicker=refreshDefensePicker
@@ -2923,9 +3013,9 @@ function ns.CreateBestiaryBook(journal,shell)
         end
         refreshBehaviourPicker=function()
             local entry=selected and journal.entries[selected]
+            local editable=canEdit(entry)
             for _,control in ipairs(behaviourPicker.controls) do
-                control:SetChecked(entry and type(entry.behaviours)=="table" and entry.behaviours[control.behaviourName] == true)
-                control:SetEnabled(canEdit(entry))
+                showTraitCheck(control,entry and type(entry.behaviours)=="table" and entry.behaviours[control.behaviourName] == true,editable)
                 control.text:SetText(entry and behaviourText(entry,control.behaviourName) or control.behaviourName)
             end
         end
@@ -3148,7 +3238,7 @@ function ns.CreateBestiaryBook(journal,shell)
         book:SetScript("OnHide",function()
             filterMenu:Hide();rankFrame:Hide();locationFrame:Hide();deleteForm:Hide();sortDismiss:Hide()
             book.search:ClearFocus();book.manualName:ClearFocus();book.manualNote:ClearFocus();book.spellLink:ClearFocus()
-            effectPicker:Hide();book.lootFilterMenu:Hide()
+            effectPicker:Hide();hideLootMenus()
             if rumoursWindow then rumoursWindow:Hide() end
             if creatureLocations then creatureLocations:SetExpanded(false) end
             if book.dataTab=="damage" then book.ShowDamageView() end

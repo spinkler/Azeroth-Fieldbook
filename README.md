@@ -1,4 +1,4 @@
-# Azeroth Fieldbook 0.57.0 (Pre-1.0)
+# Azeroth Fieldbook 0.57.1 (Pre-1.0)
 
 Bestiary Options includes a master AFB tooltip switch (on by default) and separate
 spell observation/ID chat feedback (off by default). Player debuffs and Loss of
@@ -511,16 +511,19 @@ within two seconds; cached hover identity alone cannot create markers. Actual UI
 controls, out-of-range failures and unrelated errors are excluded. Player
 coordinates are sampled when the interaction is confirmed by the error. Completed gathers are casts, not quantities of looted materials.
 
-The page follows the Bestiary's parchment, search, sort menu, sixteen-row list
-and Previous/Next controls. Filter by Herbs,
-Minerals or known locations, search names or zones, and sort by name, type,
+Use the scrollable list to browse resources. Filter by Herbs, Minerals or
+known locations, search names or zones, and sort by name, type,
 interactions, completed gathers or encounter dates. Each entry includes saved
 field notes and a draggable 3D preview using the classic node's own model in
 the same frame as the Bestiary. The model catalog supplies presentation assets
 only; it never seeds discoveries or locations. Unknown/new resource models
-show an unavailable caption. Each entry also has **Locations**, with zone
-selection, map brightness and a live
-player arrow. Small round green herb markers and gold mineral markers show
+show an unavailable caption.
+
+Open **Locations** and use the arrows beside the zone name to cycle through
+zones with recorded positions for that resource. The arrows wrap from the
+last zone to the first and back. Choose a zone directly from the dropdown or
+use **Current Zone** to see where you are. The map has a brightness slider
+and a live player arrow. Small round green herb markers and gold mineral markers show
 your position when gathering, so node positions are approximate. Each marker
 represents a discrete recorded position; gathering never triangulates or shades
 areas between nodes. Missing map coordinates
@@ -746,8 +749,9 @@ Search the Bestiary drawer by name or filter by creature type, rank and pending 
 The list shows faction and rank icons alongside each creature’s level range
 in the displayed zone. A question mark means the zone has no confirmed reading.
 The Bestiary page labels the overall range separately and shows local levels
-beside the location names. Filter to one zone to display and sort by its
-recorded levels. Hover over a location to check its levels and subzones.
+beside location names only for creatures found in multiple zones. Filter to
+one zone to display and sort by its recorded levels. Hover over a location
+to check its levels and subzones.
 WoW colours each end of the range by difficulty relative to your level.
 The parchment follows **Dark Mode** and **Background brightness**.
 **Tracking** switches between observations and historical kills.
@@ -760,11 +764,18 @@ tooltip or use the funnel to filter by quality. Right-click the funnel to reset
 the filter. **Pickpocket Loot** appears in the header for creatures with recorded
 picks. Click it again to return to corpse drops.
 
+Click the arrow beside the loot filter to sort by **Rarity**, **Drop chance**,
+**Name**, **Count** or **Item ID**. Choose **Ascending** or **Descending**.
+**Count** uses the total number of items. **Drop chance** uses the percentage
+of observed corpses or successful picks that yielded the item. Each character
+starts with **Item ID** in ascending order and remembers one choice for both
+loot views. Changing the loot order leaves the creature list unchanged.
+
 Each drop shows the total quantity, the number of corpses containing that item
 and the observed percentage. The sample includes readable loot sources with
 money only. The Bestiary skips empty or unavailable loot and remembers the 128
 most recent corpses per creature across openings and reloads. **Skinning**
-groups leatherworking materials after other drops by item category. This keeps
+groups leatherworking materials after other drops and sorts them separately. This keeps
 older records and rates intact even when the original loot method is unknown.
 
 The six tabs below the portrait leave the loot list in place. **Locations** is
@@ -781,6 +792,13 @@ Spell ID window shortcuts and spell reviews from **Combat Log** open
 Your usual tab stays saved. On a locked entry, unlock the creature to make changes.
 
 **Offenses**, **Defenses** and **Behaviour** show recorded traits.
+Locked profiles dim the checkboxes on **Defenses** and **Behaviour**.
+Under **Options → Journals**, **Attempt to automatically infer spell offenses
+from recorded spells** starts off. Enable it to select schools on **Offenses**
+when a confirmed spell's in-game English description clearly identifies the
+damage it deals. Inferred schools are labeled and stay out of shared reports.
+Uncheck one to dismiss it for that creature. Check it again to record it yourself.
+
 Use **Damage** to review ranges by creature level. Click a range to inspect
 individual observations. WoW limits access to individual hits and its damage
 meter reports totals. Check your combat log, then use **Record damage taken**
@@ -789,14 +807,20 @@ Locked entries remain readable. Unlock a personally encountered creature to edit
 
 In **Locations**, click a zone beside the map. Gold highlights the selected zone.
 Your character's portrait marks the current zone when it appears in the list.
-A small gold star takes its place while the portrait loads. The arrow on the
-map shows your position and facing.
+A small gold star takes its place while the portrait loads. On your current
+map, the arrow shows your position and facing. Coordinates appear in the
+bottom-left corner when WoW supplies them.
+Use the mouse wheel to zoom toward the pointer, up to 4×. Hold the left mouse
+button and drag to pan. Expanding or shrinking the map preserves the view.
+Opening a different zone resets the zoom.
 Changing zones while browsing leaves your selected map open.
 Scroll the buttons to see more zones. Click the arrow in the top-right corner
 of the map to expand it up to the top of the model and loot panels. The
 creature's portrait, name, summary and header controls stay visible as you
-browse the index. The vertical zone list moves below the map with the legend
-beside it. Click the down arrow to restore the model and loot. The map
+browse the list. Selecting a creature updates its portrait and loads its
+model behind the expanded map. The vertical zone list moves below the map
+with the legend beside it. Click the yellow-bordered down arrow to restore
+the model and loot. The map
 animates between sizes. Click the arrow again during the transition to
 reverse it. **Rumours** and **Pickpocket Loot** restore the loot panel
 when you open them from the expanded view.
@@ -807,9 +831,20 @@ kill locations remain available. Kill totals alone cannot recover missing coordi
 The **Tracking: Kills / Observations** button beside **Combat Log** switches
 between violet kill positions and cyan observer positions, each with a bright
 border. Kills count toward credit and rewards without recording locations.
-Nearby target and mouseover observations add zone names and cyan player-position points
-under the live-test rule below. The selected layer is saved per character, and
-existing saved locations remain intact.
+Mouse over or target a creature to discover it. Once you have personally
+encountered it, the Bestiary keeps recording locations through nameplates
+and WoW's automatic enemy and interaction targets as you move. A shared
+page alone does not count as a personal encounter.
+
+**Options → Journals → New discoveries allowed via nameplates** starts off.
+Enable it to let eligible nameplates discover new creatures. Soft targets
+can only map creatures you have already discovered, even with this option on.
+
+With enemy nameplates off, soft targets still work when WoW provides them.
+They may cover only the creature you're facing. If WoW supplies neither,
+mouse over the creature or target it. Fieldbook leaves your nameplate and
+targeting settings alone. The cyan point marks where you stood.
+The selected layer is saved per character, and existing saved locations remain intact.
 
 Nearby creature location recording is **enabled automatically after reload for
 live testing**. The creature must be alive, out of combat and positively confirmed
@@ -842,11 +877,17 @@ Previously saved points are not refreshed just to update their timestamps.
 Point history is sorted for eviction only when adding beyond its 256-point limit.
 
 `/fieldbook debug locations off` pauses nearby observation locations until the
-next reload; `on` resumes them. Saved points are retained. The optional
-`/fieldbook debug locations` report explains when combat or a previous sighting
-blocks recording. It also shows range checks, zone samples and the number of
-points added or refreshed, including for existing creatures. It is read-only
-and also works without a selected creature. `zone` (default) or `continent`
+next reload. Use `on` to resume. Saved points are retained.
+
+Run `/fieldbook debug locations` to see which creatures WoW is exposing through
+nameplates, `softenemy` and `softinteract`. Each row shows the readable name and
+NPC ID, the last scan result and its age. A pending row is waiting for a scan.
+If a later scan skips an already mapped creature, the row retains any earlier
+successful result for that unit. The last saved point also identifies its source.
+
+The report is read-only and works without a selected creature. It shows the
+client's nameplate and soft targeting settings when available, plus fresh target
+and mouseover checks and zone samples. Run it again to refresh. `zone` (default) or `continent`
 selects the lookup map until reload. The report no longer runs bypass comparisons,
 world-coordinate comparisons or wider compass probes.
 
@@ -859,9 +900,9 @@ Historical violet kill points may contain readable creature coordinates or an
 
 One or two distinct positions remain dots. Three or more nearby positions can
 form translucent triangles with a soft glow around their outer
-boundary, with every edge limited to **180 yards**. The map's **Map brightness**
-slider adjusts only the terrain underneath (20–100%, default 80%); markers and
-areas retain their brightness. This preference is shared by all Fieldbook maps and saved per character.
+boundary, with every edge limited to **180 yards**. The **Brightness** slider
+on the left of the Locations footer adjusts the terrain (20–100%, default 80%).
+Markers and areas retain their brightness. This preference is shared by all Fieldbook maps and saved per character.
 Distant groups and isolated points stay separate; points in a straight line
 remain dots. Areas estimate kill locations or observer positions, rather than
 an exact spawn boundary. Repeated samples at the same coordinate share one marker.
@@ -946,7 +987,8 @@ Other faction entries are hidden from the list and count after live identificati
 older entries without faction evidence remain visible until identified again.
 Neutral or unavailable faction results keep the normal eligibility rules.
 
-The index supports creature-type, location, rank, review-state, text and A-Z filters.
+The creature list supports creature-type, location, rank, review-state and text filters.
+The scrollbar arrows move up to 17 rows, keeping one creature in view between full pages.
 Earned stars and crowns appear beside creature names. Personally encountered
 creatures with an unknown level show a skull in that slot until a readable level
 is recorded; shared-only creatures keep their question mark. Skull entries sort
@@ -983,12 +1025,10 @@ First Encountered sorts oldest first when ascending and newest first when descen
 Skulls count as the highest maximum level; other missing levels or encounter
 dates stay last in either direction. Previous/Next follows the same
 order as the filtered index.
-The **Index** button starts red with the letters hidden and no letter filter.
-Click it to highlight the button and reveal all 26 letter buttons. Click it again
-to hide the letters and clear the letter filter, restoring the full creature list
-within any other active filters. Letters without entries matching the current
-filters are grey and unclickable. If filtering empties the selected letter, its
-letter filter clears automatically.
+Click **Index** to show or hide the A–Z shortcuts. A letter jumps to its
+first matching creature. Letters with no matches are grey and unclickable.
+To hide both the button and the shortcuts, enable **Hide index from the Bestiary**
+under **Options → General → Appearance**. This setting starts off for each character.
 Filters combine. Totems, gas clouds and entries with unreadable or unspecified
 creature types share the **Other** filter.
 
@@ -1077,7 +1117,9 @@ be unknown. Buffs with a known different caster are skipped.
 
 Player Loss of Control effects also supply readable spell IDs. Only a matching
 player aura whose public source resolves to an eligible NPC can confirm that
-creature's ability. These records receive cyan **[A]** with a player-effect
+creature's ability. If an unknown caster is identified through a nameplate
+and nameplate discoveries are off, you can still click the spell portrait
+to assign the ability. Automatic records receive cyan **[A]** with a player-effect
 tooltip; existing origins, notes and tooltip choices are retained. The same
 automatic-recording option applies. Missing spell names use `Spell ID <number>`
 until resolved manually. This does not record behaviour or immunity traits.
@@ -1206,9 +1248,9 @@ Bestiary skips the effect in the spell displays, **Saved spells** and automatic
 ability recording. The filter leaves other spell IDs, restricted IDs and
 previously saved records alone. You can still add Dazed manually.
 
-For development, **Options → Tooltips and cast IDs → Highlight restricted data
-in pink** marks restricted fields in the observed spell-ID window, Last Spell ID
-and Bestiary footer detected-spell slots, plus retained aura-tooltip text. It is off by default and colours each field
+**Options → General → Highlight restricted data in pink** marks restricted
+fields in the observed spell-ID window, Last Spell ID and Bestiary footer
+detected-spell slots, plus retained aura-tooltip text. It starts on and colours each field
 independently without reading restricted contents.
 
 Locking protects manual edits, pending observations and the displayed basic snapshot.

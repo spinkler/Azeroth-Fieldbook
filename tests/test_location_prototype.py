@@ -54,6 +54,320 @@ def prototype_client():
 
 
 class LocationPrototypeTests(unittest.TestCase):
+    def test_default_requires_personal_discovery_then_allows_background_locations(self):
+        for unit,event in (('target','PLAYER_TARGET_CHANGED'),('mouseover','UPDATE_MOUSEOVER_UNIT')):
+            with self.subTest(unit=unit):
+                lua=prototype_client()
+                lua.globals().interaction=unit
+                lua.globals().discover=event
+                lua.execute('''
+                    assert(not journal:GetNameplateDiscoveries())
+                    units.nameplate1=units.target;units.target=nil
+                    units.softenemy=units.nameplate1;units.softinteract=units.nameplate1
+                    fire('NAME_PLATE_UNIT_ADDED','nameplate1');tick();captureTick()
+                    assert(not entry() and mapCalls==0 and #journal:GetEventLog().entries==0)
+                    assert(not journal:HasMappedGUID(units.nameplate1.guid))
+                    local text=report()
+                    assert(text:find('nameplate discoveries off',1,true))
+                    assert(text:find('soft targets only map personally discovered creatures',1,true))
+                    units[interaction]=units.nameplate1;fire(discover)
+                    assert(entry().personalEncountered and observations())
+                    assert(#journal:GetEventLog().entries==1 and journal:GetEventLog().entries[1].details.title=='New discovery!')
+                    units[interaction]=nil;units.softenemy=nil;units.softinteract=nil
+                    units.nameplate1=mob(6);units.nameplate1.guid='Creature-0-1-2-3-42-next'
+                    px=.4;captureTick()
+                    assert(observations().points[1+4000*10001+3000])
+                    assert(entry().levelsByZone['Test zone'][6] and #journal:GetEventLog().entries==1)
+                ''')
+
+    def test_shared_page_is_not_a_personal_discovery_and_opt_in_is_nameplate_only(self):
+        lua=prototype_client()
+        lua.execute('''
+            units.nameplate1=units.target;units.target=nil
+            local shared=journal:Ensure(42,true,'Test creature')
+            fire('NAME_PLATE_UNIT_ADDED','nameplate1');tick()
+            assert(not shared.personalEncountered and not observations() and not shared.firstEncounteredAt)
+            journal:SetNameplateDiscoveries(true)
+            units.softenemy=units.nameplate1;fire('PLAYER_SOFT_ENEMY_CHANGED')
+            assert(not shared.personalEncountered and not observations())
+            captureTick()
+            assert(shared.personalEncountered and observations() and #journal:GetEventLog().entries==1)
+            assert(journal:GetEventLog().entries[1].details.title=='New discovery!')
+            journal:SetNameplateDiscoveries(false)
+            units.nameplate1.guid='Creature-0-1-2-3-43-other';px=.4;captureTick()
+            assert(not journal.entries[43])
+        ''')
+
+    def test_debug_locations_shows_actual_passive_results_without_observing(self):
+        lua=prototype_client()
+        lua.execute('''
+            units.target=nil
+            ns.ShowDebugReport=function(text) copiedReport=text end
+            GetCVar=function(key) if key=='nameplateShowEnemies' then return '1' end end
+            local function snapshot()
+                SlashCmdList.AZEROTHFIELDBOOK('debug locations')
+                return copiedReport
+            end
+            local empty=snapshot()
+            assert(empty:find('Nameplates: 0',1,true) and empty:find('softenemy: no unit',1,true))
+            units.nameplate1=mob(5);units.nameplate1.name='Timber Wolf'
+            fire('NAME_PLATE_UNIT_ADDED','nameplate1')
+            assert(snapshot():find('nameplate1: Timber Wolf (#42) - WAITING: pending scan',1,true))
+            assert(not entry())
+            journal:Ensure(42,false,'Timber Wolf')
+            units.softenemy=units.nameplate1
+            fire('PLAYER_SOFT_ENEMY_CHANGED')
+            units.softinteract=mob(6);units.softinteract.guid='GameObject-0-1-2-3-42-book'
+            tick()
+            local revision=journal.revision
+            local calls=mapCalls
+            local rangeCalls=0
+            C_Item.IsItemInRange=function() rangeCalls=rangeCalls+1;return false end
+            local text=snapshot()
+            assert(text:find('nameplateShowEnemies=1',1,true))
+            assert(text:find('softenemy: Timber Wolf (#42) - RECORDED: new point in Test zone',1,true))
+            assert(text:find('via softenemy',1,true))
+            assert(text:find('softinteract: SKIP: not a creature',1,true))
+            assert(text:find('nameplate1: Timber Wolf (#42) - SKIP: already mapped this individual',1,true))
+            assert(not text:find(units.softenemy.guid,1,true))
+            assert(rangeCalls==0 and mapCalls==calls+25 and journal.revision==revision and journal.prototypeLocationStats.added==1)
+            captureTick();text=snapshot()
+            assert(text:find('earlier: RECORDED: new point in Test zone',1,true))
+            assert(not AzerothFieldbookDB.nearbyChecks and not entry().nearbyChecks)
+        ''')
+
+    def test_passive_report_tracks_rejections_pauses_and_token_reuse(self):
+        lua=prototype_client()
+        lua.execute('''
+            journal:SetNameplateDiscoveries(true)
+            units.nameplate2=units.target;units.target=nil
+            fire('NAME_PLATE_UNIT_ADDED','nameplate2')
+            item40Range=false;itemRange=secret;tick()
+            local text=report()
+            assert(text:find('SKIP: no positive proximity check',1,true))
+            assert(text:find('40 yd: out of range, 35 yd: secret',1,true))
+            item40Range=true;px=.799;captureTick()
+            local expected=L.CheckObservation('nameplate2',units.nameplate2.guid).reason
+            assert(report():find('SKIP: '..expected,1,true) and not entry())
+            L.SetPrototypeEnabled(false)
+            assert(report():find('PAUSED: location recording off',1,true))
+            L.SetPrototypeEnabled(true);px=.2;units.nameplate2.combat=true;captureTick()
+            assert(report():find('SKIP: creature in combat',1,true))
+            units.nameplate2.combat=false;captureTick()
+            assert(report():find('SKIP: previously seen in combat',1,true))
+            units.nameplate2.guid='Creature-0-1-2-3-43-reused';units.nameplate2.name='Bear'
+            assert(report():find('Bear (#43) - WAITING: pending scan',1,true))
+            units.nameplate2.guid=secret;units.nameplate2.name=secret
+            assert(report():find('nameplate2: SKIP: identity unavailable or restricted',1,true))
+            fire('NAME_PLATE_UNIT_REMOVED','nameplate2')
+            assert(not journal.nearbyChecks.nameplate2 and not report():find('nameplate2:',1,true))
+            assert(not next(journal.entries))
+        ''')
+
+    def test_passive_report_explains_eligibility_cooldown_and_movement(self):
+        lua=prototype_client()
+        lua.execute('''
+            journal:SetNameplateDiscoveries(true)
+            units.nameplate1=units.target;units.target=nil
+            fire('NAME_PLATE_UNIT_ADDED','nameplate1')
+            flying=true;tick()
+            assert(report():find('Passive discovery excluded while flying',1,true))
+            flying=false;units.nameplate1.controlled=true;captureTick()
+            assert(report():find('UnitPlayerControlled',1,true) and not entry())
+            units.nameplate1.controlled=false;captureTick()
+            assert(report():find('nameplate1: Test creature (#42) - RECORDED:',1,true))
+            units.softenemy=mob(5);units.softenemy.guid='Creature-0-1-2-3-42-second'
+            fire('PLAYER_SOFT_ENEMY_CHANGED')
+            assert(report():find('one-second capture cooldown',1,true))
+            captureTick();assert(report():find('less than 10 yards',1,true))
+            fire('PLAYER_LEAVING_WORLD')
+            assert(not next(journal.nearbyChecks) and report():find('Nameplates: 0',1,true))
+        ''')
+
+    def test_soft_targets_map_without_nameplates_mouseover_or_target(self):
+        for token,event in (('softenemy','PLAYER_SOFT_ENEMY_CHANGED'),
+                            ('softinteract','PLAYER_SOFT_INTERACT_CHANGED')):
+            with self.subTest(token=token):
+                lua=prototype_client()
+                lua.globals().token=token
+                lua.globals().event=event
+                lua.execute('''
+                    units[token]=units.target;units.target=nil
+                    journal:Ensure(42,false,'Test creature')
+                    local writes=0
+                    GetCVar=function() return '0' end
+                    SetCVar=function() writes=writes+1 end
+                    item40Range=false
+                    fire(event,secret,secret);assert(not observations())
+                    item40Range=true;captureTick()
+                    assert(entry().personalEncountered and observations().points[1+2000*10001+3000])
+                    assert(entry().levelsByZone['Test zone'][5] and journal:HasMappedGUID(units[token].guid))
+                    px=.4;units.nameplate1=units[token]
+                    fire('NAME_PLATE_UNIT_ADDED','nameplate1');captureTick()
+                    assert(journal.prototypeLocationStats.added==1 and writes==0)
+                    assert(not units.target and not units.mouseover)
+                ''')
+
+    def test_soft_target_changes_use_live_creatures_and_skip_ineligible_units(self):
+        lua=prototype_client()
+        lua.execute('''
+            units.target=nil
+            units.softinteract=mob(5)
+            units.softinteract.guid='GameObject-0-1-2-3-42-book'
+            fire('PLAYER_SOFT_INTERACT_CHANGED',secret,secret);assert(not entry())
+            units.softenemy=mob(5);units.softenemy.guid=secret
+            fire('PLAYER_SOFT_ENEMY_CHANGED');assert(not entry())
+            units.softenemy=mob(5);flying=true
+            fire('PLAYER_SOFT_ENEMY_CHANGED');assert(not entry())
+            flying=false;units.softenemy.combat=true
+            fire('PLAYER_SOFT_ENEMY_CHANGED');assert(not entry())
+            units.softenemy.combat=false;captureTick();assert(not entry())
+            units.softenemy.guid='Creature-0-1-2-3-42-new'
+            fire('PLAYER_SOFT_ENEMY_CHANGED')
+            assert(not entry(),'a new soft target cannot discover a creature')
+            journal:Ensure(42,false,'Test creature');captureTick()
+            assert(observations() and journal:HasMappedGUID(units.softenemy.guid))
+            units.softenemy=nil;fire('PLAYER_SOFT_ENEMY_CHANGED');captureTick()
+            assert(journal.prototypeLocationStats.added==1)
+        ''')
+
+    def test_existing_soft_enemy_is_detected_without_a_change_event(self):
+        lua=prototype_client()
+        lua.execute('''
+            journal:Ensure(42,false,'Test creature')
+            units.softenemy=units.target;units.target=nil
+            tick()
+            assert(observations() and journal:HasMappedGUID(units.softenemy.guid))
+        ''')
+
+    def test_mouseover_alone_can_discover_and_map_without_a_target(self):
+        lua=prototype_client()
+        lua.execute('''
+            units.mouseover=units.target;units.target=nil
+            fire('UPDATE_MOUSEOVER_UNIT')
+            assert(entry().personalEncountered and entry().locations['Test zone'])
+            assert(observations().points[1+2000*10001+3000])
+            assert(entry().levelsByZone['Test zone'][5])
+            px=.35;captureTick()
+            assert(journal.prototypeLocationStats.added==1)
+        ''')
+
+    def test_nameplate_walk_into_range_creates_one_page_and_shares_sighting(self):
+        lua=prototype_client()
+        lua.execute('''
+            journal:SetNameplateDiscoveries(true)
+            units.nameplate1=units.target;units.target=nil
+            local guid=units.nameplate1.guid
+            item40Range=false
+            fire('NAME_PLATE_UNIT_ADDED','nameplate1');tick()
+            assert(not entry() and not next(journal:GetEventLog().entries))
+            item40Range=true;px=.799;captureTick()
+            assert(not entry(),'border failure cannot discover the creature')
+            px=.2;captureTick()
+            assert(entry().personalEncountered and entry().locations['Test zone'])
+            assert(observations().points[1+2000*10001+3000])
+            assert(entry().levelsByZone['Test zone'][5] and journal:HasMappedGUID(guid))
+            assert(entry().sightings==1 and points()==0 and not next(entry().abilities))
+            px=.4;captureTick()
+            units.mouseover=units.nameplate1;fire('UPDATE_MOUSEOVER_UNIT')
+            units.target=units.nameplate1;fire('PLAYER_TARGET_CHANGED')
+            assert(entry().sightings==1 and journal.prototypeLocationStats.added==1)
+            assert(#journal:GetEventLog().entries==1)
+        ''')
+
+    def test_nameplates_filter_unsafe_units_combat_and_recycled_tokens(self):
+        lua=prototype_client()
+        lua.execute('''
+            journal:SetNameplateDiscoveries(true)
+            units.target=nil;units.nameplate1=mob(5)
+            local plate=units.nameplate1
+            fire('NAME_PLATE_UNIT_ADDED',secret);fire('NAME_PLATE_UNIT_ADDED','focus')
+            fire('NAME_PLATE_UNIT_ADDED','nameplate1')
+            flying=true;tick();assert(not entry());flying=false
+            taxi=true;captureTick();assert(not entry());taxi=false
+            plate.controlled=true;captureTick();assert(not entry());plate.controlled=false
+            plate.attackable=false;captureTick();assert(not entry());plate.attackable=true
+            plate.dead=true;captureTick();assert(not entry());plate.dead=false
+            local guid=plate.guid
+            plate.guid=secret;captureTick();assert(not entry());plate.guid=guid
+            plate.combat=secret;captureTick();assert(not entry())
+            plate.combat=true;captureTick();assert(not entry() and journal:HasCombatSighting(guid))
+            plate.combat=false;captureTick();assert(not entry())
+            fire('NAME_PLATE_UNIT_REMOVED','nameplate1')
+            plate.guid='Creature-0-1-2-3-42-new'
+            captureTick();assert(not entry())
+            fire('NAME_PLATE_UNIT_ADDED','nameplate1');tick()
+            assert(entry() and journal:HasMappedGUID(plate.guid))
+            journal:DeleteEntry(42);captureTick();assert(not entry(),'respect explicit deletion')
+        ''')
+
+    def test_failed_nameplate_does_not_promote_shared_entry_or_block_hover(self):
+        lua=prototype_client()
+        lua.execute('''
+            journal:SetNameplateDiscoveries(true)
+            units.nameplate1=units.target;units.target=nil
+            local shared=journal:Ensure(42,true,'Test creature')
+            assert(shared and not shared.personalEncountered)
+            local inspected=false
+            UnitCastingInfo=function(unit) if unit=='nameplate1' then inspected=true end end
+            item40Range=false;fire('NAME_PLATE_UNIT_ADDED','nameplate1');tick()
+            assert(not shared.personalEncountered and not observations() and not inspected)
+            units.mouseover=mob(5);units.mouseover.guid='Creature-0-1-2-3-42-close'
+            item40Range=true;fire('UPDATE_MOUSEOVER_UNIT')
+            assert(shared.personalEncountered and observations() and journal:HasMappedGUID(units.mouseover.guid))
+            assert(not journal:HasMappedGUID(units.nameplate1.guid))
+        ''')
+
+    def test_nameplate_can_fill_in_a_skull_level_without_a_second_map_point(self):
+        lua=prototype_client()
+        lua.execute('''
+            journal:SetNameplateDiscoveries(true)
+            units.nameplate1=mob(-1);units.target=nil
+            fire('NAME_PLATE_UNIT_ADDED','nameplate1');tick()
+            assert(entry() and not entry().levelsByZone and journal.prototypeLocationStats.added==1)
+            px=.4;units.nameplate1.effective=50;captureTick()
+            assert(entry().levelsByZone['Test zone'][50] and journal.prototypeLocationStats.added==1)
+            journal:Reset();captureTick()
+            assert(entry() and observations())
+        ''')
+
+    def test_nameplates_cancel_on_world_exit_and_skip_failed_or_paused_checks(self):
+        lua=prototype_client()
+        lua.execute('''
+            journal:SetNameplateDiscoveries(true)
+            units.nameplate2=units.target;units.target=nil
+            fire('NAME_PLATE_UNIT_ADDED','nameplate2')
+            L.SetPrototypeEnabled(false);tick();assert(not entry())
+            L.SetPrototypeEnabled(true)
+            ns.IsFieldbookSectionEnabled=function() return false end
+            captureTick();assert(not entry())
+            ns.IsFieldbookSectionEnabled=function() return true end
+            local range=C_Item.IsItemInRange
+            C_Item.IsItemInRange=function(id,unit)
+                units[unit].guid='Creature-0-1-2-3-43-other'
+                return true
+            end
+            captureTick();assert(not next(journal.entries))
+            C_Item.IsItemInRange=range
+            fire('PLAYER_LEAVING_WORLD');captureTick();assert(not next(journal.entries))
+        ''')
+
+    def test_nameplates_share_a_bounded_scan_and_do_not_starve_later_tokens(self):
+        lua=prototype_client()
+        lua.execute('''
+            journal:SetNameplateDiscoveries(true)
+            units.target=nil
+            for i=1,10 do
+                local token='nameplate'..i
+                units[token]=mob(i);units[token].guid='Creature-0-1-2-3-'..(100+i)..'-spawn'
+                fire('NAME_PLATE_UNIT_ADDED',token);fire('NAME_PLATE_UNIT_ADDED',token)
+            end
+            tick();assert(journal.prototypeLocationStats.added==4)
+            tick();tick();assert(journal.prototypeLocationStats.added==10)
+            for i=1,10 do assert(journal.entries[100+i].locations['Test zone']) end
+            assert(mapCalls==25,'nearby checks share the map border result')
+        ''')
+
     def test_zone_levels_require_qualified_observations_even_for_known_creatures(self):
         lua=prototype_client()
         lua.execute('''

@@ -5,7 +5,7 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
     local controller={}
     local frame,selected,zoneKey,revision,visibleKey,browsedZone,playerMapID
     local zones,tiles,exploration={},{},{}
-    local samples
+    local samples,canvas
     local displayedMapID
     local area,book,lift
     -- Leave 140 units for the zone list, plus a 12-unit gutter.
@@ -28,22 +28,78 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
     local function key(zone) return zone.mapID and ("map:"..zone.mapID) or ("name:"..zone.name) end
     local function hide(pool) for _,item in ipairs(pool) do item:Hide() end end
     local function tipLeave() if GameTooltip then GameTooltip:Hide() end end
-    local function updatePlayer()
-        local arrow=frame.playerArrow
-        arrow:Hide()
-        frame.playerCoordinates:SetText("Player coordinates unavailable")
+    local function finite(v,low,high) return type(v)=="number" and v>=low and v<=high end
+    -- Store pan in viewport widths/heights so expanding the page preserves the view.
+    local function positionCanvas(zoom,x,y)
+        local map=frame.map
+        local w,h=map:GetWidth(),map:GetHeight()
+        canvas.zoom=zoom
+        canvas.panX=math.max(0,math.min(zoom-1,x))
+        canvas.panY=math.max(0,math.min(zoom-1,y))
+        canvas:SetSize(w,h);canvas:SetScale(zoom)
+        canvas:ClearAllPoints()
+        canvas:SetPoint("TOPLEFT",map,"TOPLEFT",-canvas.panX*w/zoom,canvas.panY*h/zoom)
+        local size=PLAYER_SIZE/(map:GetScale()*zoom)
+        frame.playerArrow:SetSize(size,size)
+    end
+    local function zoomMap(_,delta)
+        if not displayedMapID or canvas.drag then return end
+        local x,y=frame.map:ViewportCursor()
+        if not x then return end
+        local zoom=math.max(1,math.min(4,canvas.zoom*1.25^delta))
+        local ratio=zoom/canvas.zoom
+        positionCanvas(zoom,(canvas.panX+x)*ratio-x,(canvas.panY+y)*ratio-y)
+        frame.map:UpdateRegionHighlight()
+    end
+    local function startPan(_,button)
+        canvas.drag=nil
+        if button~="LeftButton" or canvas.zoom<=1 then return end
+        local x,y=frame.map:ViewportCursor()
+        if x then canvas.drag={x=x,y=y,panX=canvas.panX,panY=canvas.panY} end
+    end
+    local function updatePan()
+        local drag=canvas.drag
+        local x,y=frame.map:ViewportCursor()
+        if not x then return end
+        local dx,dy=x-drag.x,y-drag.y
+        if not drag.moved and (dx*canvas:GetWidth())^2+(dy*canvas:GetHeight())^2<16 then return end
+        drag.moved=true
+        frame.map.regionHighlight:Hide()
+        positionCanvas(canvas.zoom,drag.panX-dx,drag.panY-dy)
+    end
+    local function releaseMap(button)
+        local drag=canvas.drag
+        if drag then
+            updatePan()
+            canvas.drag=nil
+            if drag.moved then return end
+        end
+        frame.map:Navigate(button)
+    end
+    local function bindGestures(target)
+        target:EnableMouseWheel(true)
+        target:SetScript("OnMouseWheel",zoomMap)
+        target:SetScript("OnMouseDown",startPan)
+    end
+    local function playerPosition()
         if not displayedMapID or not C_Map then return end
         if read(C_Map.GetBestMapForUnit,"player")~=displayedMapID then return end
         local position=read(C_Map.GetPlayerMapPosition,displayedMapID,"player")
         if type(position)~="table" then return end
         local x,y=read(function() return position.x end),read(function() return position.y end)
-        local facing=read(GetPlayerFacing)
-        local function finite(v,low,high) return type(v)=="number" and v>=low and v<=high end
-        if not finite(x,0,1) or not finite(y,0,1) then return end
+        if finite(x,0,1) and finite(y,0,1) then return x,y end
+    end
+    local function updatePlayer()
+        local arrow=frame.playerArrow
+        arrow:Hide()
+        local x,y=playerPosition()
+        frame.playerCoordinates:SetShown(x~=nil)
+        if not x then frame.playerCoordinates:SetText("");return end
         frame.playerCoordinates:SetText(string.format("Player: %.2f, %.2f",x*100,y*100))
+        local facing=read(GetPlayerFacing)
         if not finite(facing,0,2*math.pi) then return end
         arrow:ClearAllPoints()
-        arrow:SetPoint("CENTER",frame.map,"TOPLEFT",x*frame.map:GetWidth(),-y*frame.map:GetHeight())
+        arrow:SetPoint("CENTER",canvas,"TOPLEFT",x*canvas:GetWidth(),-y*canvas:GetHeight())
         arrow:SetRotation(facing);arrow:Show()
     end
     local function applyBrightness()
@@ -77,9 +133,9 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
                         pw,ph=math.min(pw,layer.layerWidth-x),math.min(ph,layer.layerHeight-y)
                         if public(id) and type(id)=="number" and id>0 and pw>0 and ph>0 then
                             index=index+1;if index>256 then return end
-                            local t=exploration[index] or frame.map:CreateTexture(nil,"BORDER")
+                            local t=exploration[index] or canvas:CreateTexture(nil,"BORDER")
                             exploration[index]=t
-                            t:ClearAllPoints();t:SetPoint("TOPLEFT",frame.map,"TOPLEFT",x*scale,-y*scale)
+                            t:ClearAllPoints();t:SetPoint("TOPLEFT",canvas,"TOPLEFT",x*scale,-y*scale)
                             t:SetSize(pw*scale,ph*scale);t:SetTexCoord(0,pw/fw,0,ph/fh)
                             t:SetTexture(id,nil,nil,"TRILINEAR")
                             t:SetDrawLayer("BORDER",public(region.isDrawOnTopLayer) and region.isDrawOnTopLayer and 1 or 0)
@@ -123,11 +179,11 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
         for row=0,rows-1 do
             for col=0,cols-1 do
                 local i=row*cols+col+1
-                local tile=tiles[i] or frame.map:CreateTexture(nil,"BACKGROUND")
+                local tile=tiles[i] or canvas:CreateTexture(nil,"BACKGROUND")
                 tiles[i]=tile
                 local w=math.min(layer.tileWidth,layer.layerWidth-col*layer.tileWidth)
                 local h=math.min(layer.tileHeight,layer.layerHeight-row*layer.tileHeight)
-                tile:ClearAllPoints();tile:SetPoint("TOPLEFT",frame.map,"TOPLEFT",col*layer.tileWidth*scale,-row*layer.tileHeight*scale)
+                tile:ClearAllPoints();tile:SetPoint("TOPLEFT",canvas,"TOPLEFT",col*layer.tileWidth*scale,-row*layer.tileHeight*scale)
                 tile:SetSize(w*scale,h*scale);tile:SetTexture(textures[i],nil,nil,"TRILINEAR")
                 tile:SetTexCoord(0,w/layer.tileWidth,0,h/layer.tileHeight);tile:Show()
             end
@@ -291,6 +347,7 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
             frame:SetSize(area and area:GetWidth() or 593,area and area:GetHeight() or 298)
         end
         frame.expandButton.arrow:SetTexCoord(0,1,expanded and 1 or 0,expanded and 0 or 1)
+        if book then frame.expandButton:SetSelected(expanded) end
     end
     local function placeMap()
         -- Move the paper and scale the live terrain as one piece. Markers,
@@ -306,7 +363,8 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
         frame.paper:SetSize(WIDTH+(width-WIDTH)*t,HEIGHT+(height-HEIGHT)*t)
         frame.map:SetScale(zoom)
         frame.expandButton:SetScale(1/zoom)
-        frame.playerArrow:SetSize(PLAYER_SIZE/zoom,PLAYER_SIZE/zoom)
+        local size=PLAYER_SIZE/(zoom*canvas.zoom)
+        frame.playerArrow:SetSize(size,size)
 
         -- Fade the list out before it moves below the map, then bring it back.
         -- The header, index, footer and resize button remain fully visible.
@@ -314,15 +372,15 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
         local alpha=fade*fade*(3-2*fade)
         frame.zoneScroll:SetAlpha(alpha*alpha)
         frame.status:SetAlpha(alpha*alpha);frame.legend:SetAlpha(alpha*alpha)
-        frame.brightness.panel:SetAlpha(alpha);frame.playerCoordinates:SetAlpha(alpha)
+        frame.playerCoordinates:SetAlpha(alpha)
         frame.empty:SetAlpha(alpha);frame.emptyGuide:SetAlpha(alpha)
         book.detail:SetAlpha(frame.expanded and 1 or alpha)
+        book.modelLayer:SetAlpha(frame.expanded and 0 or alpha)
     end
-    local observationGuide="Outside instances, target or mouse over a living creature within |cffffd10040 yards|r. While flying, target it directly.\n\n"
+    local observationGuide="Outside instances, mouse over or target a living creature within |cffffd10040 yards|r. Fieldbook also checks nameplates and soft targets for known creatures. While flying, target it directly.\n\n"
         .."WoW must confirm the range and that the creature is |cffffd100out of combat|r. You can be in combat. If Fieldbook has seen it fighting, try another one.\n\n"
         .."Fieldbook marks your position once per individual. All 25 map checks within |cffffd10042 yards|r must agree on one zone. Try moving away from zone borders."
     local function showMapState(available,chosen)
-        frame.playerCoordinates:SetShown(available)
         frame.brightness.panel:SetShown(available)
         frame.empty:SetShown(not available)
         frame.emptyGuide:SetShown(not available)
@@ -366,6 +424,12 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
         zoneKey=chosen and key(chosen)
         visibleKey=tostring(selected)..":"..tostring(zoneKey)..":"..mode()
         local available=drawMap(chosen and chosen.mapID)
+        if not available or chosen.mapID~=displayedMapID then
+            canvas.drag=nil
+            positionCanvas(1,0,0)
+        else
+            positionCanvas(canvas.zoom,canvas.panX,canvas.panY)
+        end
         displayedMapID=available and chosen.mapID or nil
         frame.map.regionHighlight:Hide()
         updatePlayer()
@@ -415,6 +479,16 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
         -- Keep the moving terrain above the fading list and its scrollbar.
         frame.map:SetFrameLevel(frame:GetFrameLevel()+6)
         frame.map:SetPoint("TOP",frame.paper,"TOP",0,0);frame.map:SetSize(WIDTH,HEIGHT)
+        frame.map:SetClipsChildren(true)
+        canvas=CreateFrame("Frame",nil,frame.map)
+        canvas.zoom,canvas.panX,canvas.panY=1,0,0
+        frame.map.canvas=canvas
+        -- Anchor to the actual terrain but keep the bronze edge at book scale.
+        frame.mapBorder=CreateFrame("Frame",nil,frame,"BackdropTemplate")
+        frame.mapBorder:SetFrameLevel(frame.map:GetFrameLevel()+5)
+        frame.mapBorder:SetPoint("TOPLEFT",frame.map,"TOPLEFT",-2,2)
+        frame.mapBorder:SetPoint("BOTTOMRIGHT",frame.map,"BOTTOMRIGHT",2,-2)
+        ns.FieldbookUI.StylePreviewBorder(frame.mapBorder)
         frame.expandButton=ns.FieldbookUI.Button(frame.map,"",0,0,28,function()
             tipLeave()
             controller:SetExpanded(goal==0,true)
@@ -426,6 +500,7 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
         arrow:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\MapExpandArrow.png")
         arrow:SetPoint("CENTER");arrow:SetSize(16,16)
         frame.expandButton.arrow=arrow
+        if book then book.StyleSelection(frame.expandButton,nil,true) end
         frame.expandButton:SetShown(book~=nil)
         frame.expandButton:SetScript("OnEnter",function(self)
             if not GameTooltip then return end
@@ -441,19 +516,21 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
         frame.zoneBody:SetSize(190,130);frame.zoneScroll:SetScrollChild(frame.zoneBody)
         frame.currentMarker=createPlayerMarker(frame.zoneBody)
         ns.AutoHideScrollBar(frame.zoneScroll,function() return frame.zoneBody:GetHeight() end)
-        samples=ns.CreateCreatureLocationOverlay(frame.map,function(button) frame.map:Navigate(button) end)
+        samples=ns.CreateCreatureLocationOverlay(canvas,releaseMap,bindGestures)
         ns.CreatureLocations.InstallMapNavigation(frame.map,function() return displayedMapID end,function(id,name)
             browsedZone={mapID=id,name=name};zoneKey=key(browsedZone);render(true)
-        end)
+        end,canvas)
+        bindGestures(frame.map)
+        frame.map:SetScript("OnMouseUp",function(_,button) releaseMap(button) end)
 
-        frame.playerCoordinates=label(frame.map,"Player coordinates unavailable",0,0,250)
+        frame.playerCoordinates=label(frame.mapBorder,"",0,0,250)
         frame.playerCoordinates:ClearAllPoints()
-        frame.playerCoordinates:SetPoint("BOTTOMLEFT",frame.map,"BOTTOMLEFT",8,29)
+        frame.playerCoordinates:SetPoint("BOTTOMLEFT",frame.map,"BOTTOMLEFT",8,8)
         frame.playerCoordinates:SetTextColor(0.55,0.57,0.57)
         local coordinateFont,coordinateSize=frame.playerCoordinates:GetFont()
         frame.playerCoordinates:SetFont(coordinateFont,coordinateSize,"OUTLINE")
         frame.playerCoordinates:SetShadowColor(0,0,0,1);frame.playerCoordinates:SetShadowOffset(1,-1)
-        frame.playerArrow=frame.map:CreateTexture(nil,"OVERLAY",nil,7)
+        frame.playerArrow=canvas:CreateTexture(nil,"OVERLAY",nil,7)
         frame.playerArrow:SetSize(PLAYER_SIZE,PLAYER_SIZE)
         frame.playerArrow:SetTexture("Interface\\Minimap\\MinimapArrow")
         frame.playerArrow:Hide()
@@ -467,9 +544,11 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
         frame.legend=label(frame,"",0,0,188)
         frame.legend:ClearAllPoints();frame.legend:SetPoint("TOPLEFT",frame.status,"BOTTOMLEFT",0,-8)
         frame.legend:SetTextColor(0.75,0.8,0.8);frame.legend:SetWordWrap(true)
-        frame.brightness=ns.MapBrightness:Attach(frame.map,function() return journal:GetLocationMapBrightness() end,
+        frame.brightness=ns.MapBrightness:Attach(frame,function() return journal:GetLocationMapBrightness() end,
             function(value) journal:SetLocationMapBrightness(value) end,applyBrightness)
         frame.brightnessValue=frame.brightness.valueLabel
+        frame.brightness.panel:ClearAllPoints()
+        frame.brightness.panel:SetPoint("TOPLEFT",area or frame,"BOTTOMLEFT",0,-4)
         frame.trackingMode=CreateFrame("Button",nil,frame,"UIPanelButtonTemplate"); if ns.TextSize then ns.TextSize:StyleControl(frame.trackingMode) end
         frame.trackingMode:SetSize(208,24)
         if book and book.combatLogButton then
@@ -492,9 +571,13 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
         end)
         frame.trackingMode:SetScript("OnLeave",tipLeave)
         frame.trackingMode:SetScript("OnHide",tipLeave)
-        frame:SetScript("OnHide",tipLeave)
+        frame:SetScript("OnHide",function() canvas.drag=nil;tipLeave() end)
         local elapsed,playerElapsed=0,0
         frame:SetScript("OnUpdate",function(_,dt)
+            if canvas.drag then
+                updatePan()
+                if IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then canvas.drag=nil end
+            end
             if progress~=goal then
                 progress=math.max(0,math.min(1,progress+(goal==1 and 1 or -1)*dt/RESIZE_SECONDS))
                 resize()

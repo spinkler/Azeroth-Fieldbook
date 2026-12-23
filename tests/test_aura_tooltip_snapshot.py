@@ -59,8 +59,7 @@ assert(panel.shown and panel.height==112) -- Secret wrapping allowance plus comp
 local found
 for _,o in ipairs(objects) do if rawequal(o.text,secret) then found=o end end
 assert(found) -- Relayed without interpreting the secret text.
-db.highlightRestrictedData=true;ns.AuraTooltipSnapshot:ApplySettings()
-assert(found.color[2]==0.4 and found.color[3]==0.7,'existing restricted snapshot text becomes pink')
+assert(found.color[2]==0.4 and found.color[3]==0.7,'restricted snapshot text defaults to pink')
 db.highlightRestrictedData=false;ns.AuraTooltipSnapshot:ApplySettings()
 assert(found.color[2]==1,'disabling restores snapshot colour')
 GameTooltipTextLeft1.GetText=function() return 'Different tooltip' end

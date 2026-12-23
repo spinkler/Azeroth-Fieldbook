@@ -2,7 +2,7 @@ local _, ns = ...
 
 -- Both maps draw in their own canvas coordinates and reuse their own texture pools.
 -- Only the journal map supplies navigation. World map samples pass input through.
-function ns.CreateCreatureLocationOverlay(parent,navigate)
+function ns.CreateCreatureLocationOverlay(parent,navigate,bindGestures)
     local overlay={}
     local fills,dots,glows={},{},{}
     local trackingMode
@@ -24,7 +24,7 @@ function ns.CreateCreatureLocationOverlay(parent,navigate)
         GameTooltip:SetText(trackingMode=="observations" and "Observation location"
             or p.approximate and "Approximate kill location" or "Creature kill location")
         GameTooltip:AddLine(string.format("%.1f, %.1f",p.u*100,p.v*100),1,1,1)
-        if trackingMode=="observations" then GameTooltip:AddLine("Your position when you targeted this creature.",0.7,0.7,0.7)
+        if trackingMode=="observations" then GameTooltip:AddLine("Your position when you observed this creature.",0.7,0.7,0.7)
         elseif p.approximate then GameTooltip:AddLine("Your position when the kill was credited.",0.7,0.7,0.7) end
         GameTooltip:Show()
     end
@@ -108,6 +108,7 @@ function ns.CreateCreatureLocationOverlay(parent,navigate)
                     if navigate then
                         dot:EnableMouse(true)
                         dot:SetScript("OnMouseUp",function(_,button) navigate(button) end)
+                        if bindGestures then bindGestures(dot) end
                         dot:SetScript("OnEnter",showPoint)
                         dot:SetScript("OnLeave",hidePointTip)
                         dot:SetScript("OnHide",hidePointTip)

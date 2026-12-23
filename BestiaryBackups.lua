@@ -138,7 +138,7 @@ local entry=record({id=positive,name=names,category=names,rank=names,levelMin=po
         recent=array(record({guid=names,items=map(positive,natural)},{"guid","items"}))},{"samples","items","recent"}),
     kills=natural,soulCaptures=natural,soulQuality=function(v) return integer(v,0,6) end,
     sightings=natural,confirmed=boolean,autoLocked=boolean,personalEncountered=boolean,lockedBasic=basic,
-    locations=flags,subzones=map(names,flags),offenses=flags,resistances=flags,immunities=flags,ignoredTypeImmunities=flags,behaviours=flags,
+    locations=flags,subzones=map(names,flags),offenses=flags,ignoredInferredOffenses=flags,resistances=flags,immunities=flags,ignoredTypeImmunities=flags,behaviours=flags,
     behaviourSources=map(names,enum({monsterEmote=true,observedSpell=true,unitReaction=true})),ignoredBehaviours=flags,
     abilities=map(names,ability),ignoredAbilities=flags,damage=map(positive,damage),
     idNotes=record({spells=array(positive),text=prose}),tameable=boolean,tameabilitySource=names,

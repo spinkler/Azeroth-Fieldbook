@@ -60,6 +60,75 @@ def settings_client(saved="{version=1}"):
 
 
 class AddonSettingsTests(unittest.TestCase):
+    def test_nameplate_discoveries_default_off_and_sync_in_both_options_views(self):
+        lua = settings_client()
+        lua.execute("""
+            local book=openBookOptions().nameplateDiscoveries
+            local native=openPage('Journals').nameplateDiscoveries
+            assert(not book:GetChecked() and not native:GetChecked())
+            click(native,true)
+            assert(book:GetChecked() and AzerothFieldbookDB.nameplateDiscoveries)
+            click(book,false)
+            assert(not native:GetChecked() and AzerothFieldbookDB.nameplateDiscoveries==false)
+        """)
+        lua = settings_client("{version=1,nameplateDiscoveries=true}")
+        lua.execute("assert(openPage('Journals').nameplateDiscoveries:GetChecked())")
+
+    def test_highlighting_defaults_on_and_offense_inference_is_opt_in(self):
+        lua = settings_client()
+        lua.execute("""
+            local book=openBookOptions()
+            local general=openPage('General')
+            assert(general.highlightRestrictedData:GetChecked() and book.highlightRestrictedData:GetChecked())
+            click(general.highlightRestrictedData,false)
+            assert(not book.highlightRestrictedData:GetChecked() and AzerothFieldbookDB.highlightRestrictedData==false)
+            local journals=openPage('Journals')
+            assert(not journals.inferSpellOffenses:GetChecked() and not book.inferSpellOffenses:GetChecked())
+            click(book.inferSpellOffenses,true)
+            assert(journals.inferSpellOffenses:GetChecked() and AzerothFieldbookDB.inferSpellOffenses)
+        """)
+        lua = settings_client("{version=1,highlightRestrictedData=false,inferSpellOffenses=true}")
+        lua.execute("""
+            local book=openBookOptions()
+            assert(not book.highlightRestrictedData:GetChecked() and book.inferSpellOffenses:GetChecked())
+        """)
+
+    def test_hide_bestiary_index_is_opt_in_and_leaves_the_list_available(self):
+        lua = settings_client()
+        lua.execute("""
+            local native=openPage('General').hideBestiaryIndex
+            local check=openBookOptions().hideBestiaryIndex
+            eq(check.label:GetText(),'Hide index from the Bestiary')
+            assert(not check:GetChecked() and not native:GetChecked())
+            local b=AzerothFieldbookBestiarySection
+            shell.options.journal:Ensure(43,false,'Crab')
+            b.search:SetText('Crab')
+            assert(b.indexButton:IsShown())
+            b.indexButton.scripts.OnClick()
+            assert(b.letterButtons[3]:IsShown())
+            b.letterButtons[3].scripts.OnClick()
+            click(native,true)
+            b.scripts.OnUpdate(b,0.5)
+            assert(check:GetChecked() and AzerothFieldbookDB.hideBestiaryIndex)
+            assert(not b.indexButton:IsShown())
+            for _,letter in ipairs(b.letterButtons) do assert(not letter:IsShown()) end
+            assert(b.search:IsShown() and b.sortButton:IsShown() and b.listFilterButton:IsShown())
+            eq(b.search:GetText(),'Crab')
+            eq(b.rows[1].id,43)
+            click(check,false)
+            b.scripts.OnUpdate(b,0.5)
+            assert(not native:GetChecked() and b.indexButton:IsShown())
+            assert(not b.indexButton.afbSelected and not b.letterButtons[3]:IsShown())
+        """)
+        lua = settings_client("{version=1,hideBestiaryIndex=true}")
+        lua.execute("""
+            local check=openBookOptions().hideBestiaryIndex
+            local b=AzerothFieldbookBestiarySection
+            assert(check:GetChecked() and not b.indexButton:IsShown())
+            StaticPopupDialogs.AZEROTHFIELDBOOK_BESTIARY_RESET_CONFIRM.OnAccept()
+            assert(not check:GetChecked() and b.indexButton:IsShown())
+        """)
+
     def test_default_abilities_without_locations_in_both_journals_menus(self):
         lua = settings_client()
         lua.execute("""

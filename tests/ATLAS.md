@@ -829,9 +829,9 @@ blocked function/stack before attributing its cause to this path.
 ## Shared map brightness and Legacy Fill layout
 
 Legacy Fill uses a 20-unit checkbox in the Sub-zones header where Brightness
-previously sat. Map Layers keeps its own unobstructed button. Every Fieldbook
-map has a compact terrain brightness slider below its player-coordinate footer with no surrounding background,
-including the Bestiary and gathering Locations windows. The per-character
+previously sat. Map Layers keeps its own unobstructed button. Fieldbook maps
+have a compact terrain brightness slider below the player coordinates. Bestiary
+Locations places the slider at the left of the footer in both map sizes. The per-character
 `AzerothFieldbookDB.mapBrightness` preference applies across journals and storage
 scopes. Upgrade first preserves the active Atlas brightness, then falls back to
 Bestiary/gathering legacy settings and finally 80%. Existing legacy settings are

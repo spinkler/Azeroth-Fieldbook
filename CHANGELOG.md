@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.57.1 - 2026-12-23
+
+- `/fieldbook debug locations` lists active nameplates and soft targets, their last recording decisions and the source of the most recent saved point. Run the command again to refresh the snapshot.
+- Mouse over or target a creature to discover it. **Options → Journals → New discoveries allowed via nameplates** starts off. Nameplates and soft targets still collect **Locations** for personally discovered creatures. Shared pages alone do not count as personal discoveries.
+- The nameplate discovery setting also applies when a Loss of Control effect identifies a new caster by nameplate. You can still click the verified spell portrait to assign the ability manually.
+- In **Gatherer's Compendium**, the arrows beside the zone name cycle through zones with recorded positions for the selected herb or mineral. The expanded **Locations** view now uses the book's parchment without an outer border.
+- Restored 3D previews for **Demonsage** and **Spectral Iron Deposit**, including entries already in the Compendium.
+- The Bestiary header now shows levels beside location names only when a creature has multiple zones.
+- Use the mouse wheel to zoom into the Bestiary **Locations** map and drag with the left mouse button to pan. Clicks still navigate between zones.
+- Locked profiles now show grey checkboxes on **Defenses** and **Behaviour**. Removed the override instruction from the **Defenses** heading.
+- **Highlight restricted data in pink** now starts on. Existing preferences are preserved.
+- **Options → Journals → Attempt to automatically infer spell offenses from recorded spells** starts off. When enabled, **Offenses** selects and labels schools identified from confirmed spells' English in-game damage descriptions. Players can dismiss inferred schools, which stay out of shared reports.
+- Selecting a creature with **Locations** expanded now updates its portrait and loads its 3D model behind the map. Shrinking the map reveals the loaded model.
+- The **Locations** map has the same thin bronze border as the creature preview. The minimise button gains a yellow border while the map is expanded. **Brightness** sits on the left of the footer, and player coordinates appear only when available.
+- The Bestiary list arrows now move 17 rows at a time. The last creature on one page stays at the top of the next, and paging up keeps the first creature at the bottom.
+- **Hide index from the Bestiary** under **Options → General → Appearance** hides the Index button and A–Z shortcuts. It starts off for each character. Search, sorting, filters and the creature list stay available.
+- The arrow beside the loot filter sorts **Loot** and **Pickpocket Loot** by rarity, observed drop chance, name, total item count or item ID, in either direction. Each character remembers their choice. Skinning materials stay grouped below other corpse drops.
+- Updated in-game help, documentation and automated tests for discovery settings, location recording and diagnostics, map controls, creature previews, loot sorting, spell evidence and gathering locations.
+
 ## v0.57.0 - 2026-12-23
 
 ### Bestiary

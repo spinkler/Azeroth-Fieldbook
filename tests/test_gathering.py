@@ -735,6 +735,32 @@ class GatheringUITests(unittest.TestCase):
             assert(ns.GatheringResourceIcon(entry(rich))==10620)
         ''')
 
+    def test_demonsage_and_spectral_iron_previews_for_existing_entries_and_localized_objects(self):
+        self.lua.execute('''
+            local herb=journal:Discover('herb','Demonsage',100,'Mount Hyjal')
+            local ore=journal:Discover('mineral','Spectral Iron Deposit',101,"Shen'dralas")
+            entry(herb).modelFileID=nil
+            entry(ore).modelFileID=nil
+            shell:ShowSection('gathering');local book=gathering.frame
+            local function checkPreview(row,scene,fileID)
+                row.scripts.OnClick(row)
+                assert(scene:IsShown() and scene.actor.requestedModel==fileID)
+                scene.actor.loadedModel=fileID;scene.actor.bounds={-1,-1,0,1,1,2}
+                scene:UpdateFraming(.1)
+                assert(scene.actor:IsShown() and book.modelCaption:GetText()=='')
+            end
+            checkPreview(book.rows[1],book.model,219473)
+            checkPreview(book.rows[2],book.mineralModel,219532)
+            assert(ns.GatheringModel('herb','Sauge démoniaque',566786)==219473)
+            for _,id in ipairs({613761,613764}) do
+                assert(ns.GatheringModel('mineral','Gisement de fer spectral',id)==219532)
+            end
+            C_Item={GetItemIconByID=function(itemID) return itemID end}
+            assert(ns.GatheringResourceIcon(entry(herb))==248821 and ns.GatheringResourceIcon(entry(ore))==259226)
+            assert(ns.GatheringResourceIcon({id='herb:mountain silversage'})==13465)
+            assert(ns.GatheringResourceIcon({id='mineral:iron deposit'})==2772)
+        ''')
+
     def test_mineral_bounds_vectors_invalid_data_and_stale_loads(self):
         self.lua.execute('''
             gather('Copper Vein','copper',2575);gather('Dark Iron Deposit','dark',2575)
@@ -888,6 +914,66 @@ class GatheringUITests(unittest.TestCase):
             assert(not map.menu.rows[3]:IsShown())
         ''')
 
+    def test_location_arrows_cycle_mapped_zones_and_follow_dropdown_pages(self):
+        self.lua.execute('''
+            journal:Discover('herb','Silverleaf',100,'Zone 08a',{mapID=99,name='Zone 08a'})
+            for i=10,1,-1 do
+                mapID=100+i;mapName=string.format('Zone %02d',i);px=i/12
+                gather('Silverleaf','zone'..i)
+            end
+            shell:ShowSection('gathering');local book=gathering.frame
+            book.zoneRows[8].scripts.OnClick(book.zoneRows[8])
+            local map=gathering.locations:GetFrame()
+            local revision=journal.revision
+            assert(map.zoneButton:GetText()=='Zone 08' and map.previousZone:IsEnabled() and map.nextZone:IsEnabled())
+            assert(map.previousZone.point[2]==map.zoneButton and map.previousZone.point[3]=='LEFT')
+            assert(map.nextZone.point[2]==map.zoneButton and map.nextZone.point[3]=='RIGHT')
+            assert(map.zoneButton:GetWidth()==map.menu:GetWidth())
+            map.zoneButton.scripts.OnClick()
+            map.nextZone.scripts.OnClick()
+            assert(map.zoneButton:GetText()=='Zone 09' and not map.menu:IsShown())
+            assert(map.menu.rows[1].zone.mapID==109 and map.menu.previous:IsEnabled())
+            map.zoneButton.scripts.OnClick()
+            map.menu.rows[2].scripts.OnClick(map.menu.rows[2])
+            assert(map.zoneButton:GetText()=='Zone 10')
+            map.nextZone.scripts.OnClick()
+            assert(map.zoneButton:GetText()=='Zone 01' and map.menu.rows[1].zone.mapID==101)
+            assert(map.playerArrow:IsShown())
+            map.previousZone.scripts.OnClick()
+            assert(map.zoneButton:GetText()=='Zone 10' and not map.playerArrow:IsShown())
+            map.previousZone.scripts.OnClick()
+            assert(map.zoneButton:GetText()=='Zone 09' and journal.revision==revision)
+            local markers=0
+            for _,dot in ipairs(objects) do
+                if dot.parent==map.map and dot.location and dot:IsShown() then
+                    markers=markers+1;assert(dot.location.x==7500)
+                end
+            end
+            assert(markers==1)
+        ''')
+
+    def test_location_arrows_follow_resource_and_return_from_unrecorded_maps(self):
+        self.lua.execute('''
+            gather('Copper Vein','copper',2575)
+            journal:Discover('herb','Silverleaf',100,'Elwynn')
+            shell:ShowSection('gathering');local book=gathering.frame
+            book.locations.scripts.OnClick();local map=gathering.locations:GetFrame()
+            assert(map.zoneButton:IsEnabled() and not map.previousZone:IsEnabled() and not map.nextZone:IsEnabled())
+            mapID=52;mapName='Westfall';map.currentZone.scripts.OnClick()
+            assert(map.zoneButton:GetText()=='Westfall' and map.previousZone:IsEnabled() and map.nextZone:IsEnabled())
+            map.previousZone.scripts.OnClick()
+            assert(map.zoneButton:GetText()=='Elwynn' and not map.previousZone:IsEnabled())
+            book.rows[2].scripts.OnClick(book.rows[2])
+            assert(not map.zoneButton:IsEnabled() and not map.previousZone:IsEnabled() and not map.nextZone:IsEnabled())
+            gather('Silverleaf','westfall');mapID=38;mapName='Loch Modan';gather('Silverleaf','loch')
+            map.scripts.OnUpdate(map,1)
+            assert(map.zoneButton:GetText()=='Loch Modan' and map.nextZone:IsEnabled())
+            mapID=37;mapName='Elwynn';map.currentZone.scripts.OnClick()
+            map.previousZone.scripts.OnClick();assert(map.zoneButton:GetText()=='Westfall')
+            map.currentZone.scripts.OnClick()
+            map.nextZone.scripts.OnClick();assert(map.zoneButton:GetText()=='Loch Modan')
+        ''')
+
     def test_location_filter_per_resource_map_brightness_and_unavailable_map(self):
         self.lua.execute('''
             gather('Silverleaf','silver');mapID=52;mapName='Westfall'
@@ -941,6 +1027,9 @@ class GatheringUITests(unittest.TestCase):
             shell:ShowSection('gathering');local book=gathering.frame
             book.locations.scripts.OnClick();local overlay=gathering.locations:GetFrame()
             assert(overlay.parent==book and overlay:GetScale()==1)
+            assert(not overlay.template and overlay.paper.parent==overlay.map)
+            overlay.scripts.OnShow(overlay)
+            assert(book.details.alpha==0 and not book.mapOptions.worldMap:IsShown())
             assert(overlay.point[1]=='TOPLEFT' and overlay.point[2]==book)
             assert(overlay.point[4]==333 and overlay.point[5]==-87)
             assert(333+overlay:GetWidth()==936 and 87+overlay:GetHeight()==714)
@@ -960,6 +1049,7 @@ class GatheringUITests(unittest.TestCase):
             assert(overlay:IsShown() and overlay.creature:GetText()=='Silverleaf')
             assert(book.title:GetText()=='Silverleaf • Herb')
             book.locations.scripts.OnClick();assert(not overlay:IsShown())
+            assert(book.details.alpha==1 and book.mapOptions.worldMap:IsShown() and book.mapOptions.minimap:IsShown())
             book.locations.scripts.OnClick();assert(overlay:IsShown())
             shell:ShowSection('atlas');assert(not overlay:IsShown())
         ''')

@@ -69,7 +69,7 @@ class MapBrightnessTests(unittest.TestCase):
             assert(bj:GetLocationMapBrightness()==.4 and gj:GetLocationMapBrightness()==.4)
             local tiles=0
             for _,texture in ipairs(objects) do
-                if texture.parent==b.map and type(texture.texture)=='number' and texture:IsShown() then
+                if texture.parent==b.map.canvas and type(texture.texture)=='number' and texture:IsShown() then
                     assert(texture.vertexColor[1]==.4);tiles=tiles+1
                 end
             end

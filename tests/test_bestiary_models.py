@@ -29,6 +29,48 @@ def new_ui_client(files):
 
 
 class BestiaryModelTests(unittest.TestCase):
+    def test_expanded_locations_keeps_loading_the_selected_creature(self):
+        lua = new_ui_client(['SharingReport.lua', 'CreatureLocations.lua', 'LocationGeometry.lua',
+            'CreatureLocationOverlay.lua', 'CreatureLocationsWindow.lua', 'BestiaryJournal.lua',
+            'Scrollbars.lua', 'ActionButtons.lua', 'WindowFocus.lua', 'WindowPositions.lua',
+            'UIScale.lua', 'FieldbookShell.lua', 'BestiaryPages.lua', 'BestiaryBook.lua'])
+        lua.execute('''
+            function SetPortraitTextureFromCreatureDisplayID(texture,id) texture:SetTexture(id) end
+            function modelSetup(frame) frame.complete=true end
+            local j=ns.CreateBestiaryJournal({},function() return nil end)
+            for id=42,43 do j:Ensure(id,false,'Creature '..id).locations.Elwynn=true end
+            local book=ns.CreateBestiaryBook(j)
+            book:GetShell():ShowSection('bestiary',{creatureID=42})
+            local b=AzerothFieldbookBestiarySection
+            local model=b.model
+            eq(b.portrait:GetTexture(),4200)
+            b.dataTabs.locations.scripts.OnClick()
+            local map=AzerothFieldbookCreatureLocations
+            local function toggle()
+                map.expandButton.scripts.OnClick()
+                map.scripts.OnUpdate(map,0.3)
+            end
+            toggle()
+            model.complete=false
+            b.rows[2].scripts.OnClick(b.rows[2])
+            book:Refresh()
+            assert(map.expanded and b.modelPending and b.portraitUnknown:IsVisible())
+            assert(model:IsVisible(),'hidden ancestors prevent native model updates')
+            assert(not model:IsMouseEnabled() and not b.modelBorder:IsVisible())
+            model.complete=true
+            model.scripts.OnUpdate(model,0.5)
+            assert(map.expanded and not b.modelPending and b.portrait:IsVisible())
+            eq(b.portrait:GetTexture(),4300)
+            eq(model.scene,43)
+            eq(model:GetParent().alpha,0,'the loaded model stays concealed behind the map')
+            local generation=b.modelGeneration
+            toggle()
+            assert(not map.expanded and model:IsMouseEnabled() and b.modelBorder:IsVisible())
+            eq(model:GetParent().alpha,1)
+            eq(model.alpha,1)
+            eq(b.modelGeneration,generation,'minimising uses the already loaded scene')
+        ''')
+
     def test_mana_rift_reveals_its_aura_model_after_delayed_load(self):
         lua = new_ui_client(['SharingReport.lua', 'BestiaryJournal.lua', 'Scrollbars.lua',
             'ActionButtons.lua', 'WindowFocus.lua', 'WindowPositions.lua', 'UIScale.lua',

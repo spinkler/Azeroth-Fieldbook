@@ -151,9 +151,12 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
     local activeTrackingSections={}
     for _,section in ipairs(ns.TrackingSections) do activeTrackingSections[section[1]]=ns.GetSectionAccountTracking(db,section[1]) end
     local seenGUIDs = {}
+    -- One transient decision per active token. Never put unit IDs or GUIDs in saved data.
+    journal.nearbyChecks={}
     local seenOrder, nextSeen, sightingLimit = {}, 1, 2048
     local function clearSightings()
         seenGUIDs, seenOrder, nextSeen = {}, {}, 1
+        journal.nearbyChecks={}
     end
     -- Counting a sighting and accepting a map position are independent. Both
     -- use the same bounded, session-only history, including for locked entries.
@@ -679,6 +682,9 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         end
         if next(tokens) then deletedSelections[id]=tokens end
         -- Forget transient sightings, but keep the durable discovery/kill credit.
+        for unit,check in pairs(self.nearbyChecks) do
+            if creatureID(check.guid)==id then self.nearbyChecks[unit]=nil end
+        end
         for guid, observed in pairs(seenGUIDs) do if observed.id == id then seenGUIDs[guid] = nil end end
         for guid, observed in pairs(killInstances) do if observed.id == id then killInstances[guid] = nil end end
         -- Remove legacy observations too, so reload cannot migrate the entry back.
@@ -688,6 +694,10 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
     end
     function journal:GetSingleObservationWindow()
         return db.singleObservationWindow ~= false
+    end
+    function journal:GetNameplateDiscoveries() return db.nameplateDiscoveries==true end
+    function journal:SetNameplateDiscoveries(enabled)
+        db.nameplateDiscoveries=enabled==true
     end
     function journal:GetLockNewCritters() return db.lockNewCritters~=false end
     function journal:SetLockNewCritters(enabled) db.lockNewCritters=enabled==true end
@@ -737,7 +747,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         return "{"..table.concat(parts).."}"
     end
     local stableFields={"name","category","rank","levelMin","levelMax","locations","subzones","ignoredAbilities",
-        "offenses","resistances","immunities","ignoredTypeImmunities","behaviours","behaviourSources","ignoredBehaviours","disposition","damage","idNotes","tameable","discoveryProgress"}
+        "offenses","ignoredInferredOffenses","resistances","immunities","ignoredTypeImmunities","behaviours","behaviourSources","ignoredBehaviours","disposition","damage","idNotes","tameable","discoveryProgress"}
     -- Entries replaced by deletion, reset or backup restore must not be retained.
     local stableRevisions=setmetatable({},{__mode="k"})
     local stableContentSignatures=setmetatable({},{__mode="k"})
@@ -747,7 +757,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         {"locations","location changed"},{"subzones","location changed"},
         {"behaviours","behaviour changed"},{"behaviourSources","behaviour changed"},{"ignoredBehaviours","behaviour changed"},
         {"offenses","offenses changed"},{"resistances","resistances changed"},{"immunities","immunities changed"},
-        {"ignoredTypeImmunities","immunities changed"},{"ignoredAbilities","abilities changed"},
+        {"ignoredInferredOffenses","offenses changed"},{"ignoredTypeImmunities","immunities changed"},{"ignoredAbilities","abilities changed"},
         {"name","creature details changed"},{"category","creature details changed"},{"rank","creature details changed"},
         {"disposition","disposition changed"},{"tameable","tameability changed"},{"discoveryProgress","discovery record changed"},
     }
@@ -894,7 +904,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         return ns.ShouldIgnoreBestiarySpell(db, spellID)
     end
     function journal:GetSpellIDWindowOption(key)
-        if key == "displaySpellIDWindow" or key == "ignoreDazed" then return db[key] ~= false end
+        if key == "displaySpellIDWindow" or key == "ignoreDazed" or key == "highlightRestrictedData" then return db[key] ~= false end
         if key == "spellIDWindowAlpha" then return tonumber(db[key]) or 0.35 end
         return db[key] == true
     end
@@ -923,6 +933,11 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
     function journal:GetSpellFeedback() return db.spellFeedback == true end
     function journal:SetSpellFeedback(enabled) db.spellFeedback = enabled == true end
     function journal:GetKillCountTooltips() return db.showKillCountTooltips~=false end
+    function journal:GetHideBestiaryIndex() return db.hideBestiaryIndex==true end
+    function journal:SetHideBestiaryIndex(enabled)
+        db.hideBestiaryIndex=enabled==true
+        self:Touch()
+    end
     function journal:GetSuppressRankInfo() return db.suppressRankInfo~=false end
     function journal:GetDispositionNameColour() return db.dispositionNameColour~=false end
     function journal:SetDispositionNameColour(enabled)
@@ -1110,45 +1125,68 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         local known=entry.levelsByZone and entry.levelsByZone[zone]
         return level and level<=1000 and not (known and known[level])
     end
-    local function prototypeObservation(self,entry,unit,guid,observation)
+    local function qualifyLocation(self,entry,unit,guid,level,nearby)
         local L=ns.CreatureLocations
-        if not L or not L.prototypeEnabled then return end
+        if not L or not L.prototypeEnabled then return nil,"location recording paused" end
         -- Switching targets, hovering the same spawn or crossing a zone must
         -- not produce a trail, even if the creature is no longer in combat.
-        if self:HasCombatSighting(guid) or creatureID(guid)~=entry.id then return end
+        if self:HasCombatSighting(guid) then return nil,"previously seen in combat" end
+        if creatureID(guid)~=entry.id then return nil,"creature identity changed" end
         local mappedZone=seenGUIDs[guid] and seenGUIDs[guid].mappedZone
-        local level=observation.level
-        if mappedZone and not needsLevel(entry,mappedZone,level) then return end
+        if mappedZone and not needsLevel(entry,mappedZone,level) then return nil,"already mapped this individual" end
         local at=now()
-        if not at then return end
+        if not at then return nil,"clock unavailable" end
         local state=locationCapture[entry]
-        if state and at>=state.at and at-state.at<1 then return end
-        state=state or {};locationCapture[entry]=state;state.at=at
+        if state and at>=state.at and at-state.at<1 then return nil,"one-second capture cooldown for this creature type" end
+        -- A distant passive observation must not consume the capture slot
+        -- for a nearer target or mouseover of the same species.
+        if not nearby then
+            state=state or {};locationCapture[entry]=state;state.at=at
+        end
         -- A newly readable level still needs full proximity and border checks,
         -- even at a stationary point. It must not create a second map pin.
-        local last=state.last
+        local last=state and state.last
         local levelOnly=mappedZone
         if last and not mappedZone then
             local candidate=L.Observation()
-            if not candidate then return end
+            if not candidate then return nil,"player position unavailable" end
             if last.mapID==candidate.mapID then
-                if not candidate.width or not candidate.height then return end
+                if not candidate.width or not candidate.height then return nil,"map scale unavailable for movement check" end
                 local dx=(candidate.point.x-last.point.x)*candidate.width/10000
                 local dy=(candidate.point.y-last.point.y)*candidate.height/10000
                 if dx*dx+dy*dy<100 then
-                    if not needsLevel(entry,last.zoneName,level) then return end
+                    if not needsLevel(entry,last.zoneName,level) then return nil,"less than 10 yards from previous observation" end
                     levelOnly=last.zoneName
                 end
             end
         end
         local result,sample=L.CheckObservation(unit,guid)
         if result.inCombat then rememberCombat(unit,guid,entry.id) end
-        if not sample then return end
+        if not sample then
+            if nearby and result.range and not result.range.yards then
+                local r=result.range
+                return nil,result.reason.." (40 yd: "..r.item40..", 35 yd: "..r.item..", interact: "..r.interact..")"
+            end
+            return nil,result.reason
+        end
         -- Even a previously saved coordinate fixes this individual's location.
         -- Failed range and map checks leave it eligible for a later observation.
-        if mappedZone and mappedZone~=sample.zoneName then return end
+        if mappedZone and mappedZone~=sample.zoneName then return nil,"already mapped in another zone" end
+        return {sample=sample,levelOnly=levelOnly,at=at}
+    end
+    local function recordLocation(self,entry,unit,guid,observation,qualified)
+        if not guid then return end
+        qualified=qualified or qualifyLocation(self,entry,unit,guid,observation.level)
+        if not qualified then return end
+        local sample=qualified.sample
+        local L=ns.CreatureLocations
+        local state=locationCapture[entry] or {}
+        state.at=qualified.at;locationCapture[entry]=state
         sightingFor(guid,entry.id).mappedZone=sample.zoneName
-        if levelOnly==sample.zoneName then return sample.zoneName end
+        if qualified.levelOnly==sample.zoneName then
+            qualified.outcome="RECORDED: zone level only, no new point"
+            return sample.zoneName
+        end
         state.last=sample
         observation.locationQualified=true
         local zone=sample.zoneName
@@ -1166,6 +1204,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         local p=sample.point
         local saved=entry.observationLocations and entry.observationLocations[sample.mapID]
         local old=saved and saved.points[1+p.x*10001+p.y]
+        qualified.outcome=old and "ACCEPTED: point already saved" or "SKIP: zone accepted but point could not be stored"
         if not old then
             local recorded=L.Record(entry,sample,"observations")
             saved=entry.observationLocations and entry.observationLocations[sample.mapID]
@@ -1173,6 +1212,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
             if recorded and stored then
                 changed=true
                 observation.locationAdded=not old
+                qualified.outcome="RECORDED: new point in "..zone
                 -- Transient diagnostics, separate from SavedVariables. Keep the
                 -- last actual write visible through subsequent unchanged scans.
                 self.prototypeLocationStats=self.prototypeLocationStats or {added=0,refreshed=0}
@@ -1180,18 +1220,21 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
                 local action=old and "refreshed" or "added"
                 stats[action]=stats[action]+1
                 local total=0;for _ in pairs(saved.points) do total=total+1 end
-                stats.last={action=action,creatureID=entry.id,mapID=sample.mapID,x=p.x,y=p.y,points=total}
+                stats.last={action=action,creatureID=entry.id,mapID=sample.mapID,x=p.x,y=p.y,points=total,unit=unit}
             end
         end
         observation.location=zone
         if changed then self:Touch() end
         return zone
     end
-    function journal:Observe(unit, explicit, sourceGUID)
-        if ns.IsFieldbookSectionEnabled and not ns.IsFieldbookSectionEnabled("bestiary") then return end
+    local function observe(self,unit,explicit,sourceGUID,nearby)
+        if ns.IsFieldbookSectionEnabled and not ns.IsFieldbookSectionEnabled("bestiary") then return nil,"Bestiary disabled" end
         self:UpdateDeletedSelections()
-        local id, _, affiliation, questObjective = identify(unit, explicit, sourceGUID)
-        if not id or deletedSelections[id] then return end
+        local id,reason,affiliation,questObjective,identifiedGUID=identify(unit,explicit,sourceGUID,nil,nearby)
+        if not id then return nil,reason or "ineligible unit" end
+        if deletedSelections[id] or (nearby and trackingDB.bestiary.deletedEntries and trackingDB.bestiary.deletedEntries[id]) then
+            return nil,"entry explicitly deleted"
+        end
         -- Match Blizzard's target-frame level/skull decision. Never fall back
         -- to the raw level when the effective value is hidden or unknown.
         local levelAPI = type(UnitEffectiveLevel)=="function" and UnitEffectiveLevel or UnitLevel
@@ -1202,24 +1245,48 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         }
         local liveGUID = read(UnitGUID, unit)
         if sourceGUID and liveGUID ~= sourceGUID then return end
+        if nearby and (not str(liveGUID) or liveGUID~=identifiedGUID) then return nil,"creature identity changed" end
         local locationGUID
-        if str(liveGUID) and read(UnitIsDead, unit) == false then
-            observeInstance(id, liveGUID, now())
-            local observed = killInstances[liveGUID]
+        local dead
+        if str(liveGUID) then dead=read(UnitIsDead,unit) end
+        if dead==false then
+            if not nearby then observeInstance(id, liveGUID, now()) end
+            local observed = not nearby and killInstances[liveGUID]
             local combat = read(UnitAffectingCombat, unit)
             -- A fighting target must not take the entry's one-second capture
             -- slot from a different, peaceful mouseover of the same species.
             if combat == true then
                 rememberCombat(unit,liveGUID,id)
-            elseif combat == false then
+                if nearby then return nil,"creature in combat" end
+            elseif combat == false and (nearby or unit=="target" or unit=="mouseover") then
                 locationGUID = liveGUID
             end
             if observed and combat ~= true then
                 clearTerminal(liveGUID, observed)
             end
         end
-        if self.entries[id] and self.entries[id].confirmed and self:GetCreatureName(id) then
-            local entry=self.entries[id]
+        -- Gate first discovery before Ensure, including a verified spell source
+        -- that WoW identifies by nameplate. Shared pages still need an encounter.
+        local existing=self.entries[id]
+        if unit~="target" and unit~="mouseover" and not (existing and existing.personalEncountered and self:GetCreatureName(id)) then
+            if not (ns.CreatureLocations and ns.CreatureLocations.IsNameplate(unit)) then
+                return nil,nearby and "soft targets only map personally discovered creatures" or "personal encounter required"
+            end
+            if not self:GetNameplateDiscoveries() then
+                return nil,"nameplate discoveries off; mouse over or target this creature first"
+            end
+        end
+        -- Skipped checks leave this individual eligible for a later mouseover.
+        local qualified
+        if nearby then
+            if dead~=false then return nil,dead and "creature is dead" or "life state unavailable" end
+            if not locationGUID then return nil,"creature combat state unavailable" end
+            qualified,reason=qualifyLocation(self,existing or {id=id},unit,locationGUID,observation.level,true)
+            if not qualified then return nil,reason end
+            if read(UnitGUID,unit)~=identifiedGUID then return nil,"creature identity changed" end
+        end
+        if existing and existing.confirmed and self:GetCreatureName(id) then
+            local entry=existing
             local wasPersonal=entry.personalEncountered
             -- A locked skull placeholder can acquire its first readable level;
             -- an already observed, locked range remains frozen.
@@ -1233,25 +1300,26 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
             self:ObserveTameability(unit)
             local _,discovered=self:Ensure(id, false, nil, observation)
             observation.entryAnnouncement=not wasPersonal
-            local zone=locationGUID and prototypeObservation(self,entry,unit,locationGUID,observation)
+            local zone=recordLocation(self,entry,unit,locationGUID,observation,qualified)
             recordDiscovery(self, self.entries[id], level, zone, observation)
             if not wasPersonal and onEntryAdded then onEntryAdded(entry,discovered,observation,creditFor(id).discovered) end
-            return id
+            return id,qualified and qualified.outcome
         end
         local name = creatureName(read(UnitName, unit))
-        if not name then return end
+        if not name then return nil,"creature name unavailable" end
         if sourceGUID and read(UnitGUID, unit) ~= sourceGUID then return end
+        if nearby and read(UnitGUID,unit)~=identifiedGUID then return nil,"creature identity changed" end
         local wasNamed = self.entries[id] and creatureName(self.entries[id].name)
         local wasPersonal = self.entries[id] and self.entries[id].personalEncountered
         local unclassified = not self.entries[id] or self.entries[id].category == "Unclassified"
         local entry, discovered = self:Ensure(id, false, name, observation)
-        if not entry then return end
+        if not entry then return nil,"entry unavailable" end
         self:MarkFactionAffiliation(id, affiliation, questObjective)
         observation.entryAnnouncement=not wasNamed or not wasPersonal
         self:ObserveTameability(unit)
-        local zone=locationGUID and prototypeObservation(self,entry,unit,locationGUID,observation)
+        local zone=recordLocation(self,entry,unit,locationGUID,observation,qualified)
         recordDiscovery(self, entry, level, zone, observation)
-        if entry.confirmed then return id end
+        if entry.confirmed then return id,qualified and qualified.outcome end
         local classification = read(UnitClassification, unit)
         local changed = entry.name ~= name
         entry.name = name
@@ -1288,7 +1356,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         end
         if (not wasNamed or not wasPersonal) and onEntryAdded then onEntryAdded(entry, discovered, observation, creditFor(id).discovered) end
         if changed then self:Touch() end
-        return id
+        return id,qualified and qualified.outcome
     end
     local function typeImmunity(entry,name)
         if not entry or not entry.personalEncountered then return false end
@@ -1311,6 +1379,51 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
                 and not (entry.ignoredTypeImmunities and entry.ignoredTypeImmunities[name]) then result[name]=true end
         end
         return result
+    end
+    function journal:GetInferSpellOffenses() return db.inferSpellOffenses==true end
+    function journal:SetInferSpellOffenses(enabled)
+        db.inferSpellOffenses=enabled==true;self:Touch()
+    end
+    -- Require an explicit damage action in the client's description. A spell
+    -- name or a mention of a school in a ward, resistance or buff is insufficient.
+    local function damageSchool(description)
+        if not str(description) then return end
+        local text=description:lower():gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):gsub("%s+"," ")
+        text=text:gsub("%d[%d,%.]*","@"):gsub("@ to @","@"):gsub("@%s*%-%s*@","@")
+        local result,mentioned
+        for pos,word in text:gmatch("()(%a+) damage%f[%A]") do
+            local school=word:sub(1,1):upper()..word:sub(2)
+            if magicSchools[school] then
+                if mentioned and mentioned~=school then return end
+                mentioned=school
+                local before=text:sub(1,pos-1):gsub("@ $","")
+                if before:match("%f[%a]deals? $") or before:match("%f[%a]causes? $")
+                    or before:match("%f[%a]inflicts? $") or before:match("%f[%a]dealing $")
+                    or before:match("%f[%a]causing $") or before:match("%f[%a]inflicting $")
+                    or before:match("%f[%a]blasts? [^%.!;]- for $") or before:match("%f[%a]strikes? [^%.!;]- for $")
+                    or before:match("%f[%a]hits? [^%.!;]- for $") then
+                    result=school
+                end
+            end
+        end
+        return result
+    end
+    -- These selections are derived only for the Offenses view. Do not promote
+    -- guesses to personal observations in shared reports or saved profiles.
+    function journal:GetInferredOffenses(id)
+        local entry=self.entries[id]
+        if not self:GetInferSpellOffenses() or not entry or not entry.personalEncountered then return end
+        local describe=C_Spell and C_Spell.GetSpellDescription or GetSpellDescription
+        if type(describe)~="function" then return end
+        local inferred={}
+        for _,ability in pairs(entry.abilities or {}) do
+            if ability.state=="confirmed" and number(ability.spellID) then
+                local school=damageSchool(read(describe,ability.spellID))
+                if school and not (entry.ignoredInferredOffenses and entry.ignoredInferredOffenses[school])
+                    and not (entry.offenses and entry.offenses[school]) then inferred[school]=true end
+            end
+        end
+        return inferred
     end
     local function setSchoolObservation(self, id, field, school, enabled)
         local entry = self.entries[id]
@@ -1345,7 +1458,19 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         return true
     end
     function journal:SetOffense(id, school, enabled)
-        return setSchoolObservation(self, id, "offenses", school, enabled)
+        if not setSchoolObservation(self,id,"offenses",school,enabled) then return false end
+        local entry=self.entries[id]
+        if enabled and entry.ignoredInferredOffenses then
+            entry.ignoredInferredOffenses[school]=nil
+        elseif not enabled then
+            local inferred=self:GetInferredOffenses(id)
+            if inferred and inferred[school] then
+                entry.ignoredInferredOffenses=entry.ignoredInferredOffenses or {}
+                entry.ignoredInferredOffenses[school]=true
+                self:Touch()
+            end
+        end
+        return true
     end
     function journal:SetBehaviour(id, name, enabled)
         local entry = self.entries[id]
@@ -2032,6 +2157,17 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         self:Touch()
         return true
     end
+    local lootSortFields={rarity=true,chance=true,name=true,count=true,itemID=true}
+    function journal:GetLootSort()
+        local field=lootSortFields[db.lootSort] and db.lootSort or "itemID"
+        return field,db.lootSortDescending==true
+    end
+    function journal:SetLootSort(field,descending)
+        if not lootSortFields[field] then return false end
+        -- Only the loot panel needs updating. The creature index is unchanged.
+        db.lootSort,db.lootSortDescending=field,descending==true
+        return true
+    end
     function journal:GetLootSearchName(itemID)
         local name = read(C_Item and C_Item.GetItemInfo or GetItemInfo, itemID)
         if str(name) then return name:lower() end
@@ -2215,14 +2351,66 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
             return a,b,c
         end
     end
-    local originalObserve=journal.Observe
     function journal:Observe(unit, explicit, sourceGUID)
         self:ObserveZoneTerritory()
         local guid=read(UnitGUID,unit)
-        local id=originalObserve(self,unit,explicit,sourceGUID)
+        local id=observe(self,unit,explicit,sourceGUID)
         if id then self:ObserveDisposition(unit,id,guid) end
         if id then self:TrackStableContent(id,true) end
         return id
+    end
+    local function tryNearby(self,unit,guid)
+        if self:HasCombatSighting(guid) then return nil,"previously seen in combat" end
+        local sighting=seenGUIDs[guid]
+        if sighting and sighting.mappedZone then
+            local entry=self.entries[sighting.id]
+            local level=read(UnitEffectiveLevel or UnitLevel,unit)
+            if not entry or not number(level) or not needsLevel(entry,sighting.mappedZone,level) then
+                return nil,"already mapped this individual"
+            end
+        end
+        return observe(self,unit,false,nil,true)
+    end
+    function journal:ObserveNearbyUnit(unit)
+        local L=ns.CreatureLocations
+        if not L or not L.prototypeEnabled or not L.IsNearbyUnit(unit) then return end
+        local guid=read(UnitGUID,unit)
+        if not creatureID(guid) then self.nearbyChecks[unit]=nil;return end
+        local check=self.nearbyChecks[unit]
+        if not check or check.guid~=guid then
+            check={guid=guid};self.nearbyChecks[unit]=check
+        end
+        local id,reason=tryNearby(self,unit,guid)
+        check.at=now()
+        check.reason=not id and reason or nil
+        if id then
+            check.outcome=reason
+            self:ObserveZoneTerritory()
+            self:ObserveDisposition(unit,id,guid)
+            self:TrackStableContent(id,true)
+        end
+        return id
+    end
+    -- Report the real scan decision without rerunning identification, range
+    -- or map checks. WoW can recycle a unit token between scans.
+    function journal:DescribeNearbyUnit(unit,paused)
+        local guid=read(UnitGUID,unit)
+        if not str(guid) then
+            return read(UnitExists,unit)==false and "no unit" or "SKIP: identity unavailable or restricted"
+        end
+        local id=creatureID(guid)
+        if not id then return "SKIP: not a creature" end
+        local name=creatureName(read(UnitName,unit)) or self:GetCreatureName(id) or "Unknown creature"
+        if read(UnitGUID,unit)~=guid then return "WAITING: identity changed during report" end
+        local label=name.." (#"..id..") - "
+        if paused then return label.."PAUSED: "..paused end
+        local check=self.nearbyChecks[unit]
+        if not check or check.guid~=guid then return label.."WAITING: pending scan" end
+        local at=now()
+        local age=at and check.at and string.format(" (%.1fs ago)",math.max(0,at-check.at)) or ""
+        local result=check.reason and ("SKIP: "..check.reason) or check.outcome or "no result"
+        local earlier=check.reason and check.outcome and (" | earlier: "..check.outcome) or ""
+        return label..result..age..earlier
     end
     for id in pairs(journal.entries) do
         journal:IsEntryAutoLocked(id)

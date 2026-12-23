@@ -219,6 +219,12 @@ local function shareButton(parent,action)
 end
 ns.FieldbookUI = {Label=label, SectionTitle=sectionTitle, EntryCount=entryCount, Button=button, ShareButton=shareButton, MenuButton=menuButton, FilterButton=filterButton, DismissOnOutsideClick=dismissOnOutsideClick, StyleMenuArrow=styleMenuArrow, Close=cornerClose, Edit=edit, Search=search, StyleMenuRow=styleMenuRow}
 ns.FieldbookUI.EntryDivider=entryDivider
+function ns.FieldbookUI.StylePreviewBorder(panel,background)
+    panel:SetBackdrop({bgFile=background and "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=8,insets={left=2,right=2,top=2,bottom=2}})
+    if background then panel:SetBackdropColor(0.045,0.032,0.018,0.88) end
+    panel:SetBackdropBorderColor(0.37,0.25,0.11,0.90)
+end
 function ns.FieldbookUI.LocationDropdown(parent,x,y,width,onSelect)
     local menu=CreateFrame("Frame",nil,parent,"BackdropTemplate")
     local control=menuButton(parent,"Choose zone",x,y,width,function() menu:SetShown(not menu:IsShown()) end)

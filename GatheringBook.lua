@@ -626,7 +626,6 @@ function ns.CreateGatheringBook(journal,shell)
         book.title:SetJustifyV("MIDDLE")
 
         styleSelection(book.locations,nil,true)
-        locations:SetVisibilityCallback(function(shown) book.locations:SetSelected(shown) end)
         book.empty=label(book,"Mouse over a herb or mineral to discover it and its zone, even without the profession.\n\nInteract with it to record coordinates. Each entry keeps your interactions, completed gathers and field notes.",342,-115,558)
         book.empty:SetSpacing(6)
         book.details=CreateFrame("Frame",nil,book);book.details:SetAllPoints(book)
@@ -751,6 +750,13 @@ function ns.CreateGatheringBook(journal,shell)
             end)
             book.mapOptions[key]=control
         end
+        locations:SetVisibilityCallback(function(shown)
+            book.locations:SetSelected(shown)
+            -- Use the book's own parchment and keep the preview loaded behind the map.
+            detail:SetAlpha(shown and 0 or 1)
+            for _,control in pairs(book.mapOptions) do control:SetShown(not shown) end
+            if shown then book.note:ClearFocus() end
+        end)
         local filter=CreateFrame("Frame",nil,filterMenu,"BackdropTemplate")
         filter:SetSize(260,284);filter:SetPoint("TOPLEFT",book.locationsButton,"TOPRIGHT",0,8)
         filter:SetFrameLevel(filterMenu:GetFrameLevel()+5);filter:EnableMouse(true);filter:SetClampedToScreen(true)
@@ -825,8 +831,8 @@ function ns.CreateGatheringBook(journal,shell)
     shell:RegisterSection("gathering",{title="Gatherer's Compendium",icon="Interface\\Icons\\Trade_Herbalism",
         help="|cffffd1001. Discover|r\nBuild a record of herbs and minerals by hovering over their readable world tooltips. You do not need Herbalism or Mining to discover them. Hovering records the resource and zone, not a position or completed gather.\n\n"..
             "|cffffd1002. Record positions|r\nStarting a Herbalism or Mining cast records your approximate position, even if interrupted. A successful cast also counts as a completed gather, not a quantity of loot. An interaction rejected for missing profession or rank can still record a position when the matching skill error is readable.\n\n"..
-            "|cffffd1003. Browse|r\nUse Herbs, Minerals, search, sorting and Locations filters to find an entry. Previous and Next browse matching entries. Scroll the list if there are more than sixteen matches.\n\n"..
-            "|cffffd1004. Review locations|r\nClick a zone under Locations to see recorded interaction positions. Green dots mark herbs; gold dots mark minerals. Hover a dot for coordinates. These are approximate player positions, not proof that a node is currently available. Hover-only discoveries have no dots.\n\n"..
+            "|cffffd1003. Browse|r\nUse Herbs, Minerals, search, sorting and Locations filters to find an entry. Scroll the list to browse matching entries.\n\n"..
+            "|cffffd1004. Review locations|r\nClick a zone under Locations to open its map. Use the arrows beside the zone name to cycle through zones with recorded positions for this resource. Green dots mark herbs and gold dots mark minerals. Hover a dot for your approximate position when gathering. A node may no longer be there. Hover-only discoveries have no dots.\n\n"..
             "|cffffd1005. Map display|r\nEnable Show nodes on world map or Show nodes on minimap to see recent or nearby positions. Both start off. Under Options > General > Appearance, you can replace world map dots with herb and ore icons. This also applies to selections in the Gatherer's drawer. The minimap and Locations view keep their dots.\n\n"..
             "|cffffd1006. Field notes|r\nWrite a note and click Save notes. Observed loot records readable drops linked to completed gathers; its stack ranges describe past observations, not guaranteed yields.\n\nAccount-wide tracking in Options applies to this journal too. It starts on; turn it off to use this character's separate journal after /reload. Gathering records are separate from Bestiary resets, backups and sharing.",
         frameName="AzerothFieldbookGatheringSection",build=build,

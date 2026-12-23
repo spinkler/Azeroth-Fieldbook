@@ -1,4 +1,4 @@
-"""The Bestiary filters loot quality in the detail view and searches observed drops in the index."""
+"""Bestiary loot sorting, quality filtering and observed drop searches."""
 from test_locations import LocationsWindowTests, ROOT
 lua = LocationsWindowTests().client(book=True)
 for module in ['SharingReport.lua', 'RumoursWindow.lua']:
@@ -91,6 +91,20 @@ lua.execute(r"""
     end
     outsideClick(b.listFilterMenu,b.listFilterButton,locations)
     outsideClick(b.lootFilterMenu,b.lootFilter)
+    outsideClick(b.lootSortMenu,b.lootSortButton)
+    b.lootFilter.scripts.OnClick();b.lootSortButton.scripts.OnClick()
+    assert(b.lootSortMenu:IsShown() and not b.lootFilterMenu:IsShown())
+    b.lootFilter.scripts.OnClick()
+    assert(b.lootFilterMenu:IsShown() and not b.lootSortMenu:IsShown())
+    b.lootFilter.scripts.OnClick()
+    local function checkHeader(inset)
+        local sort,filter=b.lootSortButton,b.lootFilter
+        assert(sort:IsVisible() and sort:GetWidth()==filter:GetWidth() and sort:GetWidth()==sort:GetHeight())
+        eq(sort.point[2],b.lootBorder);eq(sort.point[4],-inset)
+        assert(filter.point[2]==sort and filter.point[3]=='LEFT' and filter.point[4]<0)
+        local filterLeft=b.lootBorder:GetWidth()-inset-sort:GetWidth()+filter.point[4]-filter:GetWidth()
+        assert(b.lootHeading.point[2]+b.lootHeading:GetWidth()<filterLeft,'heading leaves room for both controls')
+    end
     local function shown()
         local n=0;for _,row in ipairs(b.lootRows) do if row:IsShown() then n=n+1 end end;return n
     end
@@ -105,7 +119,7 @@ lua.execute(r"""
     e.loot.items[105]={quantity=1,drops=1}
     book:Refresh()
     assert(b.lootScrollBar:IsShown() and b.lootScroll.mouseWheel)
-    eq(b.lootFilter.point[4],-26);eq(b.lootHeading:GetWidth(),276)
+    checkHeader(26)
     b.lootScroll:SetVerticalScroll(30)
     b.dataTabs.damage.scripts.OnClick()
     assert(b.damageButton:IsVisible() and b.lootFilter:IsVisible() and b.lootRows[1]:IsVisible())
@@ -134,7 +148,7 @@ lua.execute(r"""
     b.scripts.OnUpdate(b,0.5);eq(shown(),2)
     toggle('Rare');eq(shown(),0);eq(b.noLoot.text,'No drops match the quality filter.')
     assert(not b.lootScrollBar:IsShown())
-    eq(b.lootFilter.point[4],-6);eq(b.lootHeading:GetWidth(),296)
+    checkHeader(6)
 
     assert(b.lootFilter:IsShown(),'Recorded drops keep the filter available even when all qualities are hidden')
     b.lootFilter.scripts.OnClick(b.lootFilter,'RightButton');eq(shown(),3)
@@ -146,6 +160,7 @@ lua.execute(r"""
     e.loot={samples=10,items={}}
     b.review.scripts.OnClick()
     assert(not b.lootFilter:IsShown() and not b.lootFilterMenu:IsShown(),'Empty observed corpses have no loot to filter')
+    assert(not b.lootSortButton:IsShown() and not b.lootSortMenu:IsShown())
     assert(not b.rumoursButton:IsShown())
     e.rumours={{kind='offense',value='Fire',sender='Erna Lionguard'}}
     j:Touch();book:Refresh()
@@ -157,6 +172,7 @@ lua.execute(r"""
     eq(rumours:GetWidth(),b.lootBorder:GetWidth());eq(rumours:GetHeight(),b.lootBorder:GetHeight())
     assert(rumours.title:IsShown() and not rumours.closeButton:IsShown())
     assert(not rumours.paper:IsShown() and not b.lootHeading:IsShown() and not b.lootScroll:IsShown())
+    assert(not b.lootSortButton:IsVisible() and not b.lootSortMenu:IsShown())
     for _,tab in pairs(b.dataTabs) do assert(tab:IsVisible()) end
     assert(b.damageButton:IsVisible())
     assert(-rumours.area.point[3]+rumours.area:GetHeight()<=rumours:GetHeight())
@@ -176,6 +192,86 @@ lua.execute(r"""
 
 """)
 print('PASS: loot quality filtering, unknown cache refresh, toggling and record preservation')
+
+lua = LocationsWindowTests().client(book=True)
+lua.execute(r"""
+    local names={'Zebra','apple','Berry',[5]='Wolf Hide',[6]='Cat Hide'}
+    local qualities={2,4,3,[5]=3,[6]=1}
+    local reads=0
+    function GetItemInfo(id)
+        reads=reads+1
+        if names[id] then return names[id],'|Hitem:'..id..'|h['..names[id]..']|h',qualities[id] end
+    end
+    function GetItemInfoInstant(id) return id,nil,nil,nil,nil,id>=5 and 7 or 4,6 end
+    local function drop(quantity,drops) return {quantity=quantity,drops=drops} end
+    e.loot={samples=10,items={drop(11,1),drop(4,4),drop(9,2),drop(5,2),drop(2,1),drop(3,3)}}
+    e.pickpocketLoot={samples=4,items={[2]=drop(4,4),[5]=drop(1,1)}}
+    local book=ns.CreateBestiaryBook(j);book:OpenAtUnit('target')
+    local b=AzerothFieldbookBestiarySection
+    b.scripts.OnShow(b);b.scripts.OnUpdate(b,0.5)
+    local function order(expected)
+        local actual={}
+        for _,row in ipairs(b.lootRows) do if row:IsShown() then actual[#actual+1]=row.itemID end end
+        eq(table.concat(actual,','),expected)
+    end
+    local function choose(title)
+        for _,choice in ipairs(b.lootSortChoices) do
+            if choice.control:GetText()==title then
+                choice.control.scripts.OnClick()
+                assert(choice.control.afbSelected and b.lootSortMenu:IsShown())
+                return
+            end
+        end
+        error('Missing loot sort choice '..title)
+    end
+    order('1,2,3,4,5,6')
+    local revision,initialReads=j.revision,reads
+    b.lootScroll:SetVerticalScroll(30)
+    b.lootSortButton.scripts.OnClick()
+    for _,test in ipairs({
+        {'Rarity','1,3,2,4,6,5','2,3,1,4,5,6'},
+        {'Name','2,3,1,4,6,5','1,3,2,4,5,6'},
+        {'Count','2,4,3,1,5,6','1,3,4,2,6,5'},
+        {'Drop chance','1,3,4,2,5,6','2,3,4,1,6,5'},
+        {'Item ID','1,2,3,4,5,6','4,3,2,1,6,5'},
+    }) do
+        choose(test[1]);choose('Ascending');order(test[2])
+        choose('Descending');order(test[3])
+    end
+    eq(b.lootScroll:GetVerticalScroll(),0)
+    eq(j.revision,revision);eq(j:GetListSort(),'name')
+    eq(reads,initialReads,'sorting reuses cached metadata')
+    assert(b.skinningHeading:IsVisible())
+    choose('Name');choose('Ascending')
+    names[4]='Aardvark';qualities[4]=0
+    b.scripts.OnEvent(b,'GET_ITEM_INFO_RECEIVED',4,true);b.scripts.OnUpdate(b,0.5)
+    order('4,2,3,1,6,5')
+    eq(reads,initialReads+1)
+    b.lootQualityHidden[3]=true
+    choose('Rarity');order('4,1,2,6')
+    b.lootFilter.ResetFilters();order('4,1,3,2,6,5')
+    choose('Count')
+    e.loot.items[2].quantity=21
+    j.onLootChanged(42,false);b.scripts.OnUpdate(b,0.5)
+    order('4,3,1,2,5,6')
+    choose('Drop chance')
+    e.loot.items[1].drops=5
+    j.onLootChanged(42,false);b.scripts.OnUpdate(b,0.5)
+    order('3,4,2,1,5,6')
+    eq(reads,initialReads+1)
+    b.lootSortButton.scripts.OnClick()
+    b.pickpocketButton.scripts.OnClick()
+    order('5,2');assert(not b.skinningHeading:IsVisible())
+    b.lootSortButton.scripts.OnClick();choose('Descending');order('2,5')
+    local reload=ns.CreateBestiaryJournal(db,function() return nil end)
+    local field,descending=reload:GetLootSort()
+    assert(field=='chance' and descending)
+    b.dataTabs.locations.scripts.OnClick()
+    local map=AzerothFieldbookCreatureLocations
+    map.expandButton.scripts.OnClick();map.scripts.OnUpdate(map,0.3)
+    assert(not b.lootSortMenu:IsShown() and not b.lootSortButton:IsVisible())
+""")
+print('PASS: loot sort directions, metadata, live counts, Skinning, pickpocket loot and saved order')
 
 lua = LocationsWindowTests().client(book=True)
 lua.execute(r"""

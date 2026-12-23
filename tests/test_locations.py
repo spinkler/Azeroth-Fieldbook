@@ -269,6 +269,9 @@ class LocationsWindowTests(unittest.TestCase):
                     function object:SetVertexOffset(i,x,y)
                         self.vertices=self.vertices or {};self.vertices[i]={x,y}
                     end
+                elseif object.template=='BackdropTemplate' then
+                    function object:SetBackdrop(value) self.backdrop=value end
+                    function object:SetBackdropBorderColor(...) self.borderColor={...} end
                 end
                 return object
             end
@@ -402,6 +405,40 @@ class LocationsWindowTests(unittest.TestCase):
             map:Navigate('LeftButton');eq(f.activeZone.caption:GetText(),'Continent')
         """)
 
+    def test_locations_wheel_zoom_pan_and_transformed_map_click(self):
+        lua=self.client()
+        lua.execute("""
+            window:Open(42);local f=window:GetFrame();local m=f.map;local c=m.canvas
+            local x,y=.25,.5
+            m.GetLeft=function() return 0 end;m.GetTop=function() return m:GetHeight() end
+            m.GetEffectiveScale=function() return 2 end;m.IsMouseOver=function() return true end
+            GetCursorPosition=function() return 2*x*m:GetWidth(),2*(1-y)*m:GetHeight() end
+            local function near(a,b) assert(math.abs(a-b)<1e-6) end
+            local hits=0
+            C_Map.GetMapInfoAtPosition=function(id,u,v)
+                hits=hits+1;near(u,.25);near(v,.5)
+                return {mapID=38,parentMapID=id,name='Child'}
+            end
+            local dot
+            for _,o in ipairs(objects) do if o.parent==c and o.location and o:IsShown() then dot=o end end
+            dot.scripts.OnMouseWheel(dot,1)
+            near(c:GetScale(),1.25);near(c.panX,.0625);near(c.panY,.125)
+            assert(f.playerArrow.parent==c and m.regionHighlight.parent==c)
+            near(f.playerArrow:GetWidth()*c:GetScale(),27)
+            dot.scripts.OnMouseDown(dot,'LeftButton')
+            x,y=.15,.6;f.scripts.OnUpdate(f,.01)
+            near(c.panX,.1625);near(c.panY,.025)
+            dot.scripts.OnMouseUp(dot,'LeftButton');eq(hits,0)
+            m.scripts.OnMouseDown(m,'LeftButton');m.scripts.OnMouseUp(m,'LeftButton')
+            eq(hits,1);eq(c:GetScale(),1);eq(c.panX,0);eq(c.panY,0)
+            m.scripts.OnMouseWheel(m,20);eq(c:GetScale(),4)
+            m.scripts.OnMouseDown(m,'LeftButton')
+            x,y=5,-5;m.scripts.OnMouseUp(m,'LeftButton')
+            eq(c.panX,0);eq(c.panY,3);eq(hits,1)
+            x,y=.5,.5;m.scripts.OnMouseWheel(m,-20)
+            eq(c:GetScale(),1);eq(c.panX,0);eq(c.panY,0)
+        """)
+
     def test_direct_zone_buttons_scroll_reuse_and_unavailable_map(self):
         lua=self.client()
         lua.execute('''
@@ -446,7 +483,7 @@ class LocationsWindowTests(unittest.TestCase):
                 eq(f.empty:GetText(),'No locations recorded yet.')
                 assert(f.empty:IsVisible() and f.emptyGuide:IsVisible() and f.expandButton:IsVisible())
                 assert(not f.brightness.panel:IsVisible() and not f.playerCoordinates:IsVisible())
-                for _,phrase in ipairs({'instances','target','mouse over','living','40 yards','out of combat',
+                for _,phrase in ipairs({'instances','nameplates','soft targets','target','mouse over','living','40 yards','out of combat',
                     'seen it fighting','25 map checks','42 yards','zone borders'}) do
                     assert(f.emptyGuide:GetText():find(phrase,1,true),phrase)
                 end
@@ -563,7 +600,7 @@ class LocationsWindowTests(unittest.TestCase):
             eq(arrow:GetWidth(),16);eq(arrow:GetHeight(),16)
             local dot
             for _,child in ipairs(objects) do
-                if child.parent==f.map and child.location then dot=child end
+                if child.parent==f.map.canvas and child.location then dot=child end
             end
             assert(dot and dot:IsVisible())
             local function checkMap()
@@ -571,6 +608,18 @@ class LocationsWindowTests(unittest.TestCase):
                 assert(f.currentMarker:IsVisible() and f.currentMarker.button==other)
                 assert(f.map:IsVisible() and f.expandButton:IsVisible() and f.trackingMode:IsVisible())
                 assert(f.expandButton.parent==f.map and f.expandButton:GetFrameLevel()>f.map:GetFrameLevel())
+                eq(f.expandButton.afbSelected,f.expanded,'only the minimise button has a yellow bevel')
+                local border=f.mapBorder
+                assert(border:IsVisible() and not border:IsMouseEnabled() and border.parent==f)
+                eq(border.backdrop.edgeFile,b.modelBorder.backdrop.edgeFile)
+                eq(border.backdrop.edgeSize,b.modelBorder.backdrop.edgeSize)
+                for i=1,4 do eq(border.borderColor[i],b.modelBorder.borderColor[i]) end
+                local tl,br=unpack(border.points)
+                assert(tl[2]==f.map and tl[4]==-2 and tl[5]==2)
+                assert(br[2]==f.map and br[4]==2 and br[5]==-2)
+                local panel=f.brightness.panel
+                assert(panel.parent==f and panel.point[2]==b.dataArea and panel.point[3]=='BOTTOMLEFT')
+                assert(panel.point[4]==0 and panel.point[5]<0,'brightness stays under the left edge of the data area')
                 local point=f.expandButton.point
                 assert(point[1]=='TOPRIGHT' and point[2]==f.map and point[3]=='TOPRIGHT' and point[4]<0 and point[5]<0)
                 eq(j:GetLocationTrackingMode(),'observations')
@@ -651,7 +700,7 @@ class LocationsWindowTests(unittest.TestCase):
             local draw,redraws=C_Map.GetMapArtLayerTextures,0
             C_Map.GetMapArtLayerTextures=function(...) redraws=redraws+1;return draw(...) end
             local dot
-            for _,o in ipairs(objects) do if o.parent==f.map and o.location then dot=o end end
+            for _,o in ipairs(objects) do if o.parent==f.map.canvas and o.location then dot=o end end
             local function width() return f.map:GetWidth()*f.map:GetScale() end
             local function tick(dt) f.scripts.OnUpdate(f,dt) end
             local function click() f.expandButton.scripts.OnClick() end
@@ -672,6 +721,9 @@ class LocationsWindowTests(unittest.TestCase):
                 if i==1 then firstStep=width()-prior end
                 if i==12 then middleStep=width()-prior;near(f.zoneScroll.alpha,0) end
                 assert(b.title:IsVisible() and b.summaryArea:IsVisible() and f.trackingMode:IsVisible())
+                eq(f.brightness.panel.alpha or 1,1,'the footer stays opaque during resizing')
+                eq(f.brightness.panel:GetEffectiveScale(),b:GetEffectiveScale())
+                eq(f.mapBorder:GetEffectiveScale(),b:GetEffectiveScale())
                 assert(dot:IsVisible() and f.playerArrow:IsVisible())
                 near(dot.point[4]*f.map:GetScale(),width()*0.1)
                 near(f.playerArrow.point[4]*f.map:GetScale(),width()*px)
@@ -752,6 +804,7 @@ class LocationsWindowTests(unittest.TestCase):
             eq(f.map:GetHeight(),f:GetWidth()/2)
             assert(-f.zoneScroll.point[3]>=f.map:GetHeight()+12)
             b.dataTabs.offenses.scripts.OnClick()
+            assert(not f.expandButton.afbSelected and not f.brightness:IsVisible())
             assert(not f:IsVisible() and not f.expanded and b.offensePicker:IsVisible() and b.lootScroll:IsVisible())
         ''')
 
@@ -764,17 +817,22 @@ class LocationsWindowTests(unittest.TestCase):
             eq(a.point[4],px*f.map:GetWidth());eq(a.point[5],-py*f.map:GetHeight())
             px=0.8;py=0.6;facing=1.2;f.scripts.OnUpdate(f,0.05)
             eq(a.point[4],px*f.map:GetWidth());eq(a.rotation,1.2)
+            eq(f.playerCoordinates:GetText(),'Player: 80.00, 60.00')
             f.brightness.scripts.OnValueChanged(f.brightness,0.2)
             assert(a:IsShown() and not a.tint,'terrain brightness does not dim player')
             mapID=38;f.scripts.OnUpdate(f,0.05);assert(not a:IsShown())
+            assert(not f.playerCoordinates:IsVisible() and f.playerCoordinates:GetText()=='')
             mapID=37;f.scripts.OnUpdate(f,0.05);assert(a:IsShown())
             for _,bad in ipairs({secret,-0.1,1.1,0/0}) do
                 px=bad;f.scripts.OnUpdate(f,0.05);assert(not a:IsShown())
+                assert(not f.playerCoordinates:IsVisible())
             end
             px=0;py=1;f.scripts.OnUpdate(f,0.05);assert(a:IsShown())
             facing=secret;f.scripts.OnUpdate(f,0.05);assert(not a:IsShown())
+            assert(f.playerCoordinates:IsVisible() and f.playerCoordinates:GetText()=='Player: 0.00, 100.00')
             facing=0;C_Map.GetPlayerMapPosition=function() error('unavailable') end
             f.scripts.OnUpdate(f,0.05);assert(not a:IsShown())
+            assert(not f.playerCoordinates:IsVisible())
             C_Map.GetPlayerMapPosition=function() return {x=0.5,y=0.5} end
             f.scripts.OnUpdate(f,0.05);assert(a:IsShown())
             C_Map.GetMapArtLayers=function() return nil end
@@ -811,11 +869,11 @@ class LocationsWindowTests(unittest.TestCase):
             ns.CreatureLocations.Record(e,{mapID=37,name='Test zone',point={x=1000,y=1200,seenAt=now,approximate=false}})
             window:Open(42)
             local f=window:GetFrame();local dots=0
-            for _,o in ipairs(objects) do if o.parent==f.map and o.location and o:IsShown() then dots=dots+1 end end
+            for _,o in ipairs(objects) do if o.parent==f.map.canvas and o.location and o:IsShown() then dots=dots+1 end end
             eq(dots,0);assert(f.status.text:find('nearby groups shaded',1,true))
             ns.CreatureLocations.Record(e,{mapID=37,name='Test zone',point={x=9000,y=9000,seenAt=now,approximate=false}})
             j:Touch();window:Refresh();dots=0
-            for _,o in ipairs(objects) do if o.parent==f.map and o.location and o:IsShown() then dots=dots+1 end end
+            for _,o in ipairs(objects) do if o.parent==f.map.canvas and o.location and o:IsShown() then dots=dots+1 end end
             eq(dots,1,'distant fourth sample remains a dot')
         ''')
 

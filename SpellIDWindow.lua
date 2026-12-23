@@ -145,7 +145,7 @@ local function restrictedColours(row)
     for _,field in ipairs({"id","name","effect","caster"}) do
         local colour=row.normalColours and row.normalColours[field]
         if colour then
-            if db.highlightRestrictedData and row.restrictedFields and row.restrictedFields[field] then
+            if db.highlightRestrictedData ~= false and row.restrictedFields and row.restrictedFields[field] then
                 row[field]:SetTextColor(1,0.4,0.7)
             else row[field]:SetTextColor(unpack(colour)) end
         end

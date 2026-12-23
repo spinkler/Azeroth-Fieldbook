@@ -97,6 +97,17 @@ the asset association, not native in-game preview rendering.
 Forever's [Heavy Thorium Vein](https://zephras.com/forever/enUS/object/566779/)
 shares Rich Thorium Vein's model (219550). Its icon comes from
 [Heavy Thorium Ore](https://www.wowhead.com/forever/item=248815/heavy-thorium-ore).
+
+Forever's [Demonsage](https://zephras.com/forever/enUS/object/566786/) uses
+Mountain Silversage's model (219473). The two Spectral Iron Deposit objects
+[613761](https://www.wowhead.com/forever/object=613761/spectral-iron-deposit) and
+[613764](https://www.wowhead.com/forever/object=613764/spectral-iron-deposit)
+use Iron Deposit's model (219532). The object IDs and model files match
+the Forever ObjectModels catalog in All The Things. Both model files and all
+six arrow textures were read from the installed 1.60.1.71619 archive.
+The primary items are [Demonsage](https://www.wowhead.com/forever/item=248821/demonsage)
+and [Spectral Iron Ore](https://www.foreverdb.app/en/forever/items/259226/spectral-iron-ore).
+
 The native TempPortraitAlphaMask texture was verified in the installed archive;
 gathering uses separate circular masks for the 6-pixel marker border and inset.
 The map regression exercises three nearby samples with triangulation disabled,
@@ -107,9 +118,10 @@ These checks do not render native WoW widgets. Live acceptance remains:
 1. Open Herbs & Minerals and compare typography, search, sort, list bounds,
    gold selection and scrollbar with Bestiary. Confirm the Compendium has no
    Index button or A–Z strip. Verify empty states, type/location filters,
-   long names, ascending/descending order and Previous/Next.
-2. Check Peacebloom, Earthroot, Copper, Silver and rare/ooze-covered node 3D
-   previews. Drag to rotate, switch entries quickly and verify no stale models.
+   long names, ascending/descending order and scrolling.
+2. Check the 3D previews for Demonsage, Spectral Iron Deposit, Peacebloom,
+   Earthroot, Copper, Silver and rare or ooze-covered nodes. Drag to rotate,
+   switch entries quickly and verify no stale models.
    Unrecognized model identities should show an unavailable caption. Verify the
    selected model appears on first opening, after switching away and returning,
    and after closing/reopening the book. Zoom, selected entry and note drafts
@@ -132,9 +144,14 @@ These checks do not render native WoW widgets. Live acceptance remains:
    it clears before the click callback. Test an interaction key with the same
    live node tooltip: its matching skill error should also add a marker. Hovering
    alone, or an error after an unidentified/stale node, must add no marker.
-5. Open each resource's Locations map. Confirm only that resource's zones and
-   markers, player arrow, map brightness, missing-map messaging and approximate
-   position tooltips. Confirm the smaller round markers stay discrete, with no
+5. Open each resource's Locations map. Verify the outer border is gone and
+   the book's parchment shows behind the controls in both themes. Use both
+   arrows to cycle through mapped zones, including across dropdown pages and
+   from the last to the first. From an unrecorded **Current Zone**, check
+   that left returns to the last recorded zone and right to the first.
+   Check that only the selected resource's zones and markers appear. Verify
+   the player arrow, brightness, missing-map message and position tooltips.
+   Confirm the smaller round markers stay discrete, with no
    connecting lines or shaded/triangulated areas. Travel without gathering: only
    the arrow moves.
 6. Click blank space or the border of field notes to focus the editor. Save

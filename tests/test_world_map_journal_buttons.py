@@ -560,7 +560,7 @@ class WorldMapJournalButtonTests(unittest.TestCase):
             local other=j:Ensure(43,false,'Second creature') -- Map evidence alone is sufficient.
             record(other,2,7000,6000,'kills');record(other,2,3500,4000,'observations')
             j:Touch();tick()
-            window:Open(42);local bookMap=window:GetFrame().map
+            window:Open(42);local bookMap=window:GetFrame().map.canvas
             canvas:SetSize(bookMap:GetWidth(),bookMap:GetHeight())
             local function shape(parent)
                 local parts={}

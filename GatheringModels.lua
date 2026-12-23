@@ -18,6 +18,7 @@ local models={
     -- Wowhead Forever object 562111; retain the existing Copper Vein presentation.
     {"mineral","Poor Copper Vein",219514,{562111},2770},
     {"mineral","Dark Iron Deposit",189103,{165658},11370},
+    {"herb","Demonsage",219473,{566786},248821},
     {"herb","Dreamfoil",219444,{176584,176639},13463},
     {"herb","Earthroot",219489,{1619,3726},2449},
     {"herb","Fadeleaf",219449,{2042},3818},
@@ -58,6 +59,7 @@ local models={
     {"herb","Silverleaf",219487,{1617,3725},765},
     {"herb","Stunted Silverleaf",219487,{657455},765},
     {"mineral","Small Thorium Vein",219566,{324,150082,176643},10620},
+    {"mineral","Spectral Iron Deposit",219532,{613761,613764},259226},
     {"herb","Stranglekelp",219495,{2045},3820},
     {"herb","Sungrass",219496,{142142,176636},8838},
     {"mineral","Tin Vein",219568,{1732,2054,3764,103711},2771},

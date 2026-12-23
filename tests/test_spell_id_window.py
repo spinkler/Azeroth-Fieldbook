@@ -358,7 +358,7 @@ auras.target={{auraInstanceID=904,spellId=901,name='Hidden caster buff',sourceUn
 fire('UNIT_AURA','target',{})
 assert(buff.strings[6].shown and rawequal(buff.strings[7].text,secret) and buff.height==68)
 auras.target={{auraInstanceID=905,spellId=secret,name=secret,sourceUnit='target'}}
-db.highlightRestrictedData=true
+assert(db.highlightRestrictedData~=false)
 fire('UNIT_AURA','target',{})
 assert(buff.strings[2].color[2]==0.4 and buff.strings[4].color[3]==0.7,'restricted ID and name are pink')
 assert(buff.strings[7].color[2]==0.7,'public creature name keeps its colour')

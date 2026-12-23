@@ -10,9 +10,10 @@ TYPES = ['STUN', 'STUN_MECHANIC', 'FEAR', 'FEAR_MECHANIC', 'ROOT', 'CHARM',
          'SCHOOL_INTERRUPT', 'ASTRA_TEST_FUTURE_LOC']
 
 
-def client(account=False):
+def client(account=False, nameplate_discoveries=True):
+    """Exercise verified source attribution with an undiscovered nameplate caster."""
     lua = new_client(tracking=account, initialize=False)
-    for name in ['SharingReport.lua', 'BestiaryBackups.lua', 'BestiaryBuffs.lua', 'LossOfControl.lua']:
+    for name in ['CreatureLocations.lua', 'SharingReport.lua', 'BestiaryBackups.lua', 'BestiaryBuffs.lua', 'LossOfControl.lua']:
         lua.execute((ROOT / name).read_text(encoding='utf-8'), 'AzerothFieldbook', lua.globals().ns)
     lua.execute('''
         local create=ns.CreateBestiaryJournal
@@ -62,10 +63,33 @@ def client(account=False):
         auras[10]={auraInstanceID=10,sourceUnit='nameplate1',spellId=12345}
         fire('ADDON_LOADED','AzerothFieldbook');messages={}
     ''')
+    if nameplate_discoveries:
+        lua.execute('journal:SetNameplateDiscoveries(true)')
     return lua
 
 
 class LossOfControlTests(unittest.TestCase):
+    def test_nameplate_source_waits_for_personal_discovery_by_default(self):
+        lua=client(nameplate_discoveries=False)
+        lua.execute('''
+            assert(not journal:GetNameplateDiscoveries())
+            apply(nil,nil,10)
+            assert(not journal.entries[42] and not ability())
+            assert(displayed[1].candidate and displayed[1].candidate.id==42)
+            units.mouseover=units.nameplate1;fire('UPDATE_MOUSEOVER_UNIT')
+            assert(journal.entries[42].personalEncountered)
+            fire('LOSS_OF_CONTROL_UPDATE','player')
+            assert(ability())
+        ''')
+
+    def test_manual_portrait_assignment_works_with_nameplate_discovery_off(self):
+        lua=client(nameplate_discoveries=False)
+        lua.execute('''
+            apply(nil,nil,10)
+            assert(not journal.entries[42])
+            assert(displayed[1].candidate.assign() and ability(42))
+        ''')
+
     def test_manual_portrait_assignment_keeps_verified_source(self):
         lua = client()
         lua.execute('''journal:SetAutoRecordAbilities(false);apply(nil,nil,10);local candidate=displayed[1].candidate;assert(candidate.id==42);units.target=nil;units.nameplate1=nil;assert(candidate.assign() and ability(42) and not ability(43))''')

@@ -325,11 +325,14 @@ class FactionQuestEnemies(unittest.TestCase):
 
     def test_exact_effect_sources_use_the_same_gate_and_reject_identity_mismatches(self):
         lua = quest_client()
+        lua.execute((ROOT/'CreatureLocations.lua').read_text(encoding='utf-8'), 'AzerothFieldbook', lua.globals().ns)
         lua.execute('''
             local guid=units.target.guid
             assert(not journal:Observe('target',true,'Creature-0-1-2-3-99-other'))
             assert(not journal.entries[42])
             units.nameplate1=units.target;units.target=nil
+            assert(not journal:Observe('nameplate1',false,guid) and not journal.entries[42])
+            journal:SetNameplateDiscoveries(true)
             assert(journal:Observe('nameplate1',false,guid)==42)
             assert(journal.entries[42].factionQuestObjective==12345)
         ''')

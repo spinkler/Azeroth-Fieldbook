@@ -32,6 +32,20 @@ def client():
 
 
 class LevelDifficultyTests(unittest.TestCase):
+    def test_single_location_omits_level_suffix_until_another_zone_is_listed(self):
+        lua=client()
+        lua.execute('''
+            e.levelMin=17;e.levelMax=19
+            e.locations={Darkshore=true}
+            e.levelsByZone={Darkshore={[17]=true,[19]=true}}
+            local function plain() return (summary():gsub('|c%x%x%x%x%x%x%x%x',''):gsub('|r','')) end
+            book:Refresh()
+            assert(plain():find('Overall Level Range: 17-19',1,true))
+            assert(plain():find('|Hafbzone:1|hDarkshore|h',1,true))
+            e.locations.Desolace=true;book:Refresh()
+            assert(plain():find('Darkshore (17-19)',1,true) and plain():find('Desolace (?)',1,true))
+        ''')
+
     def test_healing_ward_overall_range_is_never_used_for_a_zone(self):
         lua=client()
         lua.execute('''

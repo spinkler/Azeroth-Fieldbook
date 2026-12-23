@@ -165,13 +165,13 @@ class ObservationTrackingTests(unittest.TestCase):
             assert(f.legend.text:find('Cyan',1,true))
             local triangles,edges,dots=0,0,0
             for _,o in ipairs(objects) do
-                if o.parent==f.map and o:IsShown() then
+                if o.parent==f.map.canvas and o:IsShown() then
                     if o.vertices and o.rgba[4]==0.46 then
                         triangles=triangles+1;eq(o.rgba[1],0.05);eq(o.rgba[3],1)
                     elseif o.vertices then edges=edges+1;eq(o.rgba[2],1);eq(o.rgba[3],1)
                     elseif o.location then
                         dots=dots+1;o.scripts.OnEnter(o);eq(tooltipTitle,'Observation location')
-                        assert(tooltipLine:find('targeted this creature',1,true))
+                        assert(tooltipLine:find('observed this creature',1,true))
                         eq(o.border.rgba[3],1)
                     end
                 end
@@ -184,7 +184,7 @@ class ObservationTrackingTests(unittest.TestCase):
             eq(reloaded:GetLocationTrackingMode(),'observations')
             toggle.scripts.OnClick();eq(toggle.text,'Tracking: Kills')
             assert(f.status.text:find('1 approximate',1,true))
-            for _,o in ipairs(objects) do if o.parent==f.map and o.location and o:IsShown() then
+            for _,o in ipairs(objects) do if o.parent==f.map.canvas and o.location and o:IsShown() then
                 eq(o.border.rgba[1],1);eq(o.border.rgba[2],0.55)
                 o.scripts.OnEnter(o);eq(tooltipTitle,'Approximate kill location')
             end end

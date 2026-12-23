@@ -397,6 +397,55 @@ class BestiaryDataTabTests(unittest.TestCase):
             open(46);assert(b.dataTabs.locations.afbSelected)
         """)
 
+    def test_infer_offenses_from_confirmed_readable_damage_only(self):
+        lua = client()
+        lua.execute("""
+            local b=section
+            local descriptions={
+                [1]='Hurls a fiery ball that causes 20 to 30 |cffff0000Fire|r damage.',
+                [2]='Blasts the target for 52 Shadow damage.',
+                [3]='Absorbs 50 Frost damage.',
+                [4]='Deals Nature damage.',
+                [5]='Inflicts 10 Holy damage and 20 Arcane damage.',
+                [6]='Increases Arcane damage dealt by 15%.',
+                [7]='Deals 45 Frost damage.',
+                [8]='Inflicts 100 Holy damage.',
+                [9]='Deals 12 Arcane damage.',
+            }
+            local secret=descriptions[9]
+            issecretvalue=function(value) return rawequal(value,secret) end
+            C_Spell=C_Spell or {}
+            C_Spell.GetSpellDescription=function(id)
+                if id==10 then error('unavailable') end
+                return descriptions[id]
+            end
+            for id=1,11 do
+                e.abilities['Spell '..id]={state='confirmed',spellID=id}
+            end
+            e.abilities['Spell 7'].state='pending';e.abilities['Spell 8'].state='rejected'
+            e.abilities['Frostbolt']={state='confirmed'}
+            b.dataTabs.offenses.scripts.OnClick()
+            local picker=b.offensePicker
+            local arcane,fire,frost,holy,nature,shadow=unpack(picker.schoolButtons)
+            assert(not fire.afbSelected and not shadow.afbSelected)
+            j:SetInferSpellOffenses(true);book:Refresh()
+            assert(fire.afbSelected and fire.mark:IsVisible() and shadow.afbSelected and nature.afbSelected)
+            assert(not arcane.afbSelected and not frost.afbSelected and not holy.afbSelected)
+            assert(not e.offenses.Fire and not e.offenses.Shadow)
+            descriptions[11]='Deals 3-5 Holy damage.';picker.scripts.OnEvent(picker,'SPELL_TEXT_UPDATE')
+            assert(holy.afbSelected)
+            fire.scripts.OnClick();book:Refresh()
+            assert(not fire.afbSelected and e.ignoredInferredOffenses.Fire)
+            fire.scripts.OnClick()
+            assert(e.offenses.Fire and not e.ignoredInferredOffenses.Fire)
+            j:SetAbility(42,'Spell 2','rejected');book:Refresh()
+            assert(not shadow.afbSelected)
+            j:SetAbility(42,'Spell 2','confirmed');book:Refresh()
+            assert(shadow.afbSelected)
+            j:SetInferSpellOffenses(false);book:Refresh()
+            assert(fire.afbSelected and not shadow.afbSelected and not nature.afbSelected)
+        """)
+
     def test_locked_tabs_show_existing_observations_and_recheck_editability(self):
         lua = client()
         lua.execute("""
@@ -407,12 +456,16 @@ class BestiaryDataTabTests(unittest.TestCase):
             b.dataTabs.offenses.scripts.OnClick()
             local fire=b.offensePicker.schoolButtons[2]
             assert(fire.afbSelected and fire.mark:IsVisible() and not fire:IsEnabled())
+            local disabledMark={SetDesaturated=function(self,value) self.grey=value end}
+            b.defensePicker.rows[1].resistant.GetDisabledCheckedTexture=function() return disabledMark end
             b.dataTabs.defenses.scripts.OnClick()
             local arcane=b.defensePicker.rows[1].resistant
-            assert(arcane:GetChecked() and not arcane:IsEnabled())
+            assert(arcane:GetChecked() and not arcane:IsEnabled() and disabledMark.grey)
+            assert(arcane.alpha<1 and b.defensePicker.rows[1].immune.alpha<1 and b.defensePicker.effectRows[1].control.alpha<1)
             b.dataTabs.behaviour.scripts.OnClick()
             local melee=b.behaviourPicker.controls[1]
             assert(melee:GetChecked() and not melee:IsEnabled())
+            assert(melee.alpha<1)
             b.dataTabs.damage.scripts.OnClick()
             assert(b.damageButton:IsVisible() and not b.damageButton:IsEnabled())
             b.damageRows[1].scripts.OnClick(b.damageRows[1])
@@ -424,6 +477,8 @@ class BestiaryDataTabTests(unittest.TestCase):
             b.confirm.scripts.OnClick()
             assert(not b.damageForm:IsShown() and b.damageScroll:IsVisible())
             b.confirm.scripts.OnClick()
+            b.dataTabs.defenses.scripts.OnClick();assert(arcane.alpha==1 and b.defensePicker.effectRows[1].control.alpha==1 and not disabledMark.grey)
+            b.dataTabs.behaviour.scripts.OnClick();assert(melee.alpha==1)
             b.dataTabs.offenses.scripts.OnClick()
             assert(fire:IsEnabled());fire.scripts.OnClick()
             assert(not fire.afbSelected and not fire.mark:IsVisible() and not e.offenses.Fire)

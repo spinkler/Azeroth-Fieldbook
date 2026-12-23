@@ -4,6 +4,33 @@ from test_zone_colours import client
 
 
 class BestiarySelectionScrollTests(unittest.TestCase):
+    def test_scrollbar_arrows_keep_one_row_from_the_previous_page(self):
+        lua = client()
+        lua.execute('''
+            for i=1,60 do j:Ensure(1000+i,true,string.format('Crab %03d',i)) end
+            section.search:SetText('Crab')
+            local bar,rows=section.creatureScrollBar,section.rows
+            local function arrow(direction)
+                -- UIPanelScrollBarTemplate defaults to half the slider height.
+                local step=bar.scrollStep or bar:GetHeight()/2
+                bar.scripts.OnValueChanged(bar,bar:GetValue()+direction*step)
+            end
+            for i=1,2 do
+                local last=rows[#rows].id
+                arrow(1)
+                eq(rows[1].id,last,'page down keeps the bottom entry at the top')
+            end
+            for i=1,2 do
+                local first=rows[1].id
+                arrow(-1)
+                eq(rows[#rows].id,first,'page up keeps the top entry at the bottom')
+            end
+            eq(bar:GetValue(),0)
+            bar.scripts.OnMouseWheel(bar,-1)
+            eq(bar:GetValue(),3,'wheel scrolling remains three rows')
+            eq(section.modelEntryID,42,'browsing does not change the selected creature')
+        ''')
+
     def test_direct_opens_and_filter_clearing_reveal_selection(self):
         lua = client()
         lua.execute('''

@@ -53,8 +53,10 @@ Automatic recording requires all of:
    has a public Creature GUID accepted by the existing Bestiary identity path.
    Player, pet, vehicle, friendly and uncertain ownership identities fail closed.
 4. The GUID remains the same through discovery and the final storage check.
-   The normal `journal:Observe` path supplies the named entry, including discovery
-   of an NPC never targeted. It never selects or changes a target.
+   The normal `journal:Observe` path supplies the named entry. An unknown
+   nameplate source can only create a personal entry when **New discoveries
+   allowed via nameplates** is enabled. Otherwise the verified portrait remains
+   available for manual assignment. No target is selected or changed.
 5. The existing **Automatically record verified creature abilities** option is on.
 
 Current/recent targets, nearby nameplates, other casts, timing and target-of-target

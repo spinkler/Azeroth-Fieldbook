@@ -62,8 +62,7 @@ function ns.CreateGatheringLocationsWindow(journal,getBook)
     -- Keep the Bestiary map presentation, with a single interaction-only layer.
     local controller={}
     local frame,selected,zoneKey,revision,visibleKey,currentZone
-    local zones,tiles,exploration,dots={},{},{},{}
-    local menuOffset=0
+    local tiles,exploration,dots={},{},{}
     local displayedMapID
     local WIDTH,HEIGHT=558,372
     local function public(v) return not (issecretvalue and issecretvalue(v)) end
@@ -206,18 +205,7 @@ function ns.CreateGatheringLocationsWindow(journal,getBook)
         end
         return #points
     end
-    local render,renderMenu
-    renderMenu=function()
-        menuOffset=math.max(0,math.min(menuOffset,math.floor(math.max(0,#zones-1)/8)*8))
-        for i,row in ipairs(frame.menu.rows) do
-            local zone=zones[menuOffset+i]
-            row.zone=zone;row:SetShown(zone~=nil)
-            if zone then row:SetText(zone.name) end
-        end
-        frame.menu.previous:SetEnabled(menuOffset>0)
-        frame.menu.next:SetEnabled(menuOffset+8<#zones)
-    end
-    render=function(force)
+    local function render(force)
         if not frame or not frame:IsShown() then return end
         local entry=selected and journal.entries[selected]
         if not entry then currentZone=nil end
@@ -227,22 +215,31 @@ function ns.CreateGatheringLocationsWindow(journal,getBook)
         local brightness=0.504*journal:GetBackgroundBrightness()*0.34
         frame.paper:SetVertexColor(brightness,brightness,brightness)
         frame.menu.paper:SetVertexColor(brightness,brightness,brightness)
-        zones=journal:GetLocationZones(selected,true)
-        local chosen
-        for _,zone in ipairs(zones) do if key(zone)==zoneKey then chosen=zone;break end end
+        local zones=journal:GetLocationZones(selected,true)
+        local chosen,index
+        for i,zone in ipairs(zones) do
+            if key(zone)==zoneKey then chosen,index=zone,i;break end
+        end
         if not chosen and currentZone and key(currentZone)==zoneKey then chosen=currentZone end
         if not chosen then
             local current=ns.CreatureLocations.CurrentMap()
-            for _,zone in ipairs(zones) do if current and zone.mapID==current.mapID then chosen=zone;break end end
-            chosen=chosen or zones[1]
+            for i,zone in ipairs(zones) do
+                if current and zone.mapID==current.mapID then chosen,index=zone,i;break end
+            end
+            if not chosen and zones[1] then chosen,index=zones[1],1 end
         end
         zoneKey=chosen and key(chosen)
         visibleKey=tostring(selected)..":"..tostring(zoneKey)
         frame.creature:SetText(entry and (journal:GetName(selected) or "Resource") or "Select a herb or mineral.")
         frame.zoneName:SetText(chosen and chosen.name or "No zones recorded")
         frame.zoneName:Hide()
-        frame.zoneButton:Show();frame.zoneButton:SetEnabled(#zones>0);frame.zoneButton:SetText(chosen and chosen.name or "Select zone")
-        frame.menu:Hide();renderMenu()
+        frame.zoneButton:SetEnabled(#zones>0);frame.zoneButton:SetText(chosen and chosen.name or "Select zone")
+        -- From an unrecorded map, enter the list at the last or first recorded zone.
+        frame.previousZone:SetDestination(index and zones[index-1] or zones[#zones],chosen)
+        frame.nextZone:SetDestination(index and zones[index+1] or zones[1],chosen)
+        local pageSize=#frame.menu.rows
+        frame.menu.offset=math.floor(((index or 1)-1)/pageSize)*pageSize
+        frame.menu:Hide();frame.menu:Refresh(zones)
         local available=drawMap(chosen and chosen.mapID)
         displayedMapID=available and chosen.mapID or nil
         frame.map.regionHighlight:Hide()
@@ -259,34 +256,54 @@ function ns.CreateGatheringLocationsWindow(journal,getBook)
         frame.brightness:Display(journal:GetLocationMapBrightness())
         applyBrightness()
     end
+    local function selectZone(zone)
+        zoneKey=key(zone)
+        render(true)
+    end
+    local function zoneArrow(direction)
+        local arrow=CreateFrame("Button",nil,frame)
+        local texture="Interface\\Buttons\\UI-SpellbookIcon-"..direction.."Page-"
+        arrow:SetSize(32,32)
+        arrow:SetNormalTexture(texture.."Up")
+        arrow:SetPushedTexture(texture.."Down")
+        arrow:SetDisabledTexture(texture.."Disabled")
+        arrow:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight","ADD")
+        function arrow:SetDestination(zone,chosen)
+            self.zone=zone~=chosen and zone or nil
+            self:SetEnabled(self.zone~=nil)
+        end
+        arrow:SetScript("OnClick",function() if arrow.zone then selectZone(arrow.zone) end end)
+        return arrow
+    end
     local function build()
         if frame then return end
         local book=getBook()
-        frame=CreateFrame("Frame","AzerothFieldbookGatheringLocations",book,"BackdropTemplate")
+        frame=CreateFrame("Frame","AzerothFieldbookGatheringLocations",book)
         -- Keep 24px between the panel and either the divider edge (309) or book edge (960).
         frame:SetPoint("TOPLEFT",book,"TOPLEFT",333,-87);frame:SetSize(603,627)
         frame:SetFrameLevel(book:GetFrameLevel()+30);frame:EnableMouse(true)
-        frame:SetBackdrop({edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=20})
-        frame.paper=frame:CreateTexture(nil,"BACKGROUND")
-        frame.paper:SetPoint("TOPLEFT",6,-6);frame.paper:SetPoint("BOTTOMRIGHT",-6,6)
-        frame.paper:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\ParchmentBook.png")
-        frame.paper:SetDesaturated(true)
         label(frame,"Locations",18,-16,520,"GameFontNormalLarge")
         frame.creature=label(frame,"",18,-40,558,"GameFontNormal")
         frame.creature:SetWordWrap(false)
         frame.zoneName=label(frame,"",18,-66,558,"GameFontHighlight")
-        frame.zoneButton=ns.FieldbookUI.MenuButton(frame,"Select zone",16,-60,420,function()
-            renderMenu();frame.menu:SetShown(not frame.menu:IsShown())
-        end)
+        frame.zoneButton,frame.menu=ns.FieldbookUI.LocationDropdown(frame,52,-60,348,selectZone)
+        frame.previousZone=zoneArrow("Prev")
+        frame.previousZone:SetPoint("RIGHT",frame.zoneButton,"LEFT",-4,0)
+        frame.nextZone=zoneArrow("Next")
+        frame.nextZone:SetPoint("LEFT",frame.zoneButton,"RIGHT",4,0)
         frame.currentZone=ns.FieldbookUI.Button(frame,"Current Zone",444,-60,132,function()
             local current=ns.CreatureLocations.CurrentMap()
             if not current then return end
-            currentZone=current;zoneKey=key(current);render(true)
+            currentZone=current;selectZone(current)
         end)
         frame.map=CreateFrame("Frame",nil,frame)
         frame.map:SetPoint("TOP",frame,"TOP",0,-92);frame.map:SetSize(WIDTH,HEIGHT)
+        frame.paper=frame.map:CreateTexture(nil,"BACKGROUND",nil,-1)
+        frame.paper:SetAllPoints()
+        frame.paper:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\ParchmentBook.png")
+        frame.paper:SetDesaturated(true)
         ns.CreatureLocations.InstallMapNavigation(frame.map,function() return displayedMapID end,function(id,name)
-            currentZone={mapID=id,name=name};zoneKey=key(currentZone);render(true)
+            currentZone={mapID=id,name=name};selectZone(currentZone)
         end)
 
         frame.playerCoordinates=label(frame.map,"Player coordinates unavailable",0,0,250)
@@ -304,32 +321,11 @@ function ns.CreateGatheringLocationsWindow(journal,getBook)
         frame.empty:ClearAllPoints();frame.empty:SetPoint("CENTER",frame.map,"CENTER",0,0)
         frame.empty:SetJustifyH("CENTER");frame.empty:SetHeight(60)
         frame.status=label(frame,"",18,-476,558);frame.status:SetHeight(36);frame.status:SetWordWrap(true)
-        frame.legend=label(frame,"",18,-522,558);frame.legend:SetTextColor(0.45,0.45,0.45);frame.legend:SetHeight(36);frame.legend:SetWordWrap(true)
+        frame.legend=ns.FieldbookUI.Label(frame,"",18,-522,558,"GameFontHighlightSmall")
+        frame.legend:SetHeight(36);frame.legend:SetWordWrap(true)
         frame.brightness=ns.MapBrightness:Attach(frame.map,function() return journal:GetLocationMapBrightness() end,
             function(value) journal:SetLocationMapBrightness(value) end,applyBrightness)
         frame.brightnessValue=frame.brightness.valueLabel
-        frame.menu=CreateFrame("Frame",nil,frame,"BackdropTemplate")
-        frame.menu:SetPoint("TOPLEFT",frame.zoneButton,"BOTTOMLEFT",0,0);frame.menu:SetSize(420,226)
-        frame.menu:SetFrameLevel(frame:GetFrameLevel()+20);frame.menu:EnableMouse(true)
-        frame.menu:SetBackdrop({edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12})
-        frame.menu.paper=frame.menu:CreateTexture(nil,"BACKGROUND")
-        frame.menu.paper:SetPoint("TOPLEFT",3,-3);frame.menu.paper:SetPoint("BOTTOMRIGHT",-3,3)
-        frame.menu.paper:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\ParchmentBook.png")
-        frame.menu.paper:SetDesaturated(true)
-        frame.menu.rows={}
-        for i=1,8 do
-            local row=CreateFrame("Button",nil,frame.menu,"UIPanelButtonTemplate"); if ns.TextSize then ns.TextSize:StyleControl(row) end
-            row:SetPoint("TOPLEFT",8,-8-(i-1)*23);row:SetSize(404,22)
-            row:SetScript("OnClick",function(self) zoneKey=key(self.zone);render(true) end)
-            frame.menu.rows[i]=row
-        end
-        for _,spec in ipairs({{"previous","Previous",8,-8},{"next","Next",216,8}}) do
-            local b=CreateFrame("Button",nil,frame.menu,"UIPanelButtonTemplate"); if ns.TextSize then ns.TextSize:StyleControl(b) end
-            b:SetSize(196,22);b:SetPoint("TOPLEFT",spec[3],-197);b:SetText(spec[2])
-            local step=spec[4];b:SetScript("OnClick",function() menuOffset=menuOffset+step;renderMenu() end)
-            frame.menu[spec[1]]=b
-        end
-        frame.menu:Hide()
         frame:SetScript("OnShow",function() if controller.visibilityCallback then controller.visibilityCallback(true) end end)
         frame:SetScript("OnHide",function()
             frame.menu:Hide();tipLeave()
@@ -348,7 +344,7 @@ function ns.CreateGatheringLocationsWindow(journal,getBook)
         frame:Hide()
     end
     function controller:SetResource(id)
-        if selected~=id then zoneKey=nil;menuOffset=0 end
+        if selected~=id then zoneKey=nil end
         selected=id;render()
     end
     function controller:Refresh() render() end

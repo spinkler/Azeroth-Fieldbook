@@ -9,13 +9,27 @@ coordinates; tag eligibility, pet credit and kill rewards continue.
 
 ## Data and algorithm
 
+- WoW's ordinary nameplate add and remove events supply a temporary list of
+  unit tokens. Check up to four every 0.2 seconds and retry each after at least
+  one second. By default, require a personal encounter before mapping a
+  creature. When **New discoveries allowed via nameplates** is enabled, a
+  nameplate passing all location checks can create a page or mark a shared
+  entry as personal. Soft targets always require a personal encounter.
+  Background checks skip deleted
+  pages and never scan for spells or supply kill evidence. Clear the list on
+  world exit. Do not change the player's nameplate preferences.
+- Check the live `softenemy` and `softinteract` units on their change events
+  and once per second even with zero plates. Ignore event payload GUIDs.
+  Apply the same location and discovery rules to these units, excluding
+  game objects, restricted identities and non-attackable NPCs. Leave the
+  player's targeting settings untouched.
 - Targeting and hovering record identity and readable facts independently of
   location qualification. A living, identified creature must have a readable
   `UnitAffectingCombat(unit) == false`, positive proximity and all 25 map samples
   agreeing. The player's combat state is irrelevant. Combat, unreadable state
   and changes during sampling never add a zone, a locked snapshot or a point.
 - Each full GUID can qualify once in the journal's existing 2,048-sighting
-  cache, shared across target, mouseover and maps. The first accepted location
+  cache, shared across target, mouseover, soft targets, nameplates and maps. The first accepted location
   counts even at an existing coordinate. The addon retries failed range and
   border checks and unreadable combat states. A different GUID for the same
   creature ID can contribute another observation. Counting
@@ -105,7 +119,7 @@ particular enemy's coordinates. Live exact-coordinate availability is unverified
 
 ### Automatic nearby observations — fixed live-test rule
 
-- Enabled automatically after reload. Target/mouseover observations need a living
+- Enabled automatically after reload. Target, mouseover, soft target and nameplate observations need a living
   creature with a stable public GUID, a readable out-of-combat state and a positive
   check at 40 yards or less. Its recent sighting must have neither a previously
   accepted observation nor a positive combat check.
@@ -137,7 +151,14 @@ particular enemy's coordinates. Live exact-coordinate availability is unverified
 - Passing observations add zone names (also to locked location snapshots) and
   cyan observer points through existing storage/backup paths. They do not add
   subzones or kill credit. Kills never add locations, even if nearby at death.
-- Probe revision 9's optional read-only report distinguishes current combat,
+- Probe revision 10's read-only report lists active nameplates and both
+  soft targets, the readable NPC names and IDs, the latest passive decisions
+  and their age, and the source of the last point saved. Check with plates
+  off and on, then walk into range, hover the same creature and repeat the
+  command. A recycled token must never inherit another creature's result.
+  Opening the report must never trigger passive recording or a range check
+  for each plate. Removing a plate or leaving the world clears its result.
+  The report distinguishes current combat,
   a previous combat sighting and an already mapped individual. It also shows
   the live zone name, range evidence, all sampled coordinates, causes of
   rejection and actual point additions/refreshes. Counters
@@ -159,7 +180,9 @@ at home. A target first seen in combat must produce zero points and zones.
 A target observed before the pursuit must retain just its original point, time
 and zone. The test uses the map renderer's geometry to check for shading.
 
-`test_location_prototype.py` covers default automatic target/mouseover writes,
+`test_location_prototype.py` covers automatic target, mouseover and nameplate writes,
+soft targets without nameplates or a selected unit,
+walking into range, reused tokens, failed checks without page creation,
 positive 40-yard and shorter checks, fixed-radius diagonal/intermediate coverage,
 missing/secret/error rejection without retries, stationary cache and movement,
 map hierarchies/scales, identity changes, locked snapshots, optional pause/report
@@ -245,7 +268,13 @@ samples directly and performs no interpolation or diagnostic comparisons.
    portrait marks the current zone independently of the gold selection. A gold
    star should appear if the portrait is unavailable. The map should still show
    your directional arrow. Cross a border and confirm the portrait moves
-   without changing the viewed map.
+   without changing the viewed map. The coordinates should disappear silently
+   until the map shows your position again.
+   Zoom with the mouse wheel over terrain and a marker. Verify the pointer
+   stays on the same location and the player arrow keeps its size. Drag from
+   both surfaces with the left button. Check all four edges for clipping.
+   Releasing a drag must not navigate. Click a highlighted region while zoomed
+   and check that the new zone opens at full extent. Repeat while expanded.
    Open a creature from the Atlas level graph and verify the selected zone.
    Use the up arrow inside the top-right corner of the map to expand it.
    Its top edge should align with the top of the model and loot row. The
@@ -260,10 +289,14 @@ samples directly and performs no interpolation or diagnostic comparisons.
    Check marker alignment, tracking mode and player position. The arrow should now
    point down. The zones should form one vertical list below the map with the
    legend to its right. The selected zone should stay visible after resizing.
-   Select another creature from the index, then minimise. Verify its model,
-   loot, map and tabs return. Reopen the book after closing it with the map
-   expanded and confirm Locations opens in the compact view. Tracking and Combat
-   Log should share the footer at both sizes. Only Locations should show Tracking.
+   Check that the down arrow has a yellow bevel only while expanded. The map's
+   thin bronze border should match the creature preview at both sizes.
+   Select another personally encountered creature with a known zone. Its
+   portrait should update before you minimise. Verify the loaded model, loot,
+   map and tabs return. Reopen the book after closing it with the map expanded
+   and confirm Locations opens in the compact view. Brightness should stay at
+   the left of the footer, with Tracking and Combat Log on the right. Switching
+   tabs should hide Brightness and Tracking.
 7. `/reload`, switch account/character tracking, and backup/export/import/restore.
    Verify locations persist in the chosen scope and through backups. Restore an
    old backup with no locations and open Locations manually. Check that the
