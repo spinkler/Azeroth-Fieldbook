@@ -28,6 +28,8 @@ local models={
     {"herb","Goldthorn",219462,{2046},3821},
     {"herb","Grave Moss",219463,{1628},3369},
     {"herb","Gromsblood",219464,{142145,176637},8846},
+    -- Forever's Heavy and Rich Thorium veins share a model but yield different ores.
+    {"mineral","Heavy Thorium Vein",219550,{566779},248815},
     {"herb","Icecap",219465,{176588},13467},
     {"mineral","Incendicite Mineral Vein",219531,{1610,1667},3340},
     {"mineral","Indurium Mineral Vein",219531,{19903},5833},

@@ -285,16 +285,38 @@ class GatheringMapPinsTests(unittest.TestCase):
                 canvas:SetScale(zoom);pinTick()
                 local first=pins.worldPins[1]
                 eq(first.texture.texture,12345);eq(pins.worldPins[2].texture.texture,12345)
-                eq(pins.worldPins[3].texture.texture,ns.GatheringKinds.mineral.icon)
+                -- Unknown file IDs retain their native texture. Mining uses cell 42.
+                eq(first.texture.texCoord[1],4/64)
+                local mining=pins.worldPins[3].texture
+                assert(mining.texture:find('GatheringIcons.png',1,true))
+                eq(mining.texCoord[1],132/512);eq(mining.texCoord[3],324/512)
+                assert(not first.texture.mask and not mining.mask)
                 eq(first:GetWidth()*first:GetEffectiveScale(),16)
                 eq(first.point[4]*first:GetScale(),210)
                 eq(first.point[5]*first:GetScale(),-180)
                 eq(first:GetFrameLevel(),mapLevels.PIN_FRAME_LEVEL_AREA_POI)
                 for _,pin in ipairs(pins.miniPins) do
+                    assert(not pin.texture.mask)
                     eq(pin:GetWidth(),6);assert(pin.border:IsShown() and pin.texture.texture:find('GatheringDot.png',1,true))
                 end
             end
             eq(lookups,2,'one lookup per resource across repeated refreshes')
+        ''')
+
+    def test_native_icon_fallback_when_world_map_texture_is_rejected(self):
+        self.lua.execute('''
+            local pin=CreateFrame('Frame',nil,canvas)
+            ns.StyleGatheringMarker(pin,'mineral')
+            local set=pin.texture.SetTexture
+            function pin.texture:SetTexture(file,...)
+                if type(file)=='string' and file:find('GatheringIcons.png',1,true) then return false end
+                return set(self,file,...)
+            end
+            ns.StyleGatheringMarker(pin,'mineral',134566)
+            eq(pin.texture.texture,134566)
+            eq(pin.texture.texCoord[1],4/64);eq(pin.texture.texCoord[2],60/64)
+            eq(pin.texture.blendMode,'BLEND')
+            assert(not pin.texture.mask and not pin.border:IsShown())
         ''')
 
     def test_world_dots_keep_size_and_position_on_scaled_terrain(self):

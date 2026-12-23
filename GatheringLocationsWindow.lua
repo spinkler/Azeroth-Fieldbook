@@ -3,6 +3,32 @@ local function textFont(base) return ns.TextSize and ns.TextSize:Font(base) or b
 
 -- Reuse the same textures when a pooled marker changes resource or display style.
 local DOT_TEXTURE="Interface\\AddOns\\AzerothFieldbook\\Artwork\\GatheringDot.png"
+-- Each cell contains both colour and alpha. Runtime masks clipped the artwork
+-- on the world map. File IDs identify icons shared by several items.
+local ICON_TEXTURE="Interface\\AddOns\\AzerothFieldbook\\Artwork\\GatheringIcons.png"
+local iconSlots={
+    [134190]=0,[133436]=1,[133939]=2,[134187]=3,[134412]=4,[134181]=5,
+    [134566]=6,[134579]=7,[134572]=8,[135242]=9,[134571]=10,[134577]=11,
+    [133938]=12,[134183]=13,[134413]=14,[134188]=15,[133849]=16,[134193]=17,
+    [133940]=18,[134191]=19,[134196]=20,[134576]=21,[134200]=22,[134575]=23,
+    [134580]=24,[134198]=25,[134194]=26,[134199]=27,[134195]=28,[134529]=29,
+    [134197]=30,[134578]=31,[134204]=32,[134221]=33,[134215]=34,[134219]=35,
+    [134212]=36,[134202]=37,[134455]=38,[135241]=39,[3608331]=40,
+    [ns.GatheringKinds.herb.icon]=41,[ns.GatheringKinds.mineral.icon]=42,
+}
+local function setMapIcon(texture,icon)
+    local slot=iconSlots[icon]
+    if slot and texture:SetTexture(ICON_TEXTURE,"CLAMP","CLAMP","TRILINEAR")~=false then
+        -- Skip the four-pixel gutter around each 64px cell.
+        local x,y=(slot%8)*64,math.floor(slot/8)*64
+        texture:SetTexCoord((x+4)/512,(x+60)/512,(y+4)/512,(y+60)/512)
+    else
+        -- Keep the native icon visible if the sheet or a matching cell is missing.
+        texture:SetTexture(icon)
+        texture:SetTexCoord(4/64,60/64,4/64,60/64)
+    end
+end
+
 function ns.StyleGatheringMarker(pin,kind,icon)
     local style=icon or kind
     if pin.markerStyle==style then return end
@@ -12,17 +38,20 @@ function ns.StyleGatheringMarker(pin,kind,icon)
         pin.border:SetAllPoints();pin.border:SetVertexColor(0.05,0.05,0.05,1)
         pin.border:SetTexture(DOT_TEXTURE,"CLAMP","CLAMP","TRILINEAR")
         pin.texture=pin:CreateTexture(nil,"OVERLAY")
+        pin.texture:SetBlendMode("BLEND")
         pin.texture:SetPoint("TOPLEFT",1,-1);pin.texture:SetPoint("BOTTOMRIGHT",-1,1)
     end
     if icon then
         -- The one-pixel inset leaves a 14px icon and a matching mouse target.
         pin:SetSize(16,16);pin:SetHitRectInsets(1,1,1,1)
         pin.border:Hide()
-        pin.texture:SetTexture(icon);pin.texture:SetVertexColor(1,1,1,1)
+        setMapIcon(pin.texture,icon)
+        pin.texture:SetVertexColor(1,1,1,1)
     else
         pin:SetSize(6,6);pin:SetHitRectInsets(-2,-2,-2,-2)
         pin.border:Show()
         pin.texture:SetTexture(DOT_TEXTURE,"CLAMP","CLAMP","TRILINEAR")
+        pin.texture:SetTexCoord(0,1,0,1)
         if kind=="mineral" then pin.texture:SetVertexColor(1,0.78,0.18,1)
         else pin.texture:SetVertexColor(0.3,1,0.35,1) end
     end
@@ -198,7 +227,7 @@ function ns.CreateGatheringLocationsWindow(journal,getBook)
         local brightness=0.504*journal:GetBackgroundBrightness()*0.34
         frame.paper:SetVertexColor(brightness,brightness,brightness)
         frame.menu.paper:SetVertexColor(brightness,brightness,brightness)
-        zones=journal:GetLocationZones(selected)
+        zones=journal:GetLocationZones(selected,true)
         local chosen
         for _,zone in ipairs(zones) do if key(zone)==zoneKey then chosen=zone;break end end
         if not chosen and currentZone and key(currentZone)==zoneKey then chosen=currentZone end
@@ -221,7 +250,7 @@ function ns.CreateGatheringLocationsWindow(journal,getBook)
         hide(dots)
         local count=available and drawSamples(chosen.data,entry and entry.kind or "herb") or 0
         frame.empty:SetShown(not available)
-        frame.empty:SetText(chosen and "Zone map unavailable." or "No locations recorded yet.")
+        frame.empty:SetText(chosen and "Zone map unavailable." or "No mapped positions yet.")
         frame.status:SetText(count>0 and (count.." interaction positions • approximate node locations")
             or "No mapped positions. Interact with this herb or mineral to record coordinates.")
         if count>0 then frame.status:SetTextColor(1,1,1) else frame.status:SetTextColor(1,0.2,0.2) end

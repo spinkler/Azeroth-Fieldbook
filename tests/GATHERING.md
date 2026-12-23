@@ -94,6 +94,9 @@ The installed Forever 1.60.1.70205 GameObjectDisplayInfo table maps display 269
 to model file 219481 (`world/skillactivated/tradeskillnodes/bush_peacebloom01.m2`);
 that file was successfully read from the installed CASC archive. This verifies
 the asset association, not native in-game preview rendering.
+Forever's [Heavy Thorium Vein](https://zephras.com/forever/enUS/object/566779/)
+shares Rich Thorium Vein's model (219550). Its icon comes from
+[Heavy Thorium Ore](https://www.wowhead.com/forever/item=248815/heavy-thorium-ore).
 The native TempPortraitAlphaMask texture was verified in the installed archive;
 gathering uses separate circular masks for the 6-pixel marker border and inset.
 The map regression exercises three nearby samples with triangulation disabled,
@@ -113,9 +116,9 @@ These checks do not render native WoW widgets. Live acceptance remains:
    should remain unchanged. The widget tests reject model requests under hidden
    ancestors and simulate loss of native model state between section visits.
 3. Mouse over herbs and minerals on a character without the professions: readable
-   tooltips should discover entries with zones under basic-info Locations, zero
-   interactions and no coordinate markers. Hover in another zone, then reload: both
-   zones should persist and be searchable/filterable without any markers.
+   tooltips should discover entries with zero interactions and no coordinate
+   markers. Hover in another zone, then reload. Both zones should remain searchable
+   and filterable but absent from the Locations list and map picker until mapped.
    Bag items, unit tooltips, minimap tracking and unrelated loot add no entries.
 4. Begin Herbalism and Mining casts. Confirm one interaction and marker per cast;
    completing a cast adds one completed gather. Interrupting an already started

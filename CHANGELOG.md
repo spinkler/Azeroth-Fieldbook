@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.56.1 - Unreleased
+
+- Gatherer's Compendium now lists only zones with mapped positions for the selected resource in **Locations** and its map picker. This prevents dungeon entries without coordinates from opening an unrelated map. All discovered zones remain searchable and filterable.
+- Heavy Thorium Vein now has a 3D preview in Gatherer's Compendium and uses the Heavy Thorium Ore icon on the world map when resource icons are enabled.
+- World map herb and ore icons now use a single texture with transparent backgrounds and the original item colours. This also applies to pins selected in the Gatherer's drawer.
+
 ## v0.56.0 - 2026-12-19
 
 - The **Observed levels** graph in Traveller’s Atlas stays open as you move onto it. Hover over a bar to highlight it and see an alphabetical list of creatures observed at that level in the selected zone. Long lists scroll, and bars covering several levels show the exact level beside each name.

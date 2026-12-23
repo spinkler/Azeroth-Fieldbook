@@ -1,6 +1,30 @@
-# Gathering world-map visibility — 0.12.10
+# Gathering world-map visibility
 
-## Confirmed rendering-order defect
+## Resource icon transparency
+
+The world map draws one RGBA texture with normal blending and a white tint.
+The separate runtime mask left only a border in the Forever client, and
+additive blending washed out the icons on light terrain. Keep the transparency
+in `Artwork/GatheringIcons.png`. The 512×512 sheet has eight 64px cells per row.
+`iconSlots` in `GatheringLocationsWindow.lua` indexes them from zero by the
+client's texture file ID. Each pin samples the central 56px, with a transparent
+four-pixel gutter on all sides.
+
+Slots 0–40 cover 43 items in Forever 1.60.1.71619. Slots 41–42 cover the
+profession icons. Each cell retains the original RGB values and uses the lower
+of the source alpha and the corresponding opacity in the development sheet
+`Artwork/Sources/GatheringIconMasks.png`. Unknown file IDs and explicit texture
+load failures fall back to the native icon, which can have a square background.
+The drawer rows continue to use native icons.
+
+For live verification, compare the colours of Copper Ore, Iron Ore and
+Silverleaf against the drawer on light and dark terrain. Check overlapping
+pins and several zoom levels. Change the drawer selection, then return to
+dots and verify the dots have their full border and colour.
+
+## Original investigation (0.12.10)
+
+### Confirmed rendering-order defect
 
 The user repeatedly observed a working gathering tooltip with no visible dot.
 The old renderer placed frames above the canvas, then changed to

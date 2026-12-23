@@ -287,7 +287,7 @@ class WorldMapJournalButtonTests(unittest.TestCase):
         self.open_drawer('leaf')
         self.lua.execute('''
             C_Item=C_Item or {}
-            local icons={[765]=101,[2770]=102}
+            local icons={[765]=134190,[2770]=134566}
             function C_Item.GetItemIconByID(id) return icons[id] end
             local herb=gather('herb','Silverleaf',2,2500,5000,now)
             local ore=gather('mineral','Copper Vein',2,6000,2400,now-1)
@@ -305,21 +305,31 @@ class WorldMapJournalButtonTests(unittest.TestCase):
                 pins.frame.scripts.OnUpdate(pins.frame,0.1)
             end
             local count=#objects
+            local function checkIcon(pin,x)
+                assert(pin.texture.textureID:find('GatheringIcons.png',1,true))
+                eq(pin.texture.blendMode,'BLEND')
+                assert(not pin.texture.mask and not pin.border:IsShown())
+                local uv=pin.texture.texCoord
+                eq(uv[1],(x+4)/512);eq(uv[2],(x+60)/512)
+                eq(uv[3],4/512);eq(uv[4],60/512)
+                for i=1,4 do eq(pin.texture.tint[i],1) end
+            end
             setIcons(true)
-            eq(first.texture.textureID,101);eq(second.texture.textureID,102)
-            assert(not first.border:IsShown() and not second.border:IsShown())
-            eq(first.texture.tint[1],1);eq(second.texture.tint[2],1)
+            checkIcon(first,0);checkIcon(second,384)
             eq(first.point[4],250);eq(first.point[5],-334)
             first.scripts.OnEnter(first);assert(GameTooltip:IsOwned(first))
             setIcons(false)
             eq(first.texture.textureID,dot);eq(second.texture.textureID,dot)
+            eq(first.texture.blendMode,'BLEND')
+            assert(not first.texture.mask and not second.texture.mask)
+            for i,value in ipairs({0,1,0,1}) do eq(first.texture.texCoord[i],value) end
             eq(first:GetWidth(),6);eq(first.texture.tint[1],0.3);eq(second.texture.tint[2],0.78)
             assert(first.border:IsShown() and second.border:IsShown())
-            eq(#objects,count,'switching styles reuses both textures')
             resources:SetShowNodesOn('worldMap',false)
-            pick(herb);setIcons(true);eq(first.texture.textureID,101)
+            pick(herb);setIcons(true);checkIcon(first,0)
+            eq(#objects,count,'switching styles reuses the same textures')
             pick(ore);pick(herb)
-            eq(first.node.entry.id,ore);eq(first.texture.textureID,102)
+            eq(first.node.entry.id,ore);checkIcon(first,384)
             setIcons(false);eq(first.texture.textureID,dot);eq(first.texture.tint[2],0.78)
             assert(row(ore).check:IsShown() and not resources:ShowNodesOn('worldMap'))
             pick(ore);assert(not first:IsShown())

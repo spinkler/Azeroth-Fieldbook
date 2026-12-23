@@ -254,14 +254,18 @@ function ns.CreateGatheringJournal(saved,getBrightness)
         if changed then self:Changed() end
     end
     function journal:GetName(id) return self.entries[id] and self.entries[id].name end
-    function journal:GetLocationZones(id)
+    function journal:GetLocationZones(id,mappedOnly)
         local entry=self.entries[id]
         local result,known={},{}
         for mapID,map in pairs(entry and entry.locations or {}) do
-            result[#result+1]={mapID=mapID,name=map.name,data=map};known[map.name]=true
+            if not mappedOnly or self:HasPositionsOnMap(id,mapID) then
+                result[#result+1]={mapID=mapID,name=map.name,data=map};known[map.name]=true
+            end
         end
-        for zone in pairs(entry and entry.zones or {}) do
-            if not known[zone] then result[#result+1]={name=zone} end
+        if not mappedOnly then
+            for zone in pairs(entry and entry.zones or {}) do
+                if not known[zone] then result[#result+1]={name=zone} end
+            end
         end
         table.sort(result,function(a,b)
             if a.name~=b.name then return a.name<b.name end

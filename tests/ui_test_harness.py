@@ -85,6 +85,7 @@ def new_ui_client(modules=()):
     function methods:SetAlpha(value) self.alpha=value end
     function methods:SetTextColor(...) self.textColor={...} end
     function methods:SetTexCoord(...) self.texCoord={...} end
+    function methods:SetBlendMode(value) self.blendMode=value end
     function methods:SetTexture(value) self.texture=value;return true end
     function methods:GetTexture() return self.texture end
     function methods:SetColorTexture(...) self.colorTexture={...} end

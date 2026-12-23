@@ -1,4 +1,4 @@
-# Azeroth Fieldbook 0.56.0 (Pre-1.0)
+# Azeroth Fieldbook 0.56.1 (Pre-1.0)
 
 Bestiary Options includes a master AFB tooltip switch (on by default) and separate
 spell observation/ID chat feedback (off by default). Player debuffs and Loss of
@@ -494,8 +494,9 @@ or Mining icon. The minimap and the Compendium's **Locations** view keep their d
 
 The gathering journal starts empty. Mouse over a herb or mineral to discover
 its name, type and zone from its readable world-object tooltip, even without
-Herbalism or Mining. Hovered zones appear under **Locations** in basic info.
-Discovery adds no coordinate markers or interaction counts.
+Herbalism or Mining. You can search and filter by these zones immediately.
+The **Locations** list and map picker show only zones with at least one mapped
+position for that resource. Hovering adds no coordinate markers or interaction counts.
 Targeting, minimap tracking, unrelated loot and opening the page never add markers.
 
 Coordinate markers require an interaction. Starting a Herbalism or Mining cast records

@@ -379,7 +379,7 @@ function ns.CreateGatheringBook(journal,shell)
         book.lootChild:SetHeight(math.max(169,#loot*62))
         if book.lootID~=selected then book.lootID=selected;book.lootScroll:SetVerticalScroll(0) end
         book.lootScroll:UpdateScrollChildRect();book.lootScroll:RefreshScrollBar()
-        local zones=journal:GetLocationZones(selected)
+        local zones=journal:GetLocationZones(selected,true)
         for i,zone in ipairs(zones) do
             local row=book.zoneRows[i]
             if not row then
@@ -684,7 +684,7 @@ function ns.CreateGatheringBook(journal,shell)
         book.zoneChild=CreateFrame("Frame",nil,book.zoneScroll);book.zoneChild:SetSize(304,164)
         book.zoneScroll:SetScrollChild(book.zoneChild)
         ns.AutoHideScrollBar(book.zoneScroll,function() return book.zoneChild:GetHeight() end)
-        book.zoneRows={};book.noZones=label(book.zoneChild,"Mouse over this herb or mineral to record its zone.",0,-6,296,"GameFontHighlightSmall")
+        book.zoneRows={};book.noZones=label(book.zoneChild,"No mapped positions yet.",0,-6,296,"GameFontHighlightSmall")
         local divider=CreateFrame("Frame",nil,detail)
         divider:SetPoint("TOPLEFT",330,-391);divider:SetSize(598,3)
         ns.FieldbookUI.EntryDivider(divider,0,598,nil,3)

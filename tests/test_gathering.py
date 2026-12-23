@@ -720,6 +720,21 @@ class GatheringUITests(unittest.TestCase):
             assert(actor:IsShown() and not actor.loadedModel,'New load starts visible with old geometry cleared')
         ''')
 
+    def test_heavy_thorium_preview_for_existing_entries_and_localized_tooltips(self):
+        self.lua.execute('''
+            local id=journal:Discover('mineral','Heavy Thorium Vein',100,'Mount Hyjal')
+            local vein=entry(id)
+            vein.modelFileID=nil -- Recorded before the catalog recognized Heavy Thorium.
+            shell:ShowSection('gathering')
+            local scene=gathering.frame.mineralModel
+            assert(scene:IsShown() and scene.actor.requestedModel==219550)
+            assert(ns.GatheringModel('mineral','Filon de thorium lourd',566779)==219550)
+            C_Item={GetItemIconByID=function(itemID) return itemID end}
+            assert(ns.GatheringResourceIcon(vein)==248815)
+            local rich=journal:Discover('mineral','Rich Thorium Vein',101,'Mount Hyjal')
+            assert(ns.GatheringResourceIcon(entry(rich))==10620)
+        ''')
+
     def test_mineral_bounds_vectors_invalid_data_and_stale_loads(self):
         self.lua.execute('''
             gather('Copper Vein','copper',2575);gather('Dark Iron Deposit','dark',2575)
@@ -752,7 +767,7 @@ class GatheringUITests(unittest.TestCase):
             assert(book.model.point[2]==346 and book.model.point[3]==-135)
             assert(book.model.actor.requestedModel==219481 and book.model:IsShown())
             assert(book.model.actor.centered[3])
-            assert(book.zoneRows[1]:GetText()=='Elwynn  •  0 mapped positions')
+            assert(#book.zoneRows==0 and book.noZones:IsShown())
             assert(positionReads==0 and entry('herb:peacebloom').interactions==0)
             book.model.actor.loadedModel=219481;book.model.actor.bounds={-1,-1,0,1,1,2};book.model:UpdateFraming(.1)
             assert(book.model.cameraPosition[1]>0 and book.model.nearClip==.01 and book.model.farClip==10000)
@@ -852,6 +867,25 @@ class GatheringUITests(unittest.TestCase):
             book.saveNote.scripts.OnClick();assert(entry().note=='Unfinished note' and not book.saveNote.enabled)
             book.search:SetText('');book.rows[1].scripts.OnClick(book.rows[1]);book.rows[3].scripts.OnClick(book.rows[3])
             assert(book.note:GetText()=='Unfinished note')
+        ''')
+
+    def test_location_links_only_show_zones_with_positions(self):
+        self.lua.execute('''
+            journal:Discover('herb','Silverleaf',100,'The Deadmines')
+            hover('Silverleaf');discover()
+            mapID=52;mapName='Westfall';gather('Silverleaf','westfall')
+            mapID=38;mapName='Loch Modan';gather('Silverleaf','loch')
+            shell:ShowSection('gathering');local book=gathering.frame
+            assert(#journal:List(nil,'deadmines')==1)
+            assert(#journal:List(nil,nil,nil,{Elwynn=true})==1)
+            assert(#book.zoneRows==2 and not book.noZones:IsShown())
+            assert(book.zoneRows[1].zone.mapID==38 and book.zoneRows[2].zone.mapID==52)
+            book.zoneRows[2].scripts.OnClick(book.zoneRows[2])
+            local map=gathering.locations:GetFrame()
+            assert(map.zoneName:GetText()=='Westfall')
+            map.zoneButton.scripts.OnClick()
+            assert(map.menu.rows[1].zone.mapID==38 and map.menu.rows[2].zone.mapID==52)
+            assert(not map.menu.rows[3]:IsShown())
         ''')
 
     def test_location_filter_per_resource_map_brightness_and_unavailable_map(self):
