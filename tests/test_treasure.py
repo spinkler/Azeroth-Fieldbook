@@ -980,36 +980,94 @@ class TreasureUITests(unittest.TestCase):
             local count=#m.detailRows;c:Refresh();assert(#m.detailRows==count)
         ''')
 
-    def test_empty_states_and_fixed_atlas_geometry_with_independent_instances(self):
+    def test_compact_and_maximised_map_fit_independently_of_atlas(self):
         self.lua.execute('''
             assert(m.empty:IsShown() and m.empty:GetText():find('begins empty',1,true))
             local atlasJournal=ns.CreateAtlasJournal({});local atlas=ns.CreateAtlasMap(m,atlasJournal,function() end,function() end)
-            atlas:SetPoint('TOP',m,'TOPLEFT',632,-205);atlas:Render(mapID)
-            assert(m.map:GetWidth()==atlas:GetWidth() and m.map:GetHeight()==atlas:GetHeight())
-            for i=1,5 do assert(m.map.point[i]==atlas.point[i]) end
+            atlas:SetPoint('TOP',m,'TOPLEFT',632,-185);atlas:Render(mapID)
+            local smallW,smallH=m.map:GetWidth(),m.map:GetHeight()
+            assert(smallW<atlas:GetWidth() and smallH<atlas:GetHeight())
+            assert(math.abs(smallW/smallH-atlas:GetWidth()/atlas:GetHeight())<.0001)
+            assert(m.side:IsVisible() and not m.wide:IsVisible())
+            assert(m.map.point[4]+smallW/2+4<m.side.point[2])
             assert(m.map.available and m.map.emptyShade:IsShown() and c.state.mapID==nil)
             local e=record();c:Select(e.id);atlas:Render(101)
             assert(not m.map.emptyShade:IsShown())
-            assert(m.map:GetWidth()==atlas:GetWidth() and m.map:GetHeight()==atlas:GetHeight())
             m.map:ZoomBy(1);assert(m.map.zoom~=atlas.zoom)
+            local px,py=m.map.panX/smallW,m.map.panY/smallH
+            local button=m.map.expandButton
+            button.scripts.OnEnter(button);eq(GameTooltip.text,'Maximise map')
+            click(button);m.mapArea.scripts.OnUpdate(m.mapArea,.24)
+            assert(m.map.expanded and button.afbSelected and button.arrow.texCoord[3]==1)
+            button.scripts.OnEnter(button);eq(GameTooltip.text,'Minimise map')
+            assert(m.wide:IsVisible() and not m.side:IsVisible())
+            assert(m.map:GetWidth()==atlas:GetWidth() and m.map:GetHeight()==atlas:GetHeight())
+            assert(m.map.point[4]==atlas.point[4] and m.map.point[5]==atlas.point[5])
+            assert(m.notesOverlay.point[3]==-590 and m.notesOverlay:GetHeight()==111 and m.details:GetHeight()==75)
+            assert(m.wide.point[3]+m.mapZone.point[5]-m.mapZone:GetHeight()>m.map.point[5]+4)
+            assert(m.mapZone:GetWidth()+6+m.scope:GetWidth()<m.wideCounts.point[2])
+            assert(m.wideCounts:GetText():find(m.latest:GetText(),1,true))
+            assert(m.availability:IsVisible() and m.summary.point[2]+m.summary:GetWidth()<m.availability.point[2])
+            assert(m.map.zoom==1.25 and atlas.zoom==1)
+            assert(math.abs(m.map.panX/m.map:GetWidth()-px)<.0001 and math.abs(m.map.panY/m.map:GetHeight()-py)<.0001)
+            local pin=m.map.pins[1]
+            eq(pin.point[4],.25*m.map:GetWidth());eq(pin.point[5],-.75*m.map:GetHeight())
+            assert(pin.group[1].id==c.state.encounter and pin.selectionGlow:IsShown())
+            click(button);m.mapArea.scripts.OnUpdate(m.mapArea,.24)
+            assert(not m.map.expanded and not button.afbSelected and button.arrow.texCoord[3]==0)
+            assert(m.map:GetWidth()==smallW and m.map:GetHeight()==smallH and m.map.pins[1]==pin)
+            assert(not m.availability:IsVisible() and m.summary:GetWidth()==532)
+            assert(math.abs(m.map.panX-smallW*px)<.0001 and math.abs(m.map.panY-smallH*py)<.0001)
+            assert(m.mapArea.scripts.OnUpdate==nil)
             state=nil;c.state.query='No matching name';c:Filter();assert(m.empty:GetText():find('No entries match',1,true))
             assert(c.state.selected==e.id)
         ''')
 
     def test_map_toolbar_gaps_and_empty_fallback_do_not_record_data(self):
         self.lua.execute('''
-            local previous
-            for _,button in ipairs({m.mapZone,m.scope,m.edit}) do
-                assert(button.point[3]==-174)
-                if previous then assert(button.point[2]-(previous.point[2]+previous:GetWidth())==6) end
-                previous=button
-            end
+            assert(m.mapZone.point[2]==m.side and m.scope.point[2]==m.mapZone)
+            assert(m.scope.point[3]=='BOTTOMLEFT' and m.scope.point[5]==-6)
+            assert(m.mapZone:GetWidth()==m.side:GetWidth() and m.scope:GetWidth()==m.side:GetWidth())
             assert(m.remove:GetText()=='Delete' and m.remove.point[2]==174 and m.remove.point[3]==-672)
             local before=snapshot(j.db);mapID=102;c:Refresh()
             assert(m.map.available and m.map.emptyShade:IsShown())
-            assert(snapshot(j.db)==before)
+            click(m.map.expandButton);m.mapArea.scripts.OnUpdate(m.mapArea,.25)
+            assert(m.mapZone.point[2]==m.wide and m.scope.point[3]=='RIGHT' and m.scope.point[4]==6)
+            assert(m.map.emptyShade:IsShown() and m.map.empty:GetWidth()==m.map:GetWidth()-24)
             C_Map.GetMapArtLayers=nil;m.map:Invalidate();c:Refresh()
             assert(not m.map.available and not m.map.emptyShade:IsShown() and m.map.empty:IsShown())
+            click(m.map.expandButton);m.mapArea.scripts.OnUpdate(m.mapArea,.25)
+            assert(m.map.empty:IsVisible() and not m.map.expanded and m.side:IsVisible())
+            assert(snapshot(j.db)==before)
+        ''')
+
+    def test_map_resize_reversal_tab_changes_and_hiding_mid_transition(self):
+        self.lua.execute('''
+            local e=record();c:Select(e.id);click(m.detailButtons.notes)
+            local before=snapshot(j.db)
+            local function advance(dt) m.mapArea.scripts.OnUpdate(m.mapArea,dt) end
+            local button=m.map.expandButton
+            local height=m.details:GetHeight()
+            click(button);advance(.08)
+            assert(m.map:GetScale()>1 and m.details:GetHeight()<height)
+            assert(math.abs(button:GetEffectiveScale()-m:GetEffectiveScale())<.001)
+            click(button);advance(.12)
+            assert(not m.map.expanded and m.map:GetScale()==1 and m.details:GetHeight()==height)
+            click(button);advance(.14);assert(m.map.expanded)
+            click(button);advance(.18)
+            assert(not m.map.expanded and m.mapControls.alpha==1 and m.detailButtons.notes.afbSelected)
+            click(button);advance(.05)
+            shell:ShowSection('other');assert(not m.mapArea.scripts.OnUpdate and not m.map.scripts.OnUpdate)
+            shell:ShowSection('treasure')
+            assert(m.map.expanded and m.map:GetScale()==1 and m.map:GetWidth()>500)
+            assert(m.details:GetHeight()<height and m.map.pins[1].group[1].id==c.state.encounter)
+            click(m.expand);m.notesOverlay.scripts.OnUpdate(m.notesOverlay,.2)
+            assert(not m.map:IsVisible() and m.details:GetHeight()>height)
+            click(m.expand);m.notesOverlay.scripts.OnUpdate(m.notesOverlay,.2)
+            assert(m.map:IsVisible() and m.map.expanded and m.details:GetHeight()<height)
+            assert(snapshot(j.db)==before)
+            click(m.map.pins[1]);assert(m.detailButtons.history.afbSelected and m.map.expanded)
+            click(m.detailButtons.contents);assert(m.map.expanded and m.list:IsVisible())
         ''')
 
     def test_real_manual_form_saves_items_provenance_and_unknown_location(self):
@@ -1069,7 +1127,9 @@ class TreasureUITests(unittest.TestCase):
 
     def test_browsing_drafts_scroll_and_map_survive_page_switching(self):
         self.lua.execute('''
-            local e=record();c:Select(e.id);c.state.query='Synthetic';m.search:SetText('Synthetic');c:Notes()
+            local e=record()
+            for i=1,6 do inspect(e.id,{{itemID=555,quantity=i}}) end
+            c:Select(e.id);c.state.query='Synthetic';m.search:SetText('Synthetic');c:Notes()
             c.panels.notes.note:SetText('Unsaved draft');m.details:SetVerticalScroll(14);m.map:ZoomBy(1)
             local zoom=m.map.zoom;local panel=c.panel
             shell:ShowSection('other');assert(c.state.detailScroll==14 and not m.map:IsVisible())
@@ -1101,56 +1161,223 @@ class TreasureUITests(unittest.TestCase):
 
     def test_tooltips_and_link_input_use_only_observed_item_identity(self):
         self.lua.execute('''
-            local e=record();inspect(e.id,{{itemID=555,quantity=2}});c:Select(e.id);click(m.showContents)
+            local e=record();local _,v=inspect(e.id,{{itemID=555,quantity=2}});c:Select(e.id)
+            click(m.detailButtons.contents)
             function GameTooltip:SetHyperlink(link) self.link=link end
-            local itemRow;for _,row in ipairs(m.contentsRows) do if row.data and row.data.item then itemRow=row;break end end
+            local itemRow;for _,row in ipairs(m.detailRows) do if row.data and row.data.item then itemRow=row;break end end
             itemRow.scripts.OnEnter(itemRow);assert(GameTooltip.link=='item:555')
+            function IsModifiedClick(action) return action=='CHATLINK' end
+            function ChatEdit_InsertLink(link) inserted=link end
+            click(itemRow)
+            assert(inserted:find('|Hitem:555|h',1,true) and c.state.detail=='contents')
+            IsModifiedClick=nil;click(itemRow)
+            assert(c.state.encounter==v.id and m.detailButtons.history.afbSelected)
             local parsed=assert(T.ParseItems('|cff00ff00|Hitem:777|h[Test]|h|r;2;1'))
             assert(parsed[1].itemID==777 and parsed[1].quantity==2 and parsed[1].recovered==1)
         ''')
 
-    def test_contents_overlay_is_independent_of_footer_selection(self):
+    def test_catalogue_has_two_lines_and_keeps_reported_only_marker(self):
+        self.lua.execute('''
+            local found=record('Amber chest');inspect(found.id,{{name='Quartz',quantity=1}})
+            record('Brass chest')
+            local source=ns.CreateTreasureJournal({})
+            local e=assert(source:Record(nil,{name='Copper chest',form='world',category='container'},
+                {context='world',location=T.CurrentLocation('world'),facts={sighted=true},capture='missing',items={}},'manual'))
+            assert(import(j,assert(R.Build(source,e.id))))
+            c:Select(found.id)
+            local first,second,third=unpack(m.rows)
+            assert(first.kind:GetText()==second.kind:GetText())
+            eq(third.kind:GetText(),'[R] '..first.kind:GetText())
+            for _,row in ipairs({first,second,third}) do
+                assert(not row.knowledge and row.name:IsVisible() and row.kind:IsVisible())
+                local title,detail=row.name.textColor,row.kind.textColor
+                assert(title[1]==1 and title[2]==.82 and title[3]==0)
+                assert(detail[1]==1 and detail[2]==1 and detail[3]==1)
+                assert(not row.kind.wordWrap and -row.kind.point[3]+14<=row:GetHeight())
+            end
+            assert(-second.point[3]==first:GetHeight()+1 and first:GetHeight()<50)
+            assert(m.detailRows[2].text:GetText():find('Quartz',1,true))
+            click(second);assert(m.detailRows[1].text:GetText():find('Contents not recorded',1,true))
+        ''')
+
+    def test_long_catalogue_names_scroll_to_the_end_and_back_inside_the_title(self):
+        self.lua.execute('''
+            local e=record(string.rep('Ancient gilded ',5)..'coffer')
+            j:Bookmark(e.id);c:Refresh()
+            local row=m.rows[1]
+            local view,name=row.nameViewport,row.name
+            local dividerUpdate=row.scripts.OnUpdate
+            local title=name:GetText()
+            assert(title:find(ns.AtlasUI.SavedIcon(true),1,true))
+            assert(not view:IsMouseEnabled() and not name:GetParent():IsMouseEnabled())
+            assert(view.point[2]>=row.icon.point[2]+row.icon:GetWidth() and view:GetHeight()<=-row.kind.point[3])
+            local visible=view:GetWidth()
+            name.GetUnboundedStringWidth=function() return visible+71 end
+            row.scripts.OnEnter(row)
+            assert(GameTooltip:IsOwned(row) and GameTooltip:GetText()==e.name)
+            eq(name:GetWidth(),visible+72);eq(name:GetText(),title)
+            view.scripts.OnUpdate(view,.5);eq(view:GetHorizontalScroll(),0)
+            view.scripts.OnUpdate(view,1.3);eq(view:GetHorizontalScroll(),24)
+            c:DrawCatalogue(0);eq(view:GetHorizontalScroll(),24)
+            view.scripts.OnUpdate(view,2.5);eq(view:GetHorizontalScroll(),72)
+            view.scripts.OnUpdate(view,1.2);eq(view:GetHorizontalScroll(),60)
+            row.scripts.OnLeave(row)
+            assert(not view.scripts.OnUpdate and not GameTooltip:IsShown())
+            eq(view:GetHorizontalScroll(),0);eq(name:GetWidth(),visible)
+            assert(dividerUpdate and row.scripts.OnUpdate==dividerUpdate and row.kind:IsVisible())
+            name.GetUnboundedStringWidth=function() return visible end
+            row.scripts.OnEnter(row);assert(not view.scripts.OnUpdate)
+            row.scripts.OnLeave(row)
+        ''')
+
+    def test_catalogue_scroll_resets_when_rows_change_or_hide(self):
+        self.lua.execute('''
+            local e=record(string.rep('Ancient ',8)..'chest')
+            local short=record('Box')
+            for i=1,14 do record('Zinc '..i) end
+            c:Refresh()
+            local row=m.rows[1];local view=row.nameViewport
+            row.scripts.OnEnter(row);view.scripts.OnUpdate(view,2)
+            assert(view:GetHorizontalScroll()>0)
+            m.list.scripts.OnMouseWheel(m.list,-1)
+            m.list.scripts.OnVerticalScroll(m.list,m.list:GetVerticalScroll())
+            assert(row.id==short.id and GameTooltip:GetText()=='Box')
+            assert(not view.scripts.OnUpdate and view:GetHorizontalScroll()==0)
+            eq(row.name:GetWidth(),view:GetWidth())
+            c:DrawCatalogue(0);assert(row.id==e.id and view.scripts.OnUpdate)
+            view.scripts.OnUpdate(view,2);row:Hide()
+            assert(not view.scripts.OnUpdate and view:GetHorizontalScroll()==0 and not GameTooltip:IsShown())
+            row:Show();GameTooltip=nil
+            row.scripts.OnEnter(row);assert(view.scripts.OnUpdate)
+            j:Annotate(e.id,{label='Amber'});c:Refresh()
+            assert(row.id==e.id and row.name:GetText()=='Amber' and not view.scripts.OnUpdate)
+        ''')
+
+    def test_tabs_are_exclusive_and_keep_the_catalogue_and_selection(self):
         self.lua.execute('''
             local e,v=record();inspect(e.id,{{itemID=555,quantity=2}});c:Select(e.id)
-            m.list:SetVerticalScroll(0);m.details:SetVerticalScroll(14)
-            click(m.showContents)
-            assert(c.state.detail=='summary' and m.details:GetVerticalScroll()==14)
-            assert(m.showContents.afbSelected and m.contents:IsShown() and not m.list:IsShown())
-            for _,key in ipairs({'history','notes','summary'}) do
-                click(m.detailButtons[key])
-                assert(c.state.showContents and m.contents:IsShown())
+            local other=record('Zinc coffer');c:Refresh()
+            assert(m.detailButtons.contents.afbSelected and not m.showContents)
+            local x=0
+            local labels={'Observed contents','Summary / access','Encounter history','Personal notes'}
+            for i,key in ipairs({'contents','summary','history','notes'}) do
+                local tab=m.detailButtons[key]
+                eq(tab:GetText(),labels[i]);eq(tab.point[2],x);eq(tab.point[3],0)
+                x=x+tab:GetWidth()+1
+                assert(tab:GetHeight()<-m.details.point[3] and tab.highlightTexture==m.rows[1].highlightTexture)
+                click(tab);click(tab)
+                assert(m.list:IsVisible() and m.rows[1].selected:IsShown() and c.state.selected==e.id)
+                assert(c.state.detail==key and tab.selected:IsShown() and m.details:IsVisible())
                 for other,button in pairs(m.detailButtons) do assert(button.afbSelected==(other==key)) end
             end
-            c:Encounter(v.id)
-            assert(m.detailButtons.history.afbSelected and m.showContents.afbSelected)
-            click(m.showContents)
-            assert(c.state.detail=='history' and not m.contents:IsShown() and m.list:IsShown())
-            assert(not m.showContents.afbSelected)
-            click(m.notes);assert(c.panel==c.panels.notes)
-            c:ClosePanel();assert(m.list:IsShown())
+            assert(x-1==m.details:GetWidth() and x+m.expand:GetWidth()<=m.notesOverlay:GetWidth())
+            click(m.detailButtons.contents);click(m.rows[2])
+            assert(m.detailButtons.contents.afbSelected and c.state.selected==other.id)
+            assert(m.detailRows[1].text:GetText():find('Contents not recorded',1,true))
+            click(m.rows[1]);c:Encounter(v.id)
+            assert(m.detailButtons.history.afbSelected and not m.detailButtons.contents.afbSelected)
+            click(m.notes);assert(c.panel==c.panels.notes and not m.list:IsVisible())
+            c.panels.notes.note:SetText('Unfinished note');click(m.detailButtons.contents)
+            assert(c.panel==c.panels.notes and c.panel.note:GetText()=='Unfinished note')
+            c:ClosePanel();assert(m.list:IsVisible())
+        ''')
+
+    def test_shared_reader_resets_item_colours_icons_and_horizontal_rules(self):
+        self.lua.execute('''
+            local e=record()
+            C_Item.GetItemQualityByID=function() return 3 end
+            ITEM_QUALITY_COLORS={[3]={r=.1,g=.2,b=.9}}
+            for i=1,2 do now=now+1;inspect(e.id,{{itemID=555,quantity=i},{name='Token',quantity=1}}) end
+            c:Select(e.id)
+            local first,item,second=m.detailRows[1],m.detailRows[2],m.detailRows[4]
+            assert(item.icon:IsShown() and item.text.textColor[3]==.9 and item.data.item.quantity==2)
+            assert(first.highlightTexture==m.rows[1].highlightTexture and item.highlightTexture==first.highlightTexture)
+            assert(m.rows[2].divider[16]:IsShown() and not m.rows[1].divider[16]:IsShown())
+            assert(second.divider[16]:IsShown() and second.divider[1]:GetWidth()*#second.divider==second:GetWidth())
+            assert(not item.divider and not m.detailRows[3].divider)
+            click(m.detailButtons.summary)
+            assert(not item.data.item and not item.icon:IsShown() and item.text.textColor[3]==.8)
+            assert(item.divider[16]:IsShown() and item.text:GetWidth()==item:GetWidth())
+            click(m.detailButtons.contents)
+            assert(item.icon:IsShown() and not item.divider[16]:IsShown())
+            assert(not m.detailRows[3].divider[16]:IsShown() and second.divider[16]:IsShown())
+            click(m.detailButtons.notes);assert(not second:IsShown() and second.data==nil)
+        ''')
+
+    def test_long_titles_and_encounter_results_are_readable_on_hover(self):
+        self.lua.execute('''
+            local e,v=record(string.rep('Long label ',12))
+            v.result=string.rep('Locked. ',30)
+            c:Select(e.id)
+            for _,pair in ipairs({{m.nameHover,m.name},{m.focusHover,m.focus}}) do
+                local hover,label=unpack(pair)
+                assert(not hover:IsMouseClickEnabled() and hover:IsMouseMotionEnabled())
+                hover.scripts.OnEnter(hover)
+                assert(GameTooltip:IsOwned(hover) and GameTooltip:GetText()==label:GetText())
+                hover.scripts.OnLeave(hover);assert(not GameTooltip:IsShown())
+            end
+            local short=record('Box');c:Select(short.id)
+            m.nameHover.scripts.OnEnter(m.nameHover);assert(not GameTooltip:IsShown())
+        ''')
+
+    def test_scroll_positions_are_independent_until_the_entry_or_page_changes(self):
+        self.lua.execute('''
+            local e=record()
+            for i=1,12 do now=now+1;inspect(e.id,{{itemID=555,quantity=i}}) end
+            for i=1,14 do record('Zinc coffer '..i) end
+            c:Select(e.id)
+            local rendered=m.detailRows[1].data
+            m.list:SetVerticalScroll(60);m.list.scripts.OnVerticalScroll(m.list,60)
+            assert(rendered==m.detailRows[1].data,'catalogue scrolling must leave the reader alone')
+            m.details:SetVerticalScroll(42)
+            click(m.detailButtons.history);eq(m.details:GetVerticalScroll(),0)
+            m.details:SetVerticalScroll(88);click(m.detailButtons.history);eq(m.details:GetVerticalScroll(),88)
+            click(m.detailButtons.contents);eq(m.details:GetVerticalScroll(),42)
+            eq(c.state.indexScroll,60);eq(m.list:GetVerticalScroll(),60)
+            click(m.detailRows[3]);assert(m.detailButtons.history.afbSelected)
+            click(m.detailButtons.contents);eq(m.details:GetVerticalScroll(),42)
+            click(m.older);eq(c.state.historyOffset,8);eq(m.details:GetVerticalScroll(),0)
+            click(m.detailButtons.history);eq(m.details:GetVerticalScroll(),0)
+            assert(m.newer:IsVisible() and m.newer:IsEnabled() and not m.older:IsEnabled())
+            click(m.newer);eq(c.state.historyOffset,0)
+            click(m.rows[1]);assert(not m.newer:IsVisible() and not m.older:IsVisible())
+            assert(m.detailButtons.history.afbSelected and m.details:GetVerticalScroll()==0)
+        ''')
+
+    def test_saved_contents_toggle_migrates_and_other_saved_tabs_are_retained(self):
+        self.lua.execute('''
+            for _,key in ipairs({'summary','notes','history','contents'}) do
+                local db={state={detail=key,detailScroll=28}}
+                local book=ns.CreateTreasureBook(ns.CreateTreasureJournal(db),{},ns.CreateFieldbookShell())
+                assert(book.state.detail==key and book.state.detailScroll==28)
+            end
+            local db={state={showContents=true,detail='history',detailScroll=120}}
+            local book=ns.CreateTreasureBook(ns.CreateTreasureJournal(db),{},ns.CreateFieldbookShell())
+            assert(book.state.showContents==nil and book.state.detail=='contents' and book.state.detailScroll==0)
         ''')
 
     def test_notes_overlay_animation_switching_reversal_and_restore(self):
         self.lua.execute("""
             local e=record();c:Select(e.id)
             local before=snapshot(j.db)
-            assert(m.notesOverlay.point[3]==-588 and m.details:GetHeight()==80)
+            local top,height=m.notesOverlay.point[3],m.details:GetHeight()
+            assert(height>240 and m.map:IsVisible())
             click(m.expand)
             m.notesOverlay.scripts.OnUpdate(m.notesOverlay,.09)
-            assert(m.notesOverlay.point[3]>-588 and m.notesOverlay.point[3]<-174)
+            assert(m.notesOverlay.point[3]>top and m.notesOverlay.point[3]<-148)
             assert(m.notesPaper:IsShown())
             click(m.expand)
             m.notesOverlay.scripts.OnUpdate(m.notesOverlay,.18)
-            assert(m.notesOverlay.point[3]==-588 and m.notesPaper:IsShown())
+            assert(m.notesOverlay.point[3]==top and m.notesPaper:IsShown())
             click(m.expand);m.notesOverlay.scripts.OnUpdate(m.notesOverlay,.18)
-            assert(m.notesOverlay.point[3]==-174 and m.details:GetHeight()==494)
+            assert(m.notesOverlay.point[3]==-148 and m.details:GetHeight()>=494 and not m.map:IsVisible())
             assert(m.notesOverlay.scripts.OnUpdate==nil)
-            for _,key in ipairs({'notes','history','summary'}) do
+            for _,key in ipairs({'notes','history','summary','contents'}) do
                 click(m.detailButtons[key])
-                assert(c.state.detail==key and m.notesExpanded and m.notesOverlay.point[3]==-174)
+                assert(c.state.detail==key and m.notesExpanded and m.notesOverlay.point[3]==-148)
             end
             click(m.expand);m.notesOverlay.scripts.OnUpdate(m.notesOverlay,.18)
-            assert(m.notesOverlay.point[3]==-588 and m.details:GetHeight()==80)
+            assert(m.notesOverlay.point[3]==top and m.details:GetHeight()==height and m.map:IsVisible())
             assert(snapshot(j.db)==before,'overlay navigation must not alter saved evidence')
         """)
 
@@ -1181,8 +1408,14 @@ class TreasureUITests(unittest.TestCase):
             end
             for _,scale in ipairs({.5,.75,1,1.25,1.5}) do
                 shell:GetFrame():SetScale(scale)
-                assert(m.map:GetEffectiveScale()==shell:GetFrame():GetEffectiveScale())
-                assert(m.map.point[4]==632 and m.map.point[5]==-205)
+                for _,expanded in ipairs({false,true}) do
+                    if expanded~=m.map.expanded then click(m.map.expandButton);m.mapArea.scripts.OnUpdate(m.mapArea,.3) end
+                    assert(m.map:GetEffectiveScale()==shell:GetFrame():GetEffectiveScale())
+                    local x,y=m.map.point[4],-m.map.point[5]
+                    assert(x-m.map:GetWidth()/2>=332 and x+m.map:GetWidth()/2<=932)
+                    assert(y+m.map:GetHeight()+8<-m.notesOverlay.point[3])
+                    assert(-m.notesOverlay.point[3]+m.notesOverlay:GetHeight()==701)
+                end
             end
         ''')
 

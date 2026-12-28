@@ -106,8 +106,31 @@ function L.Location(value,meaning)
     return out
 end
 function L.CurrentLocation(meaning)
-    local p=ns.Atlas.CurrentLocation();p.precision=L.Position(p) and 'player' or 'unknown';p.method='observed'
-    p.instance=L.Read(GetInstanceInfo) or '';return L.Location(p,meaning or 'observation')
+    local instance=L.Read(GetInstanceInfo) or ''
+    local p
+    if meaning=='read-here' or meaning=='read' then
+        local kind=L.Read(function() local _,k=IsInInstance();return k end)
+            or L.Read(function() return select(2,GetInstanceInfo()) end)
+        if kind=='party' or kind=='raid' then
+            -- Never plot an interior floor or a different visit as the entrance.
+            local tracking=ns.AnnalsController and ns.AnnalsController.tracking
+            local visit=tracking and tracking.instanceVisit
+            local id=L.Read(function() return select(8,GetInstanceInfo()) end)
+            local byID=visit and visit.instanceID and L.Integer(id,1,2147483647)
+            if visit and ((byID and visit.instanceID==id)
+                or (not byID and instance~='' and visit.instanceName==instance)) and L.Position(visit)
+                and (visit.x~=0 or visit.y~=0) then
+                p={mapID=visit.mapID,x=visit.x,y=visit.y,zone=visit.zone,subzone=visit.subzone,
+                    source='Adventurer’s Annals entrance',note='Approximate entrance position. The text was read inside the instance.'}
+            else
+                p={zone=instance,note='Read inside the instance. Entrance position unknown.'}
+                instance=''
+            end
+        end
+    end
+    p=p or ns.Atlas.CurrentLocation()
+    p.precision=L.Position(p) and 'player' or 'unknown';p.method='observed'
+    p.instance=instance;return L.Location(p,meaning or 'observation')
 end
 function L.LocationText(p)
     if type(p)~='table' then return 'Location unknown' end

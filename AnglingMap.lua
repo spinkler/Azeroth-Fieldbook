@@ -97,9 +97,14 @@ function ns.CreateAnglingMap(parent,journal,onSelect,getFilters,onNavigate)
         end
     end
     local render=map.Render
-    function map:Render(mapID,selected)
+    map.empty:ClearAllPoints();map.empty:SetPoint("CENTER",map,"CENTER")
+    function map:Render(...)
+        local mapID,selected=...
+        -- The shared map animation refits the current view without a new selection.
+        if select("#",...)==0 then mapID,selected=self.displayedMapID,selectedID end
         selectedID=selected
         local caption=render(self,mapID,selected)
+        self.empty:SetWidth(self:GetWidth()-24)
         if not self.available then self.empty:SetText("Map artwork unavailable.\nYour fishing records and notes remain in the index.") end
         drawCatchDots(journal.db.items[selected],mapID)
         for _,pin in ipairs(self.pins or {}) do

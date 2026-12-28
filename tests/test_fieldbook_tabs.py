@@ -173,6 +173,62 @@ class FieldbookTabsTests(unittest.TestCase):
             end
         ''')
 
+    def test_random_first_open_uses_the_whole_visible_index_once(self):
+        self.lua.execute('''
+            journal:Ensure(1,true) -- unresolved
+            journal:Ensure(2,false,'Guard').factionAffiliation='Alliance'
+            for i=1,24 do journal:Ensure(100+i,false,string.format('Crab %02d',i)) end
+            shell:ShowSection('gathering')
+            shell:TogglePage('options') -- Builds the Bestiary without opening it.
+            local check=shell.sections.bestiary.pages.options.randomBestiaryEntryOnOpen
+            check:SetChecked(true);check.scripts.OnClick(check)
+            local draws,lists,list=0,0,journal.List
+            function journal:List(...) lists=lists+1;return list(self,...) end
+            math.random=function(count)
+                eq(count,24);draws=draws+1
+                return 23
+            end
+            shell:ShowSection('bestiary')
+            local b=AzerothFieldbookBestiarySection
+            eq(lists,1,'random selection reuses the index')
+            eq(b.modelEntryID,123);eq(b.rows[#b.rows].id,123)
+            assert(not b.empty:IsShown() and not b.randomBestiaryEntryOnOpen:IsShown())
+            b.manualName:SetText('Keep this draft')
+            controller:Toggle();controller:Toggle()
+            eq(b.modelEntryID,123);eq(b.manualName:GetText(),'Keep this draft')
+            shell:ShowSection('bestiary',{creatureID=105})
+            click(2);click(1)
+            eq(b.modelEntryID,105);eq(draws,1)
+        ''')
+
+    def test_random_first_open_keeps_an_empty_intro_and_respects_navigation(self):
+        self.lua.execute('''
+            settings.randomBestiaryEntryOnOpen=true
+            journal:Ensure(1,true)
+            math.random=function() error('nothing to select') end
+            shell:ShowSection('bestiary')
+            local b=AzerothFieldbookBestiarySection
+            assert(b.empty:IsShown() and b.randomBestiaryEntryOnOpen:GetChecked())
+            journal:Ensure(100,false,'Crab')
+            controller:Toggle();controller:Toggle()
+            assert(b.empty:IsShown(),'later opens do not roll again')
+        ''')
+
+    def test_random_first_open_does_not_override_a_known_target_or_link(self):
+        for context, expected in [('nil', 42), ('{creatureID=43}', 43), ("{zone='Elsewhere'}", None)]:
+            with self.subTest(context=context):
+                self.lua.execute('''
+                    local context,expected=...
+                    local journal=ns.CreateBestiaryJournal({randomBestiaryEntryOnOpen=true},function() return 42 end)
+                    journal:Ensure(42,false,'Boar');journal:Ensure(43,false,'Crab')
+                    local shell=ns.CreateBestiaryBook(journal):GetShell()
+                    math.random=function() error('direct navigation takes priority') end
+                    shell:ShowSection('bestiary',context)
+                    local b=shell.sections.bestiary.frame
+                    eq(b.modelEntryID,expected)
+                    assert(not b.randomBestiaryEntryOnOpen:IsShown())
+                ''', self.lua.eval(context), expected)
+
     def test_first_open_known_target_then_reopen_last_selected_entry(self):
         self.lua.execute('''
             npcID=42;journal:Observe('target')

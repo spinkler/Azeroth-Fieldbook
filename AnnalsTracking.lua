@@ -108,6 +108,27 @@ local travelSpells={
     [3565]='teleport',[3566]='teleport',[3567]='teleport', -- Classic capital teleports
     [18960]='teleport', -- Teleport: Moonglade
 }
+local function travelName(kind,spellID,item)
+    if item then
+        local name=A.Read(C_Item and C_Item.GetItemNameByID,item.itemID)
+            or A.Read(C_Item and C_Item.GetItemInfo or GetItemInfo,item.itemID)
+        return A.Text(name,200) and name:find('%S') and name or item.name
+    end
+    local info=A.Read(C_Spell and C_Spell.GetSpellInfo,spellID)
+    local name=type(info)=='table' and A.Read(function() return info.name end) or A.Read(GetSpellInfo,spellID)
+    if A.Text(name,200) then return name end
+    return kind=='hearth' and 'Hearth / recall' or 'Teleport'
+end
+local function pendingTravel(travel,at)
+    if travel and not travel.arrivedAt and at-travel.at>=-2 and at-travel.at<=15 then return travel end
+end
+-- The scroll and its teleport can have different cast GUIDs. Match against
+-- departure time across long loads and allow a late effect just after arrival.
+local function companionSpell(cast,spellID,item,transfer)
+    if not item or not cast or cast.spellID==spellID or A.teleportItems[cast.spellID]~=item then return false end
+    if cast.arrivedAt then return A.Now()-cast.arrivedAt<=2 end
+    return pendingTravel(cast,transfer and transfer.at or A.Now())~=nil
+end
 local gatheringEvents={UNIT_SPELLCAST_START=true,UNIT_SPELLCAST_STOP=true,UNIT_SPELLCAST_SUCCEEDED=true,
     UNIT_SPELLCAST_FAILED=true,UNIT_SPELLCAST_FAILED_QUIET=true,UNIT_SPELLCAST_INTERRUPTED=true}
 local function travelContext()
@@ -323,12 +344,18 @@ function ns.CreateAnnalsTracking(j,shell)
             {instanceAction='enter',instanceName=context.name,instanceID=context.instanceID},location,at)
         j.trail:Break('instance interior')
     end
+    local function appendSpellArrival(travel,location)
+        travel.arrivedAt=A.Now()
+        j.trail:Break('world transfer arrival')
+        j:Append(travel.kind,travel.name..' — arrival',{spellID=travel.spellID},location,travel.arrivedAt)
+    end
     function t:CheckWorldTransfer()
         local transfer=self.worldTransfer
         if not transfer or self.loading or j.readOnly or paused() then return end
         local elapsed=A.Now()-(transfer.readyAt or transfer.at)
         if elapsed>30 then self.worldTransfer=nil;return end
         local from,to=transfer.from,travelContext()
+        local travel=pendingTravel(self.lastTravel,transfer.at)
         if A.JourneyInstance(from.instance) or A.JourneyInstance(to.instance) then
             if not to.instance then return end
             if not A.JourneyInstance(to.instance) and not (A.Int(to.location.x,0,10000) and A.Int(to.location.y,0,10000)) and elapsed<10 then return end
@@ -341,10 +368,7 @@ function ns.CreateAnnalsTracking(j,shell)
             self:ObserveInstance(to,entrance,A.JourneyInstance(to.instance) and transfer.at or A.Now())
             self.worldTransfer=nil;self.travelContext=to
             -- Hearths and teleports out still retain their confirmed arrival.
-            if self.lastTravel and not self.lastTravel.arrived and transfer.at-self.lastTravel.at>=-2 and transfer.at-self.lastTravel.at<=15 then
-                self.lastTravel.arrived=true;j.trail:Break('world transfer arrival')
-                j:Append(self.lastTravel.kind,self.lastTravel.name..' — arrival',nil,to.location,A.Now())
-            end
+            if travel then appendSpellArrival(travel,to.location) end
             return
         end
         local kind,name
@@ -352,25 +376,23 @@ function ns.CreateAnnalsTracking(j,shell)
             kind,name='battleground','Battleground entry'
         elseif from.instance=='pvp' and to.instance and to.instance~='pvp' then
             kind,name='battleground','Battleground exit'
-        elseif self.lastTravel and not self.lastTravel.arrived and transfer.at-self.lastTravel.at>=-2
-            and transfer.at-self.lastTravel.at<=15 then
-            kind,name=self.lastTravel.kind,self.lastTravel.name
-        elseif from.instance=='none' and to.instance=='none' and from.continent and to.continent and from.continent~=to.continent then
+        elseif not travel and from.instance=='none' and to.instance=='none'
+            and from.continent and to.continent and from.continent~=to.continent then
             -- A changed continent proves a crossing, not which vessel or portal
             -- carried the player. Do not turn ordinary loading into teleports.
             kind,name='crossing','Cross-continent travel'
         end
-        if not kind then return end
+        if not kind and not travel then return end
         if not (A.Int(to.location.x,0,10000) and A.Int(to.location.y,0,10000)) and elapsed<10 then return end
         self.worldTransfer=nil
-        if kind=='hearth' or kind=='teleport' then
-            self.lastTravel.arrived=true
-        else
+        if kind then
             j.trail:Break('world transfer departure')
             j:Append(kind,name..' — departure',nil,from.location,transfer.at)
+            j.trail:Break('world transfer arrival')
+            j:Append(kind,name..' — arrival',nil,to.location,A.Now())
+        else
+            appendSpellArrival(travel,to.location)
         end
-        j.trail:Break('world transfer arrival')
-        j:Append(kind,name..' — arrival',nil,to.location,A.Now())
         self.travelContext=to
     end
     function t:Flush(id,force)
@@ -508,22 +530,23 @@ function ns.CreateAnnalsTracking(j,shell)
             or event=='UNIT_SPELLCAST_FAILED' or event=='UNIT_SPELLCAST_INTERRUPTED' then
             -- These events supply unit, cast GUID, spell ID in the three slots.
             if not A.Text(id,40) or id~='player' or not A.Int(money,1,2147483647) then return end
-            local kind=travelSpells[money];if not kind then return end
+            local item=A.teleportItems[money]
+            local kind=item and 'teleport' or travelSpells[money];if not kind then return end
             local guid=A.Text(xp,160) and xp or nil
             if event=='UNIT_SPELLCAST_START' then
                 t.travelCast={spellID=money,guid=guid,at=A.Now(),location=A.Location()}
             elseif event=='UNIT_SPELLCAST_SUCCEEDED' then
                 if guid and t.lastTravelGUID==guid then return end
-                local cast=t.travelCast
-                local matched=cast and cast.spellID==money and cast.guid==guid and A.Now()-cast.at<=60
+                local cast,transfer=t.travelCast,t.beforeWorld or t.worldTransfer
+                if not cast and companionSpell(t.lastTravel,money,item,transfer) then return end
+                local matched=companionSpell(cast,money,item,transfer)
+                    or (cast and cast.spellID==money and cast.guid==guid and A.Now()-cast.at<=60)
                 local recent=t.travelPosition and A.Now()-t.travelPosition.at<=4 and t.travelPosition
                 -- Never label an already-updated destination as the departure.
                 local location=matched and cast.location or recent or {}
-                local info=A.Read(C_Spell and C_Spell.GetSpellInfo,money)
-                local name=type(info)=='table' and A.Read(function() return info.name end) or A.Read(GetSpellInfo,money)
-                if not A.Text(name,200) then name=kind=='hearth' and 'Hearth / recall' or 'Teleport' end
+                local name=travelName(kind,money,item)
                 j:Append(kind,name..' — departure',{spellID=money},location,A.Now())
-                t.lastTravel={kind=kind,name=name,at=A.Now()}
+                t.lastTravel={kind=kind,name=name,spellID=money,at=A.Now()}
                 j.trail:Break('hearth or teleport');t.travelCast=nil;t.travelPosition=nil;t.lastTravelGUID=guid
             elseif t.travelCast and t.travelCast.spellID==money and t.travelCast.guid==guid then
                 t.travelCast=nil

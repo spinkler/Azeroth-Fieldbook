@@ -1,5 +1,34 @@
 # Changelog
 
+## v0.60.0 - 2026-12-29
+
+- **Bestiary** now centres the **No locations recorded yet** heading and guide across the full Locations panel. The map background and side text stay hidden so the journal artwork shows through. Updated the guide and added tests for empty entries, unavailable maps and switching back to recorded locations.
+
+- **Adventurer’s Annals** now records Scroll of Liminal Passage under **Teleport**. The event log and Journey map show the scroll icon at departure and arrival. Updated help and added tests for duplicate notifications, cross-continent travel and icons after reload.
+
+- **Traveller’s Atlas** opens with a large map and room for another line below the tabs. Switch between Field notes, Access & interior, Route stops, Connections and Linked notes. Resize the map or reader with the arrows. Long discovery names scroll on hover.
+- Open **Sub-zones** beside the Atlas zone selector to adjust shading, points, labels, label size and zone-name areas. The selector and map sit higher and line up with **Adventurer’s Annals**. The top of the Annals playback panel now aligns with the Atlas tabs. Its size and control spacing stay the same.
+- Maximised maps in **Angler’s Almanac**, **Merchant’s Ledger** and **Treasure Journal** now line up with the Atlas and Annals. The controls above each map make room for a wider gap below it. Compact maps and the panels below the maps keep their positions and sizes.
+- Minimising the Atlas map puts the Bestiary level chart, lowest and highest creatures, and weather in the right panel. Hover over a bar to browse the creatures at that level. The large map keeps its hover chart. Added tests for both layouts, scrolling, zone changes and Bestiary links.
+- Survey overlays and point selection stay aligned as the map resizes. Updated help and tests for the dropdown, map alignment, timeline spacing, reversible resizing, placement, tab scrolling, route editing, links and entrance evidence.
+
+- **Lorekeeper’s Chronicle** now uses one full-height reader. **Location** brings the map, controls and recorded positions together. Each entry keeps its reading positions, and long catalogue titles scroll on hover.
+- Lore read inside a dungeon or raid uses the entrance observed by Adventurer’s Annals. If the entrance is unknown, the Chronicle keeps the instance name without a pin.
+- The Chronicle’s page selector and arrows now sit in **Sources**. The date and time stay visible when source details are collapsed. **Show source details** opens the full record. **Reports** has its own selector for received material.
+- Updated help and tests for map alignment, panel spacing, saved reading positions, source details, tab availability, linked records, location selection, placement, Spoken controls and dungeon entrance selection.
+
+- **Angler’s Almanac** keeps Waters, Pool Types and Catches in sidebar tabs. Follow fishing sources and catch links directly from the reader, edit notes and manage favourites for each list. The Catches tab turns grey when the current filters leave no catch records. Long sidebar names scroll on hover.
+- The Almanac now shares the compact map and expanding reader with the Ledger and Treasure Journal. Fishing dots, pins and zone controls follow the map as it resizes. Added tests for tab availability, navigation, preserved notes and resizing.
+- **Merchant’s Ledger** keeps contacts visible while you browse Goods, Training, Notes and Cash flow. Goods and Training start with the latest inspection date or the first offering and turn grey when there are no recorded offerings. Only incomplete inspections show a reason beside the date. Search each list separately, sort and filter lessons or page through this character’s transactions. Notes retains personal and reported details without repeating the service list in the header.
+- The Ledger and Treasure Journal now share the compact map, expanding reader and smooth resize animations. Ledger location and icon menus move with the map. Updated help, documentation and tests for tab availability, searches, paging and layout.
+- **Bestiary** now records attackable Windshaper Guardians and Windshaper Elementalists on Zephras Isle even without an active kill objective. Added tests for discovery, kill credit, and the existing faction exclusions.
+- The **Bestiary** can open a random creature in place of the intro on your first visit after login or `/reload`. Enable it on the intro or under **Options → General → Window behavior**. A known target or a direct link still takes priority.
+- **Options → General → Appearance** can hide the Bestiary **Notes** button to give creature names more room. Saved notes and spell IDs remain available through `/fieldbook notes`. Both new preferences start off for each character. Updated the guide and added tests for first visits, checkbox syncing, header spacing and access to saved notes.
+- **Treasure Journal** keeps the catalogue visible while you switch between **Observed contents**, **Summary / access**, **Encounter history** and **Personal notes**. Compact rows show container names in yellow and type and location in white. Hover over a shortened name to scroll through the full title. The borderless reader keeps the Bestiary’s gold tab underline, row highlights, fading dividers, item tooltips and chat links.
+- The Treasure map opens in a compact view with more room for entries below. Use the top-right arrow to maximise the map without losing your zoom or position. The arrow beside the tabs expands the reader instead.
+- Aligned the map border corners with the side edges in Treasure Journal, Merchant’s Ledger, Adventurer’s Annals, Traveller’s Atlas, Angler’s Almanac and Lorekeeper’s Chronicle.
+- Updated Treasure help and documentation. Added tests for tab selection, saved views, row styling, scrolling, map resizing and navigation.
+
 ## v0.59.0 - 2026-12-28
 
 - **Merchant’s Ledger** now uses **Services + trades** icons by default on the Ledger map, world map and map drawer. Find **Map icons** beside **NPC Locations** to change the style or world map pin size. Use **Edit → Map icon → Save** to give one contact a private icon. Shared reports stay unchanged.

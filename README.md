@@ -1,4 +1,4 @@
-# Azeroth Fieldbook 0.59.0 (Pre-1.0)
+# Azeroth Fieldbook 0.60.0 (Pre-1.0)
 
 Bestiary Options includes a master AFB tooltip switch (on by default) and separate
 spell observation/ID chat feedback (off by default). Player debuffs and Loss of
@@ -54,9 +54,29 @@ off the second option for best-effort whole-book archiving through supported
 page navigation; keep the source open while it runs. Automatically retrieved
 pages remain distinct from pages you personally opened. Partial captures retain
 their text, and unavailable sources can be transcribed manually.
-Rereading matching captured pages reuses the archive; different source text is
-retained separately. Delete a selected record through **Sources / manage →
-Delete entry…**. Deleted books can be archived again. Compatible partial captures
+
+- **Sources** shows saved pages, gaps, passages and translations. Use the
+  selector and arrows at the top of the tab to change pages. The date and
+  time tell you when a page was opened, retrieved automatically or recorded.
+  Select **Show source details** to see the full record. The Chronicle
+  remembers whether you left these details open for each entry.
+- **Entry & notes** shows capture details, encounter dates, observations and
+  private notes. Use **Edit** to update your own writing.
+- **Location** lists recorded positions and text-only references. Select a
+  location to show its map, or click a pin to find the corresponding record.
+  Dungeon and raid readings use the entrance observed by Adventurer’s Annals.
+  When the entrance is unknown, the instance name is saved without a pin.
+- **Related** opens linked evidence. Choose **Manage links** to search for
+  records and add or remove connections.
+- **Reports** has its own selector for received pages, source claims and
+  shared annotations. These stay separate from your own encounters.
+
+The Chronicle remembers your reading position in each tab. The map and its
+controls appear only in **Location**, leaving the full page for every other tab.
+
+Rereading matching captured pages reuses the archive. Different source text is
+retained separately. Use **Delete** beside **Share** to remove the selected
+entry. Deleted books can be archived again. Compatible partial captures
 of the same writing combine across visits, and existing duplicates consolidate
 on reload. Source title, language, source kind and any source ID must agree;
 conflicting text or page boundaries keep versions separate. Notes, passages,
@@ -106,15 +126,15 @@ With **Spoken**, **Spoken Readables** and a matching voice pack enabled, a **Pla
 button appears beside the selected writing's title for a matching preserved page.
 It becomes **Stop** while that book is queued or speaking. Spoken's discovery
 locks and whole-book setting apply; playback can continue through later pages.
-From **Entry & personal notes**, playback starts at the first matching preserved
+From **Entry & notes**, playback starts at the first matching preserved
 page. Personal notes and translations are not narrated. Archive playback leaves
 the original book's found/read history unchanged. Native playback and layout
 still need in-game verification.
 
 Record people and deliberately save displayed gossip or quest passages; record
-landmarks, private thoughts, related evidence and a mystery's next step. Entry
-and Location views share the existing window. Lore follows Account-wide tracking;
-turning it off restores the character archive in `AzerothFieldbookLoreDB`.
+landmarks, private thoughts, related evidence and a mystery's next step.
+Lore follows Account-wide tracking. Turning it off restores the character
+archive in `AzerothFieldbookLoreDB`.
 Lore reports use bounded copy/paste, exact previews and explicit acceptance.
 Malformed report lists are rejected without dropping source text. Valid older
 stored reports remain readable; malformed stored evidence is retained in the
@@ -123,12 +143,17 @@ private annotations are excluded by default. There is no Lore addon-message
 delivery, Knowledge charge or reward. Captured statements and received reports
 never establish their truth. See [Lore capture, limits and live checklist](tests/LORE.md).
 
-**Treasure Journal** now records container kinds and historical encounters in
-its existing tab. Use **Record a find** for world finds, portable acquisitions,
-salvage, access attempts and observed contents. Browse known names, zones, items
-and notes with combinable filters; save **Look for again** bookmarks and correct
-or remove individual encounters. Its independent map uses the Atlas viewport:
-**Past finds — current availability unknown.**
+**Treasure Journal** groups past encounters by container kind. Use **Record a find**
+for world finds, portable acquisitions, salvage, access attempts and observed
+contents. Search the catalogue by name, zone, item or note, combine filters and
+bookmark entries with **Look for again**.
+
+Choose a find on the left and switch between **Observed contents**, **Summary / access**,
+**Encounter history** and **Personal notes** on the right. Click an item or map pin
+to open its encounter for review, correction or deletion. The arrow beside the
+tabs expands the reader. The map’s top-right arrow switches between compact and
+maximised views while keeping your zoom and position. Pins mark past finds.
+Current availability is unknown.
 
 Readable openable bag items are recorded in the background as **Observed
 carried**. Strictly matched portable loot can record a partial contents
@@ -143,32 +168,36 @@ report-builder, validator, preview and merge hooks; delivery/import/export UI
 awaits an extension to the existing transport and points policy. See
 [Treasure model, capture limits and pending in-game checks](tests/TREASURE.md).
 
-**Merchant’s Ledger** includes a **Cash Flow** toggle beside Favourite, covering
-the left panel including bottom controls, with its own search and filter in the
-usual positions. Search dates or recorded item/ability action names and filter
-Gold in or Gold out. Nearby merchant purchases and training are recorded as
-unverified action context. It records this character's
-observed gold in, gold out and net change while playing, retaining ongoing
-balance history and cumulative totals with no row limit. A usage meter beneath
-Back to contacts shows the stored row count and estimated saved-data size.
-Initial gold establishes the starting balance. Login and logout balances are saved
-quietly; differences from the last saved balance appear as Login balance
-discrepancy entries, including changes while the addon was disabled. All observed
-balance changes are recorded, with unidentified sources left unverified;
-finances remain character-specific even with account-wide contact tracking.
-Consecutive confirmed loot cash is consolidated into one row with a collection
-count. Other income or any expenditure starts a new run; totals remain unchanged.
+**Merchant’s Ledger** keeps the directory visible while you browse **Goods**,
+**Training**, **Notes** and **Cash flow**. Goods and Training turn grey when
+the selected contact has no personal or reported offerings of that type. Search
+either list without losing your directory search. Notes includes directions,
+specialities and reports. Use **Edit** to change your own notes.
 
-**Merchant’s Ledger** is now a personal directory of encountered merchants,
-trainers and services. Class trainers with recognized English trainer titles
+The map opens at the same compact size as the Treasure Journal map. Its
+top-right arrow maximises or restores it while keeping the same zoom and
+position. The arrow beside the tabs expands the reader over the map.
+
+**Cash flow** tracks the current character's balance even when contacts are
+shared account-wide. Search by date, name or activity and filter by **Gold in**
+or **Gold out**. The arrows page through 25 transactions at a time. The tab
+shows cumulative income, spending, net change, total rows and estimated storage.
+The history has no row limit. The first balance establishes a baseline. Changes
+since the last saved balance appear as login discrepancies, including changes
+while the addon was disabled. Consecutive confirmed loot collections share
+one row until another income source or an expense occurs. Nearby purchases
+and training provide context. Unverified sources remain labelled.
+
+The directory remembers merchants, trainers and other service providers.
+Class trainers with recognized English trainer titles
 are also discovered on target, mouseover or dialogue. Open an NPC's service
 interface to remember readable
 offerings, quoted bundle prices, stock and training without buying anything.
-Search goods, recipes, lessons, NPC sublabels, places and access notes; use
-role, zone, provenance, favourite and recipe filters. Its independent map uses
-the exact Atlas viewport. All availability is explicitly historical.
+Search goods, recipes, lessons, NPC sublabels, places and access notes. Use
+role, zone, provenance, favourite and recipe filters. Stock and prices describe
+past observations.
 
-**Map icons** beside **NPC Locations** controls the Ledger map, world map
+**Map icons** near **NPC Locations** controls the Ledger map, world map
 and map drawer. **Services + trades** is the default. Coins mark general
 vendors, an anvil marks repairs and a hammer marks blacksmithing trainers.
 The Ledger uses a trainer’s title or repeated skill requirements from
@@ -268,16 +297,28 @@ Older activity cannot be reconstructed, and this log is not included in reports.
 The Catches list puts the most recently caught item first. Record names appear
 in the yellow detail title without a duplicate heading in the description.
 
-The Almanac starts with no fishing knowledge. **Waters**, **Pool Types**, and
-**Catches** browse the same character-owned observations. Search recorded names,
-places and notes; cycle the compact zone, source, knowledge and activity filters.
+The Almanac starts with no fishing knowledge. The **Waters**, **Pool Types**
+and **Catches** tabs in the sidebar each remember your search, filters and
+selection. Use the arrows on the map and beside the reader tabs to expand
+either area. Collapsing the reader brings back the previous map size.
+
 Select an item under **Catches** to see dots at your recorded fishing positions.
 Nearby catches share a dot. Hover for the coordinates, the number of individual
 fish or items caught at that spot and the last catch date. When older catches
 have only a water name, the tooltip also shows the total for those waters.
 The zone dropdown lists the zones recorded for that item as individual buttons.
-**Current Zone** appears beside it when your current zone has matching catches. Use
-**Sources / spots** to see which waters or pools those catches came from.
+**Current Zone** appears when your current zone has matching catches.
+
+- **Sources / spots** shows observations, location evidence and skill snapshots.
+  Select a source to open its record, including sightings without catches.
+- **Catches** shows quantities, observed frequency and recent history. Select an
+  item to open its record. The tab turns grey when there are no recorded catches.
+- **Notes** keeps personal, merged and reported notes together. Select
+  **Edit notes** to update your note or rename a remembered spot.
+- **Favourite** lists favourites for the current sidebar tab. Tick or untick
+  the selected record to change its status.
+
+**Recording and managing observations**
 
 - Readable fishing loot records acquired
   item slots in the background, including autoloot and non-fish items. Quantities
@@ -301,12 +342,12 @@ The zone dropdown lists the zones recorded for that item as individual buttons.
   session's source. The assignment is visible and clearable. Movement, changed
   waters, another activity, five minutes idle, or reload invalidate it.
 - **Record catch** is a player-recorded fallback when automatic evidence is
-  unavailable. Enter only catches missing from the history. **Notes / edit**
-  saves personal notes; **Merge spot** corrects compatible duplicate spots while
-  preserving original notes, positions and catch history.
+  unavailable. Enter only catches missing from the history. **Merge spot**
+  combines compatible duplicate spots and preserves their original notes,
+  positions and catch history.
 - Successful effective skill is qualified evidence, never a minimum requirement.
   Unreadable requirements and separate equipment/lure contributions stay unknown.
-- **Recorded catches** and the main **Catches** index show item icons and native
+- The **Catches** reader and sidebar both show item icons and native
   item tooltips on hover. Uncached or name-only items have a safe text fallback.
 - **Reports** prepares selected knowledge, excludes notes by default, and provides
   a data-only copy/paste boundary. Incoming data must be **Previewed** and
@@ -319,8 +360,8 @@ The zone dropdown lists the zones recorded for that item as individual buttons.
 tracking selects the shared Almanac store; other sections' resets and backups
 remain independent. The last 200 catch events and 32 sessions
 are retained alongside durable source-specific totals. Browsing, notes and map
-selection persist. The map uses the Atlas renderer and exactly the same anchor,
-dimensions and aspect-fit policy, with independent state. See the
+selection persist. The maximised map lines up with the Atlas and keeps its
+own zoom and browsing state. See the
 [implementation contract and remaining in-game checks](tests/ANGLING.md).
 
 ## Traveller’s Atlas
@@ -332,6 +373,17 @@ or secret-place database. Deliberate discoveries stay separate from optional
 entrance observations; personal sub-zone crossings and encountered weather are
 observed automatically.
 
+- The Atlas opens with the large map above the tabs. The map and zone selector
+  line up with Journey in Adventurer’s Annals. Maximised maps in the Almanac,
+  Ledger, Treasure Journal and Chronicle sit at the same height. Use the arrow in the
+  map’s top-right corner to shrink it or restore its full size. Weather and
+  observed levels move beside the smaller map. Click the arrow beside the tabs
+  to expand the reader. Click it again to restore the previous map size.
+- Select a discovery and open **Field notes** for its location, source, dates
+  and personal notes.
+  Open **Access & interior** for directions, interior maps and entrance evidence.
+  Each tab remembers its scroll position while you browse the same discovery.
+  Hover over a shortened name in the index to read the full title.
 - **Auto-discover entrances** starts off. Enable it to learn exterior entrances
   from physical indoor / outdoor crossings, with entry/exit evidence counts.
   Nearby traversals corroborate the same entrance. Loading, summons, death,
@@ -354,19 +406,20 @@ observed automatically.
   A facing arrow shows your live position when viewing your current map; it
   hides on other maps or unavailable position data and records no movement history.
 - Choose **Route / Passage**, then **Save & route stops** to add, remove and reorder
-  existing places and named waypoints. Numbered stops span zones; supported line
-  rendering connects consecutive visible stops only within one coordinate space.
+  existing places and named waypoints. To change an itinerary, open **Route stops**
+  and choose **Edit stops**. Numbered stops span zones. Map lines connect
+  consecutive visible stops within the same coordinate space when supported.
 - **Map Layers** opens a dropdown with a checkbox for each discovery category,
   plus **Show all** and **Hide all**. Changes apply immediately; the menu stays
   open for selecting several layers. Settings persist without filtering the index
-  or changing the sub-zone controls. The button sits directly above the map;
-  the Zone selector stays at the top. Both match the Almanac's zone-selector width.
-  The selectors use native dropdown arrow artwork with a dark drop shadow.
-- The **Sub-zones** group beside Map Layers contains independent **Shading**,
-  **Points** and **Labels** toggles on separate rows (off by default for new journals).
-  The group fills the space beside the matching-width Zone and Map Layers selectors. Shading
-  estimates regions from your crossings and interior observations, with a unique colour for each area
-  on the map. New colours maximise their minimum perceptual distance from those
+  or changing the sub-zone controls. The Map Layers button sits in the top-left
+  corner of the map. The zone selector stays above the map at both sizes.
+- Open **Sub-zones** beside the zone selector to change **Shading**, **Points**,
+  **Labels**, **Hide zone-name areas** or **Label size**. The menu stays open
+  while you adjust the map. Click outside it to close. New journals start with
+  shading and labels on and points off. Shading estimates regions from your
+  crossings and interior observations, with a unique colour for each area on
+  the map. New colours maximise their minimum perceptual distance from those
   already assigned, retaining existing colours as the visible map updates.
   The main map overlay defaults off and reuses the cached, time-budgeted renderer.
   Enable its layers through the main map's **Filters** dropdown, which
@@ -392,15 +445,15 @@ observed automatically.
   once per account after this tutorial is introduced.
   The experimental default fill traces inward through supporting samples instead
   of spanning every inward bend. It retains every observed location, but remains
-  an estimate: sparse samples can still bridge unknown space. **Legacy fill**,
-  beside Clean Redundant Points, restores the original convex hull on both maps
+  an estimate because sparse samples can still bridge unknown space. **Legacy Fill**
+  in **Options → Journals → Traveller's Atlas** restores the original convex hull on both maps
   without changing saved samples. Switching back re-enables traced fill.
   **Clean Redundant Points** works in either fill mode. It tests each connected
   group against both outlines and checks which area owns overlapping ground.
   It keeps crossings and manual points, packs redundant coordinates, and reports
   how many points it removed from the selected map. Ctrl-click checks all maps.
   **Hide zone-name areas** hides shading and labels matching the displayed zone
-  name (such as Loch Modan in Loch Modan). It defaults off, saves per character,
+  name (such as Loch Modan in Loch Modan). It starts on for new journals
   and leaves sample points, neighbouring regions and recorded evidence intact.
   Checked **Points** shows every recorded crossing and interior sample, including
   incorporated samples, as small dots that stay the same size when zooming.
@@ -414,8 +467,7 @@ observed automatically.
   **Brightness** slider sits on the map below player coordinates and adjusts
   artwork from 20–100% across every Fieldbook map and Locations window, without
   dimming labels, shading, markers or the player arrow. One shared preference
-  persists per character, independent of journal storage scope. **Legacy Fill**
-  uses a compact checkbox in the Sub-zones panel. Existing
+  persists per character, independent of journal storage scope. Existing
   enabled overlays retain their visible points on upgrade. Hiding points leaves
   recording and saved evidence intact.
   Hover the map for names, from/to labels,
@@ -467,10 +519,11 @@ observed automatically.
   Rain at 85% or higher is labelled **Rainstorm**. The game doesn’t report thunder
   separately. Earlier records keep their general labels until you observe a
   specific intensity. Weather history follows your Atlas account-wide setting.
-- Hover over **Observed levels** to see a small bar chart and the names of the
-  lowest- and highest-level creatures. Hover over a bar to list the creatures
-  at that level. The list stays open as you move down to it. Scroll through
-  long lists with the mouse wheel. When a bar groups several levels, each
+- With the map minimised, the panel on the right shows a bar chart of
+  **Bestiary entries by level** and the lowest- and highest-level creatures.
+  On the large map, hover over **Observed levels** to see the same information.
+  Hover over a bar to list the creatures at that level. Move down to the list
+  and use the mouse wheel to scroll. When a bar groups several levels, each
   name shows its recorded level. Hover over any gold name for a hint and
   click to open its Bestiary **Locations** map for the zone shown in the
   Atlas. Each bar counts personal Bestiary entries
@@ -481,9 +534,10 @@ observed automatically.
   levels as you encounter those creatures again and their locations qualify.
   **Unknown** means the Atlas has no confirmed levels for that zone yet.
 - **Expeditions** stores longer journals with dates, zone associations and links.
-  **Linked notes** attaches the selected discovery to new or existing expeditions.
-  **Connections** links Atlas records or existing Bestiary / Gatherer's Compendium
-  discoveries. Bestiary links use existing entry navigation; gathering links show
+  Use **Linked notes → Link notes** to attach the selected discovery to a new
+  or existing expedition. Use **Connections → Manage links** to link Atlas
+  records or existing Bestiary or Gatherer's Compendium discoveries.
+  Bestiary links use existing entry navigation. Gathering links show
   an Atlas-contained summary. Removing a link never deletes its source record.
 - **Share** saves a zone or named-selection field-report draft, explicit record
   selections, optional private notes and chosen expedition excerpts. The preview
@@ -637,8 +691,12 @@ Install the addon as `Interface/AddOns/AzerothFieldbook` and enable
 - The minimap button opens or closes the journal; its visibility is optional.
 - On a zone map, left-click the **Bestiary**, **Merchant’s Ledger** or **Gatherer's Compendium** button to browse the zone in one shared drawer. Right-click a button to open its full journal for that zone. Repeat the right-click for the same zone to close the Fieldbook. Under **Options > General > Appearance**, you can hide each map button independently or enable **Close map when opening a journal**.
 - `/bestiary` remains available as a compatibility alias.
-- The Bestiary starts on its title page each session. After selecting a creature,
-  reopening the book or returning to its tab keeps that entry and unfinished inputs.
+- On your first Bestiary visit after login or `/reload`, the book opens your
+  current target's entry if you have one. Otherwise it shows the intro. To open
+  a random creature instead of the intro, tick the checkbox there or under
+  **Options → General → Window behavior**. This starts off for each character.
+  An empty Bestiary still shows the intro. Reopening the book or returning to
+  its tab keeps your selection and unfinished inputs.
 - Under the **Azeroth Fieldbook** keybinding heading, **Toggle Azeroth Fieldbook**
   opens/closes the journal at its last selected tab. **Open Azeroth Fieldbook at mouseover**
   opens the Gatherer’s Compendium for a hovered herb/mining node, a matching
@@ -895,8 +953,9 @@ kill locations remain available. Kill totals alone cannot recover missing coordi
 **Locations** defaults to cyan observations. Click the sword
 beside the expand arrow to show credited kills in violet. The sword glows
 gold until you switch back. Each character keeps their choice across tabs,
-creatures and reloads. The map border, sword and expand arrow stay hidden
-on the **No locations recorded yet** page.
+creatures and reloads. With no recorded locations, the Bestiary centres the
+**No locations recorded yet** guide across the panel. The map background,
+controls and side legend stay hidden until you have a location to view.
 
 The Bestiary records credited kills in either view, including on locked entries.
 Violet markers show the creature's position when WoW provides it. Otherwise,
@@ -1048,10 +1107,11 @@ including across reloads, account imports and Bestiary backups. Previously hidde
 pages become visible again when verified, retaining their notes, loot and knowledge.
 Later explicit civilian/service evidence removes the exception and hides the page
 again without deleting its contents.
-The Forsaken Seekers, Herbalists and Thugs at Bathran's Haunt and Blademaster
-Kaijo can be recorded while attackable without an active kill objective. The
-Bestiary shows the Horde crest for the Bathran's Haunt entries even when the
-client omits their faction.
+The Bestiary can record attackable Windshaper Guardians and Elementalists on
+Zephras Isle without a kill objective. This also applies to Forsaken Seekers,
+Herbalists and Thugs at Bathran's Haunt and to Blademaster Kaijo. The Windshaper
+and Bathran's Haunt entries show the Horde crest even when the client omits
+their faction.
 Other faction entries are hidden from the list and count after live identification;
 older entries without faction evidence remain visible until identified again.
 Neutral or unavailable faction results keep the normal eligibility rules.
@@ -1733,7 +1793,12 @@ Displayable secret values are passed directly to UI text; they are not inspected
 or saved as observations.
 
 Use **Notes** beside the selected creature's name, or `/fieldbook notes`,
-to open its **ID Logs and Notes**. Its heading includes the creature ID in grey,
+to open its **ID Logs and Notes**. To hide the button for this character, enable
+**Hide the Notes button in the Bestiary** under **Options → General → Appearance**.
+The button is visible by default. Your notes and spell IDs remain available
+through `/fieldbook notes` while the button is hidden.
+
+The window heading includes the creature ID in grey,
 for example `Elder Black Bear [#1234]`. **First encountered** appears beneath the
 name, showing the earliest recorded personal encounter in your local date and
 time. This date survives repeat sightings, locking, reloads, deletion/re-encounter,

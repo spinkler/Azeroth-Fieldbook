@@ -3,7 +3,8 @@ local L,U,R=ns.Lore,ns.AtlasUI,ns.LoreReports
 function ns.CreateLoreReportUI(parent,journal,getSelected,onChanged,shell)
     local c={selection={},mode='export'}
     local p=U.Panel(parent,shell,'Lore field report',function() c:Close() end);c.panel=p
-    p:SetFrameLevel(parent:GetFrameLevel()+30)
+    -- Keep the full-page preview above the Chronicle's expanded reader and fades.
+    p:SetFrameLevel(parent:GetFrameLevel()+60)
     U.Label(p,'One entry per report. Copy/paste, preview and accept. No addon-message delivery or Knowledge cost.',20,-52,820,'GameFontHighlightSmall')
     p.preview=U.ReadArea(p,324,-86,507,471)
     p.options=CreateFrame('Frame',nil,p);p.options:SetPoint('TOPLEFT',20,-86);p.options:SetSize(274,250)

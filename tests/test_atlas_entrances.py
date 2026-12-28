@@ -610,6 +610,27 @@ class EntranceTests(unittest.TestCase):
             assert(j.entrances:Record(observe(8000)));assert(#log==2 and #chat==1)
         ''')
 
+    def test_entrance_tabs_show_evidence_and_explain_unavailable_actions(self):
+        self.lua.execute('''
+            enabled();local id=j.entrances:Record(observe(2500,'entry',201,'Deep Cave'))
+            c:Select(E.PREFIX..id)
+            local tabs=m.detailButtons
+            assert(tabs.notes.afbSelected and m.details.text:GetText():find('Indoor / outdoor traversal',1,true))
+            click(tabs.access)
+            local text=m.details.text:GetText()
+            for _,value in ipairs({'Deep Cave','1 entries / 0 exits','Type: inferred','Exterior map 101',
+                    'Interior best map 201','Micro map 201','Suggested by'}) do
+                assert(text:find(value,1,true),value)
+            end
+            for key,button in pairs(m.detailActions) do
+                assert(not button:IsShown() and not tabs[key].enabled)
+                tabs[key].scripts.OnEnter(tabs[key])
+                assert(GameTooltip.lines[1].text:find('Automatically discovered entrances',1,true))
+                tabs[key].scripts.OnLeave(tabs[key])
+            end
+            assert(m.edit.enabled and m.position.enabled and m.deleteButton.enabled)
+        ''')
+
     def test_automatic_tags_survive_confirmation_without_changing_saved_names(self):
         self.lua.execute('''
             enabled();local id=j.entrances:Record(observe(2500,'entry',201,'Deep Cave'))

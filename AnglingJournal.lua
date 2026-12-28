@@ -692,7 +692,9 @@ function ns.CreateAnglingJournal(saved)
     end
     function j:Summary(entry,filters)
         local result={events=0,recordedEvents=0,items={},reportedEvents=0,reportedItems={},locations={}}
-        for _,row in ipairs(self:Facts(entry,nil,filters)) do
+        -- Keep the source rows, item counts and history on the same filters.
+        result.facts=self:Facts(entry,filters and filters.knowledge,filters)
+        for _,row in ipairs(result.facts) do
             local f=row.fact;result.locations[f.spotID or f.waterID]=true
             local items=row.reported and result.reportedItems or result.items
             if row.reported then result.reportedEvents=result.reportedEvents+f.events

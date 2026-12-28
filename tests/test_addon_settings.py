@@ -111,6 +111,68 @@ class AddonSettingsTests(unittest.TestCase):
             assert(not book.highlightRestrictedData:GetChecked() and book.inferSpellOffenses:GetChecked())
         """)
 
+    def test_random_bestiary_entry_syncs_with_intro_and_both_menus(self):
+        lua = settings_client()
+        lua.execute("""
+            shell.options.journal:Ensure(43,false,'Crab')
+            local native=openPage('General').randomBestiaryEntryOnOpen
+            local check=openBookOptions().randomBestiaryEntryOnOpen
+            local b=AzerothFieldbookBestiarySection
+            local intro=b.randomBestiaryEntryOnOpen
+            assert(b.empty:IsShown() and intro:IsVisible() and not intro:GetChecked())
+            assert(not check:GetChecked() and not native:GetChecked())
+            click(intro,true)
+            assert(check:GetChecked() and native:GetChecked() and AzerothFieldbookDB.randomBestiaryEntryOnOpen)
+            click(native,false)
+            assert(not intro:GetChecked() and not check:GetChecked())
+            click(check,true)
+            assert(intro:GetChecked() and native:GetChecked())
+            shell:ShowSection('bestiary',{creatureID=43})
+            assert(not intro:IsShown())
+            StaticPopupDialogs.AZEROTHFIELDBOOK_BESTIARY_RESET_CONFIRM.OnAccept()
+            assert(intro:IsShown() and not intro:GetChecked() and not check:GetChecked() and not native:GetChecked())
+        """)
+
+    def test_hiding_notes_reclaims_header_space_and_preserves_slash_access(self):
+        lua = settings_client()
+        lua.execute("""
+            local j=shell.options.journal
+            local entry=j:Ensure(43,false,'Crab')
+            j:SetCreatureNotes(43,'Keep my notes')
+            assert(j:AddNoteSpell(43,'6268'))
+            local check=openBookOptions().hideBestiaryNotesButton
+            local native=openPage('General').hideBestiaryNotesButton
+            local b=AzerothFieldbookBestiarySection
+            assert(not check:GetChecked() and not native:GetChecked() and b.creatureNotesButton:IsShown())
+            click(native,true)
+            assert(check:GetChecked() and AzerothFieldbookDB.hideBestiaryNotesButton)
+            assert(not b.creatureNotesButton:IsShown())
+            eq(b.title.point[2],b,'intro uses the full header')
+            shell:ShowSection('bestiary',{creatureID=43})
+            eq(b.killCount.point[2],b,'no header buttons')
+            eq(b.title.point[2],b.killStar)
+            SlashCmdList.AZEROTHFIELDBOOK('notes')
+            local notes=AzerothFieldbookCreatureNotes
+            assert(notes:IsShown() and notes.notes:GetText()=='Keep my notes')
+            eq(j:GetIDNotes(43).spells[1],6268)
+            entry.rumours={{kind='offense',value='Fire',sender='Erna Lionguard'}}
+            shell:ShowSection('bestiary')
+            assert(not b.creatureNotesButton:IsShown() and b.rumoursButton:IsShown())
+            eq(b.killCount.point[2],b.rumoursButton)
+            click(check,false)
+            assert(not native:GetChecked() and b.creatureNotesButton:IsShown() and notes:IsShown())
+            eq(b.killCount.point[2],b.creatureNotesButton)
+            eq(j:GetIDNotes(43).text,'Keep my notes')
+        """)
+        lua = settings_client("{version=1,hideBestiaryNotesButton=true}")
+        lua.execute("""
+            local check=openBookOptions().hideBestiaryNotesButton
+            local button=AzerothFieldbookBestiarySection.creatureNotesButton
+            assert(check:GetChecked() and not button:IsShown())
+            StaticPopupDialogs.AZEROTHFIELDBOOK_BESTIARY_RESET_CONFIRM.OnAccept()
+            assert(not check:GetChecked() and button:IsShown())
+        """)
+
     def test_hide_bestiary_index_is_opt_in_and_leaves_the_list_available(self):
         lua = settings_client()
         lua.execute("""

@@ -429,7 +429,7 @@ class MerchantIdentityTests(unittest.TestCase):
             local notes=e.note..journal:ImportedNotes(e)
             assert(notes:find(string.rep('1',3000),1,true) and notes:find(string.rep('2',3000),1,true))
             local book=ns.CreateLedgerBook(journal,{},ns.CreateFieldbookShell())
-            local details=book:Details(e,false,'services')
+            local details=book:Details(e,false,'notes')
             assert(details:find(string.rep('1',3000),1,true) and details:find(string.rep('2',3000),1,true))
             local deliveries={}
             for _,old in pairs(e.migrationEvidence) do

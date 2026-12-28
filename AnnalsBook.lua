@@ -1,7 +1,7 @@
 local _,ns=...
 local A,U=ns.Annals,ns.AtlasUI
 local PAGE_SIZE=8
-local HELP="Your character writes this history automatically: quest acceptance, removal and confirmed turn-in, plus deaths, flight departures, Hearthstone/teleport casts, cross-continent crossings, battleground transfers, dungeon/raid visits and lightweight links to Fieldbook discoveries. Existing quests are not backfilled. Removed does not always mean abandoned.\n\nJourney Trail is a separate approximate route. Uncheck Record Journey and choose Yes to stop future breadcrumbs; No keeps recording. Re-enabling is immediate; events and their locations remain. No history is erased. While Annals is open, changed recorded trail data updates Journey at most once per second without rebuilding the event list or storage estimate. Idle frames do no trail redraws. Balanced recording checks every two seconds but keeps ordinary points roughly 15–60 seconds apart while moving; stationary players add no periodic points. Events, confirmed stops and segment endpoints are exceptions. Stop arrival/departure times are retained without periodic idle samples. Loading and missing positions leave gaps. Successful Hearthstone, Astral Recall, Classic capital teleports and Moonglade casts record departures. Loading transitions record arrivals, battleground entry/exit and cross-continent travel with separate icons. Ship icons indicate observed continent crossings, not a confirmed vessel. Real logins and normal logouts are recorded with separate icons and filters. Logout is confirmed on the next real login; UI reloads create neither event. A red X marks possible missing history when two logins lack an intervening logout or recorded levels increase without the corresponding level-up events. Its timestamp is the later observation. A quiet interval alone supplies no evidence of missing play. Login/reload do not invent journeys. Ordinary same-continent loading does not create travel events. Dungeon, raid and scenario visits record entry/exit and hold the arrow at the last observed outdoor entrance while inside, including across reloads. Interior events remain in the timeline but do not move the outdoor arrow or create route lines. Exits and hearths out jump to the observed outdoor arrival. If the entrance was not observed, its position remains unknown. Unrecognized portal uses are not automatically identified. Subzone names do not interrupt flights.\n\nSearch matches partial words without case sensitivity across quest names, event details, dates, places and offered/received rewards. Multiple words can match different fields: sword Westfall finds recorded sword rewards in Westfall. Client item types, equipment slots, descriptions and readable tooltip text are included when available; results refresh when item data loads. Search combines with date/level/event filters and filters map markers without hiding the historical route or arrow. Clear it with the red cross or Now / reset. Enter dates as YYYY-MM-DD, optionally a character level, then Apply. Dates use your computer's local calendar. Select an event and Around event to inspect its surrounding hour, or Quest interval for discoveries during its observed acceptance-to-removal/turn-in period. Temporal overlap never means a quest caused those discoveries.\n\nThe timeline opens newest first at the top each session. The sort button beside the filter toggles newest first / oldest first. Use Latest, page buttons or the mouse wheel. Journey opens on This session by default, with all historical events on the left. The highlighted All history toggle beside Latest keeps the full timeline visible. Turn it off to match the list to the Journey dates or time window. Search, level and event-type filters apply in both modes. Selecting a timeline event pauses and seeks its recorded time and map; selecting an older event outside the Journey dates expands Journey to All time. Show detail sits in the left pane and glows while its scrollable detail overlay covers the timeline. Turn it off to restore the same timeline page and selection. The Journey map and playback remain available while details are open. Around selected event, Trail age contrast and Map icon size are in the right pane. The map footer shows date and time above the position, state and recorded level. Right-click either filter funnel to clear date, level, search and event filters. Hover the contrast slider for an explanation. Choose zone above the map selects a historical map. Combat entry and exit are saved with Journey Trail, without timeline rows or extra map pins. While in combat, your historical arrow and trail turn orange; the footer also says in combat or out of combat. The arrow turns grey after 90 seconds standing still out of combat, and yellow during observed Herbalism or Mining casts. Movement, gathering or combat ends idle; stopping again starts a fresh ten-second timer. Gathering completion, failure and interruption restore the normal colour. These activity colours affect the arrow, not the trail, and are recorded without timeline rows. Death, ghost and flight colours take priority, followed by combat. Combat colour describes your own recorded state, not nearby enemies or confirmed kills. Standing still preserves the combat interval without periodic idle points. Older history has no combat information and keeps its existing colours. Combat transitions follow Record Journey; existing events still retain their observed location and state. The Legend button opens compact Journey and Events tabs: Journey explains arrows and trail colours, while Events shows the map icons. Legend and Follow player glow while active. Instance icons show a green entry arrow or an orange exit arrow. Drag the time slider to browse. Confirmed logout-to-login gaps are skipped by playback and scrubbing, and excluded from elapsed / total time. Historical dates remain unchanged; missing logout markers leave unknown gaps intact. Play advances one logged-in second per real second at 1x; choose 8x, 32x, 64x, 128x or 256x to speed up, or enter a Custom speed (0.1-4096x) and press Enter. Use the arrow / pause symbol to start or stop playback. Pause, scrub or leave Journey to stop playback. Playback stops at the range end; Play there restarts from the beginning. Now / reset returns to the current time, clears search/date/level/event filters, restores This session, All history and 1x speed, disables Follow player, and returns to the current map (or the known outdoor entrance during an instance visit). Choose This session for Journey history since your last login (preserved across UI reloads). With All history off, the timeline matches that session too. Choose All time, 3 hours, 1 hour or 15 minutes to change slider resolution and show only that duration of trail behind the selected playback time. The mouse wheel makes precise second-by-second adjustments. Find player pauses at the selected time and centers its historical position, switching to the recorded map if needed. It keeps a closer zoom or zooms in to locate the arrow. Follow player keeps the historical arrow in view during playback, switching recorded zones and continents and jumping directly to observed hearth/teleport arrivals. Turn it off to pan freely while playback continues. Playback estimates movement between connected samples using their timestamps, with smooth arrow updates and a progressively revealed route. Estimates are labelled; no new positions are saved. Routes and markers also project onto continent and world maps where the client supplies map rectangles. Existing saved gaps are preserved. The clock uses recorded timestamps; the arrow moves between connected samples and holds at the last known position through gaps. Old recordings may lack stop timing; new recordings preserve it during simplification. Its heading follows recorded movement, not camera facing. Mount trails use Rare blue for 60% and Epic purple for 100%; these require newly recorded mount observations. Green means flight, red means dead, blue means ghost, orange means in combat, yellow means gathering, grey means idle and white means active or unknown. Level-ups record the observed new level, with a golden Holy Nova icon and a separate Level ups filter. Earlier levels are not backfilled. Event filter checkboxes combine types without hiding the arrow. Map icon size adjusts markers and the arrow.\n\nLarge map ranges display at most 64 recent chunks, 2,048 lines and the latest 15 located events at the selected time; the oldest five icons progressively fade. Scrub earlier or narrow dates for older geometry. The timeline always retains all matching events.\n\nAccepted quests retain the observed quest text and objectives alongside the potential item choices and guaranteed rewards observed in the quest dialogue, plus readable XP, money, currency and spell offers. If accepted before reward data loads, the new entry waits up to ten seconds for the matching quest log rewards; its original time and location stay fixed. The selected quest is restored after reads. Missing data stays explicitly unknown after the retry window or quest removal, and older entries are not backfilled. Completed quests retain observed quest text and objectives too, using the same recorded acceptance when turn-in text is unavailable. They show the chosen reward when the reward request and turn-in were observed; guaranteed items are separate. Hover reward icons or names for tooltips. Reward names are enlarged and use quality colours; single items omit the count. Timeline icons have drop shadows. Money uses gold, silver and copper units. Actual XP and money come from the turn-in event. Currency and spell offers are not proof of balance changes or learned spells. Reputation rewards are not captured. Older entries and unreadable offers remain explicitly unknown; opening them does not rewrite history. Source inspection and mock tests still require in-game API validation.\n\nAll history is local and character-specific, regardless of account tracking. SavedVariables persist on a successful logout or /reload; a client crash may lose the current session, as with other journals."
+local HELP="Your character writes this history automatically: quest acceptance, removal and confirmed turn-in, plus deaths, flight departures, Hearthstone/teleport casts, cross-continent crossings, battleground transfers, dungeon/raid visits and lightweight links to Fieldbook discoveries. Existing quests are not backfilled. Removed does not always mean abandoned.\n\nJourney Trail is a separate approximate route. Uncheck Record Journey and choose Yes to stop future breadcrumbs; No keeps recording. Re-enabling is immediate; events and their locations remain. No history is erased. While Annals is open, changed recorded trail data updates Journey at most once per second without rebuilding the event list or storage estimate. Idle frames do no trail redraws. Balanced recording checks every two seconds but keeps ordinary points roughly 15–60 seconds apart while moving; stationary players add no periodic points. Events, confirmed stops and segment endpoints are exceptions. Stop arrival/departure times are retained without periodic idle samples. Loading and missing positions leave gaps. Successful casts of Hearthstone, Astral Recall, Classic capital teleports, Teleport to Moonglade and Scroll of Liminal Passage record departures. Loading transitions record arrivals, battleground entry/exit and cross-continent travel with separate icons. Look under Teleport for Scroll of Liminal Passage. Its scroll icon marks both ends of the trip. Ship icons indicate a change of continent when the travel method is unknown. Real logins and normal logouts are recorded with separate icons and filters. Logout is confirmed on the next real login; UI reloads create neither event. A red X marks possible missing history when two logins lack an intervening logout or recorded levels increase without the corresponding level-up events. Its timestamp is the later observation. A quiet interval alone supplies no evidence of missing play. Login/reload do not invent journeys. Ordinary same-continent loading does not create travel events. Dungeon, raid and scenario visits record entry/exit and hold the arrow at the last observed outdoor entrance while inside, including across reloads. Interior events remain in the timeline but do not move the outdoor arrow or create route lines. Exits and hearths out jump to the observed outdoor arrival. If the entrance was not observed, its position remains unknown. Unrecognized portal uses are not automatically identified. Subzone names do not interrupt flights.\n\nSearch matches partial words without case sensitivity across quest names, event details, dates, places and offered/received rewards. Multiple words can match different fields: sword Westfall finds recorded sword rewards in Westfall. Client item types, equipment slots, descriptions and readable tooltip text are included when available; results refresh when item data loads. Search combines with date/level/event filters and filters map markers without hiding the historical route or arrow. Clear it with the red cross or Now / reset. Enter dates as YYYY-MM-DD, optionally a character level, then Apply. Dates use your computer's local calendar. Select an event and Around event to inspect its surrounding hour, or Quest interval for discoveries during its observed acceptance-to-removal/turn-in period. Temporal overlap never means a quest caused those discoveries.\n\nThe timeline opens newest first at the top each session. The sort button beside the filter toggles newest first / oldest first. Use Latest, page buttons or the mouse wheel. Journey opens on This session by default, with all historical events on the left. The highlighted All history toggle beside Latest keeps the full timeline visible. Turn it off to match the list to the Journey dates or time window. Search, level and event-type filters apply in both modes. Selecting a timeline event pauses and seeks its recorded time and map; selecting an older event outside the Journey dates expands Journey to All time. Show detail sits in the left pane and glows while its scrollable detail overlay covers the timeline. Turn it off to restore the same timeline page and selection. The Journey map and playback remain available while details are open. Around selected event, Trail age contrast and Map icon size are in the right pane. The map footer shows date and time above the position, state and recorded level. Right-click either filter funnel to clear date, level, search and event filters. Hover the contrast slider for an explanation. Choose zone above the map selects a historical map. Combat entry and exit are saved with Journey Trail, without timeline rows or extra map pins. While in combat, your historical arrow and trail turn orange; the footer also says in combat or out of combat. The arrow turns grey after 90 seconds standing still out of combat, and yellow during observed Herbalism or Mining casts. Movement, gathering or combat ends idle; stopping again starts a fresh ten-second timer. Gathering completion, failure and interruption restore the normal colour. These activity colours affect the arrow, not the trail, and are recorded without timeline rows. Death, ghost and flight colours take priority, followed by combat. Combat colour describes your own recorded state, not nearby enemies or confirmed kills. Standing still preserves the combat interval without periodic idle points. Older history has no combat information and keeps its existing colours. Combat transitions follow Record Journey; existing events still retain their observed location and state. The Legend button opens compact Journey and Events tabs: Journey explains arrows and trail colours, while Events shows the map icons. Legend and Follow player glow while active. Instance icons show a green entry arrow or an orange exit arrow. Drag the time slider to browse. Confirmed logout-to-login gaps are skipped by playback and scrubbing, and excluded from elapsed / total time. Historical dates remain unchanged; missing logout markers leave unknown gaps intact. Play advances one logged-in second per real second at 1x; choose 8x, 32x, 64x, 128x or 256x to speed up, or enter a Custom speed (0.1-4096x) and press Enter. Use the arrow / pause symbol to start or stop playback. Pause, scrub or leave Journey to stop playback. Playback stops at the range end; Play there restarts from the beginning. Now / reset returns to the current time, clears search/date/level/event filters, restores This session, All history and 1x speed, disables Follow player, and returns to the current map (or the known outdoor entrance during an instance visit). Choose This session for Journey history since your last login (preserved across UI reloads). With All history off, the timeline matches that session too. Choose All time, 3 hours, 1 hour or 15 minutes to change slider resolution and show only that duration of trail behind the selected playback time. The mouse wheel makes precise second-by-second adjustments. Find player pauses at the selected time and centers its historical position, switching to the recorded map if needed. It keeps a closer zoom or zooms in to locate the arrow. Follow player keeps the historical arrow in view during playback, switching recorded zones and continents and jumping directly to observed hearth/teleport arrivals. Turn it off to pan freely while playback continues. Playback estimates movement between connected samples using their timestamps, with smooth arrow updates and a progressively revealed route. Estimates are labelled; no new positions are saved. Routes and markers also project onto continent and world maps where the client supplies map rectangles. Existing saved gaps are preserved. The clock uses recorded timestamps; the arrow moves between connected samples and holds at the last known position through gaps. Old recordings may lack stop timing; new recordings preserve it during simplification. Its heading follows recorded movement, not camera facing. Mount trails use Rare blue for 60% and Epic purple for 100%; these require newly recorded mount observations. Green means flight, red means dead, blue means ghost, orange means in combat, yellow means gathering, grey means idle and white means active or unknown. Level-ups record the observed new level, with a golden Holy Nova icon and a separate Level ups filter. Earlier levels are not backfilled. Event filter checkboxes combine types without hiding the arrow. Map icon size adjusts markers and the arrow.\n\nLarge map ranges display at most 64 recent chunks, 2,048 lines and the latest 15 located events at the selected time; the oldest five icons progressively fade. Scrub earlier or narrow dates for older geometry. The timeline always retains all matching events.\n\nAccepted quests retain the observed quest text and objectives alongside the potential item choices and guaranteed rewards observed in the quest dialogue, plus readable XP, money, currency and spell offers. If accepted before reward data loads, the new entry waits up to ten seconds for the matching quest log rewards; its original time and location stay fixed. The selected quest is restored after reads. Missing data stays explicitly unknown after the retry window or quest removal, and older entries are not backfilled. Completed quests retain observed quest text and objectives too, using the same recorded acceptance when turn-in text is unavailable. They show the chosen reward when the reward request and turn-in were observed; guaranteed items are separate. Hover reward icons or names for tooltips. Reward names are enlarged and use quality colours; single items omit the count. Timeline icons have drop shadows. Money uses gold, silver and copper units. Actual XP and money come from the turn-in event. Currency and spell offers are not proof of balance changes or learned spells. Reputation rewards are not captured. Older entries and unreadable offers remain explicitly unknown; opening them does not rewrite history. Source inspection and mock tests still require in-game API validation.\n\nAll history is local and character-specific, regardless of account tracking. SavedVariables persist on a successful logout or /reload; a client crash may lose the current session, as with other journals."
 HELP=HELP..'\n\nNew deaths retain a killer name and observed level when a fatal combat event or fresh death recap identifies the source. Player killers also retain race and class when available. The killing-blow ability is retained when readable, with ordinary swings labelled Melee attack. Environmental causes are recorded separately. Missing or restricted details remain unknown; your current target alone is never treated as the killer. Older deaths are not backfilled. Killer details appear in map tooltips and Show detail and can be searched.'
 function A.ParseDate(text,ending)
     if not A.Text(text,10) then return end
@@ -480,7 +480,8 @@ function ns.CreateAnnalsBook(j,shell)
             row:StopTitleScroll();row:SetShown(source~=nil);row.record=source
             row.playheadHighlight:SetShown(source~=nil and source.id==self.playheadID)
             if source then
-                local e=source.event;row.icon:SetTexture(A.icons[e.kind]);row.iconShadow:SetTexture(A.icons[e.kind]);A.InstanceDirection(row,row.icon,e,0.6);row.label:SetText(A.Paint(e.title,'ffd100'))
+                local e=source.event;local icon=A.EventIcon(e)
+                row.icon:SetTexture(icon);row.iconShadow:SetTexture(icon);A.InstanceDirection(row,row.icon,e,0.6);row.label:SetText(A.Paint(e.title,'ffd100'))
                 row.status:SetText(A.Paint(A.eventNames[e.kind],A.eventColours[e.kind])..A.Paint(' • '..U.Date(e.at),'999999'))
                 row.location:SetText(A.Paint((e.zone or 'Unknown location')..(e.level and (' • Level '..e.level) or ''),'bbbbbb'))
             end
@@ -540,15 +541,17 @@ function ns.CreateAnnalsBook(j,shell)
             for key in pairs(keys) do cache.items[key]=nil end
             if c.query~='' and m:IsVisible() then c:QueueSearchRefresh() end
         end)
-        m.from=U.Field(m,'From date',342,-71,130,10);m.to=U.Field(m,'Through date',480,-71,130,10)
-        m.level=U.Field(m,'Level',618,-71,60,3)
-        U.Button(m,'Apply',686,-91,75,function()
+        local layout=U.AtlasLayout
+        local resetY=-layout.zoneTop+31
+        m.from=U.Field(m,'From date',342,-60,130,10);m.to=U.Field(m,'Through date',480,-60,130,10)
+        m.level=U.Field(m,'Level',618,-60,60,3)
+        U.Button(m,'Apply',686,-80,75,function()
             local first,last=A.ParseDate(m.from:GetText()),A.ParseDate(m.to:GetText(),true)
             local levelText=m.level:GetText();local level=levelText~='' and tonumber(levelText) or nil
             if not first or not last or first>last or (levelText~='' and not A.Int(level,1,1000)) then c:Message('Use valid YYYY-MM-DD dates, earliest first, and an optional level.');return end
             c.level=level;c:SetRange(first,last)
         end)
-        m.now=U.Button(m,'Now / reset',342,-143,106,function() c:ResetNow() end)
+        m.now=U.Button(m,'Now / reset',342,resetY,106,function() c:ResetNow() end)
         local function showFilters(owner)
             m.search:ClearFocus()
             if not MenuUtil then return end
@@ -702,13 +705,12 @@ function ns.CreateAnnalsBook(j,shell)
         m.mapFilter:ClearAllPoints();m.mapFilter:SetPoint('TOPLEFT',m.map,'TOPLEFT',8,-8)
         m.mapFilter:SetFrameLevel(m.map:GetFrameLevel()+25);U.StyleSelection(m.mapFilter)
         m.mapFilter:SetScript('OnEnter',m.filter:GetScript('OnEnter'));m.mapFilter:SetScript('OnLeave',m.filter:GetScript('OnLeave'))
-        m.map:SetPoint('TOP',m.journey,'TOPLEFT',632,-205)
-        m.zoneMenu=U.ZoneMenu(m.journey,0,0,256,function() return c:Maps() end,function(id) c.mapID=id;c.index=nil;c:Journey() end,function()
+        m.map:SetPoint('TOP',m.journey,'TOPLEFT',632,-layout.mapTop)
+        m.zoneMenu=U.ZoneMenu(m.journey,342,-layout.zoneTop,256,function() return c:Maps() end,function(id) c.mapID=id;c.index=nil;c:Journey() end,function()
             local location=A.Location()
             if not location.mapID then c:Message('Current zone is not available yet.');return end
             c.mapID=location.mapID;c.index=nil;c:Journey()
         end)
-        m.zoneMenu:ClearAllPoints();m.zoneMenu:SetPoint('TOPLEFT',m.journey,'TOPLEFT',342,-174)
         m.legend=CreateFrame('Frame',nil,m.map,'BackdropTemplate');m.legend:SetSize(500,344)
         m.legend:SetPoint('CENTER',m.map,'CENTER',0,0);m.legend:SetFrameLevel(m.map:GetFrameLevel()+20);m.legend:EnableMouse(true)
         m.legend:SetBackdrop({bgFile='Interface\\Buttons\\WHITE8X8',edgeFile='Interface\\DialogFrame\\UI-DialogBox-Border',edgeSize=16})
@@ -758,20 +760,19 @@ function ns.CreateAnnalsBook(j,shell)
                 local r,g,b,alpha=A.TrailColor(entry.age,0,j.db.settings.trailContrast,entry.flight,entry.mount,entry.state,entry.combat);entry.texture:SetColorTexture(r,g,b,alpha)
             end
         end
-        m.legendButton=U.Button(m.journey,'Legend',0,0,65,function()
+        m.legendButton=U.Button(m.journey,'Legend',857,-layout.zoneTop,65,function()
             m.legend:RefreshTrails()
             m.legend:SetShown(not m.legend:IsShown())
             m.legendButton:SetSelected(m.legend:IsShown())
         end)
         U.StyleSelection(m.legendButton)
         m.legend:SetScript('OnHide',function() m.legendButton:SetSelected(false) end)
-        m.legendButton:ClearAllPoints();m.legendButton:SetPoint('TOPLEFT',m.journey,'TOPLEFT',857,-174)
         m.followPlayer=U.Button(m.journey,'Follow player',0,0,110,function() c:ToggleFollowPlayer() end);U.StyleSelection(m.followPlayer)
         m.followPlayer:ClearAllPoints();m.followPlayer:SetPoint('RIGHT',m.legendButton,'LEFT',-6,0)
         m.findPlayer=U.Button(m.journey,'Find player',0,0,100,function() c:FindPlayer() end)
         m.findPlayer:ClearAllPoints();m.findPlayer:SetPoint('RIGHT',m.followPlayer,'LEFT',-6,0)
         m.journey:SetScript('OnHide',function() m.legend:Hide() end)
-        m.around=U.Button(m.journey,'Around selected event',456,-143,200,function() c:Around(false) end)
+        m.around=U.Button(m.journey,'Around selected event',456,resetY,200,function() c:Around(false) end)
         m.around:SetScript('OnEnter',function(self)
             if not GameTooltip then return end
             GameTooltip:SetOwner(self,'ANCHOR_TOP');GameTooltip:SetText('Around selected event')
@@ -783,8 +784,10 @@ function ns.CreateAnnalsBook(j,shell)
         end)
         m.around:SetScript('OnLeave',function() if GameTooltip then GameTooltip:Hide() end end)
         m.around:SetScript('OnHide',function() if GameTooltip then GameTooltip:Hide() end end)
-        m.footerBackground=U.FooterBackground(m.journey,shell)
-        m.slider=CreateFrame('Slider',nil,m.journey,'OptionsSliderTemplate');m.slider:SetPoint('TOPLEFT',355,-618);m.slider:SetSize(545,18)
+        local panelY=-layout.tabsTop
+        local buttonsY=panelY-87
+        m.footerBackground=U.FooterBackground(m.journey,shell,panelY)
+        m.slider=CreateFrame('Slider',nil,m.journey,'OptionsSliderTemplate');m.slider:SetPoint('TOPLEFT',355,panelY-34);m.slider:SetSize(545,18)
         m.slider.track=m.slider:CreateTexture(nil,'BACKGROUND')
         m.slider.track:SetPoint('TOPLEFT',2,-4);m.slider.track:SetPoint('BOTTOMRIGHT',-2,4)
         m.slider.track:SetColorTexture(0,0,0,1)
@@ -800,7 +803,7 @@ function ns.CreateAnnalsBook(j,shell)
         end)
         m.slider:EnableMouseWheel(true)
         m.slider:SetScript('OnMouseWheel',function(_,delta) local clock=c:PlaybackClock();c:Seek(clock:Stamp(clock:Offset(c.at or c.last)+(delta>0 and 1 or -1),delta<0)) end)
-        m.play=U.Button(m.journey,'',350,-671,24,function() c:TogglePlayback() end)
+        m.play=U.Button(m.journey,'',350,buttonsY,24,function() c:TogglePlayback() end)
         m.play:SetSize(24,24)
         m.play.symbol=m.play:CreateTexture(nil,'OVERLAY');m.play.symbol:SetTexture('Interface\\ChatFrame\\ChatFrameExpandArrow')
         m.play.symbol:SetSize(14,16);m.play.symbol:SetPoint('CENTER',1,0)
@@ -814,10 +817,10 @@ function ns.CreateAnnalsBook(j,shell)
         c:SyncPlayButton()
         m.speeds={}
         for i,speed in ipairs({1,8,32,64,128,256}) do local rate=speed
-            m.speeds[rate]=U.Button(m.journey,tostring(rate)..'x',380+(i-1)*47,-671,45,function() c:SetPlaybackSpeed(rate) end)
+            m.speeds[rate]=U.Button(m.journey,tostring(rate)..'x',380+(i-1)*47,buttonsY,45,function() c:SetPlaybackSpeed(rate) end)
         end
         m.speeds[1]:SetEnabled(false)
-        m.timeZoom=U.MenuButton(m.journey,'This session',792,-671,128,function()
+        m.timeZoom=U.MenuButton(m.journey,'This session',792,buttonsY,128,function()
             if not MenuUtil then return end
             MenuUtil.CreateContextMenu(m.timeZoom,function(_,root)
                 for _,choice in ipairs({{'All time',false},{'This session','session'},{'3 hours',10800},{'1 hour',3600},{'15 minutes',900}}) do
@@ -826,11 +829,11 @@ function ns.CreateAnnalsBook(j,shell)
                 end
             end)
         end)
-        m.customSpeed=U.Field(m.journey,'',665,-650,47,7)
+        m.customSpeed=U.Field(m.journey,'',665,buttonsY+21,47,7)
         m.customSpeed:SetJustifyH('RIGHT')
         m.customSpeed:SetTextInsets(2,5,0,0)
         m.customSpeed.fieldLabel:Hide()
-        m.customSpeedUnit=U.Label(m.journey,'x',714,-677,16,'GameFontNormalSmall')
+        m.customSpeedUnit=U.Label(m.journey,'x',714,buttonsY-6,16,'GameFontNormalSmall')
         m.customSpeed:SetText('1')
         m.customSpeed:SetScript('OnEnterPressed',function(self)
             if c:SetPlaybackSpeed(tonumber(self:GetText()))==false then
@@ -839,18 +842,18 @@ function ns.CreateAnnalsBook(j,shell)
             self:ClearFocus()
         end)
         m.customSpeed:SetScript('OnEscapePressed',function(self) self:SetText(tostring(c.playbackSpeed));self:ClearFocus() end)
-        m.clock=U.Label(m.journey,'',350,-641,545,'GameFontHighlightSmall')
+        m.clock=U.Label(m.journey,'',350,panelY-57,545,'GameFontHighlightSmall')
         m.clock:SetWordWrap(false)
         m.clock:SetHeight(14)
-        m.sampleStatus=U.Label(m.journey,'',350,-656,545,'GameFontHighlightSmall')
+        m.sampleStatus=U.Label(m.journey,'',350,panelY-72,545,'GameFontHighlightSmall')
         m.sampleStatus:SetWordWrap(false);m.sampleStatus:SetHeight(14)
         m.sampleStatus:SetTextColor(0.6,0.6,0.6)
         m.rangeDuration=U.Label(m.journey,'',0,0,260,'GameFontNormalSmall')
         m.rangeDuration:SetJustifyH('RIGHT')
         m.rangeDuration:ClearAllPoints();m.rangeDuration:SetPoint('TOPRIGHT',m.slider,'BOTTOMRIGHT',0,-5)
-        U.Label(m.journey,'Map icon size',646,-594,92,'GameFontNormalSmall'):SetWordWrap(false)
+        U.Label(m.journey,'Map icon size',646,panelY-10,92,'GameFontNormalSmall'):SetWordWrap(false)
         m.iconSize=CreateFrame('Slider',nil,m.journey,'OptionsSliderTemplate')
-        m.iconSize:SetPoint('TOPLEFT',746,-591);m.iconSize:SetSize(110,18)
+        m.iconSize:SetPoint('TOPLEFT',746,panelY-7);m.iconSize:SetSize(110,18)
         m.iconSize.track=m.iconSize:CreateTexture(nil,'BACKGROUND')
         m.iconSize.track:SetPoint('TOPLEFT',2,-4);m.iconSize.track:SetPoint('BOTTOMRIGHT',-2,4)
         m.iconSize.track:SetColorTexture(0,0,0,1)
@@ -858,14 +861,14 @@ function ns.CreateAnnalsBook(j,shell)
         for _,key in ipairs({'Low','High','Text'}) do local region=m.iconSize[key];if type(region)=='table' or type(region)=='userdata' then region:Hide() end end
         local iconSize=ns.Atlas.Number(j.db.settings.iconSize,6,40) and j.db.settings.iconSize or 20
         m.iconSize:SetValue(iconSize)
-        m.iconSizeValue=U.Label(m.journey,tostring(iconSize),868,-594,48,'GameFontHighlightSmall')
+        m.iconSizeValue=U.Label(m.journey,tostring(iconSize),868,panelY-10,48,'GameFontHighlightSmall')
         m.iconSize:SetScript('OnValueChanged',function(_,value)
             if j.readOnly or ns.InitializationBlocked or not ns.Atlas.Number(value,6,40) then return end
             value=math.floor(value+0.5);j.db.settings.iconSize=value;m.iconSizeValue:SetText(tostring(value));c:Journey()
         end)
-        U.Label(m.journey,'Trail age contrast',350,-594,118,'GameFontNormalSmall'):SetWordWrap(false)
+        U.Label(m.journey,'Trail age contrast',350,panelY-10,118,'GameFontNormalSmall'):SetWordWrap(false)
         m.contrast=CreateFrame('Slider',nil,m.journey,'OptionsSliderTemplate')
-        m.contrast:SetPoint('TOPLEFT',476,-591);m.contrast:SetSize(98,18)
+        m.contrast:SetPoint('TOPLEFT',476,panelY-7);m.contrast:SetSize(98,18)
         m.contrast.track=m.contrast:CreateTexture(nil,'BACKGROUND')
         m.contrast.track:SetPoint('TOPLEFT',2,-4);m.contrast.track:SetPoint('BOTTOMRIGHT',-2,4)
         m.contrast.track:SetColorTexture(0,0,0,1)
@@ -873,7 +876,7 @@ function ns.CreateAnnalsBook(j,shell)
         m.contrast:SetMinMaxValues(0,100);m.contrast:SetValueStep(5);m.contrast:SetObeyStepOnDrag(true)
         local contrast=ns.Atlas.Number(j.db.settings.trailContrast,0,1) and j.db.settings.trailContrast or 0.75
         m.contrast:SetValue(contrast*100)
-        m.contrastValue=U.Label(m.journey,math.floor(contrast*100+0.5)..'%',582,-594,44,'GameFontHighlightSmall')
+        m.contrastValue=U.Label(m.journey,math.floor(contrast*100+0.5)..'%',582,panelY-10,44,'GameFontHighlightSmall')
         m.contrast:SetScript('OnEnter',function(self)
             if not GameTooltip then return end
             GameTooltip:SetOwner(self,'ANCHOR_TOP');GameTooltip:SetText('Trail age contrast')
@@ -898,7 +901,7 @@ function ns.CreateAnnalsBook(j,shell)
             j.trail:SetEnabled(false);m.record:SetChecked(j.db.settings.trail~=false);m.recordConfirm:Hide()
         end)
         m.recordConfirm.no=U.Button(dialog,'No',195,-82,95,function() m.recordConfirm:Hide() end)
-        m.record=U.Check(m,'Record Journey',773,-91,140,function(value)
+        m.record=U.Check(m,'Record Journey',773,-80,140,function(value)
             if value then j.trail:SetEnabled(true)
             elseif j.db.settings.trail~=false then m.recordConfirm:Show() end
             m.record:SetChecked(j.db.settings.trail~=false)

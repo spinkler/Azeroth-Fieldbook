@@ -274,7 +274,9 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
             frame.status:SetPoint("TOPLEFT",width+20,-y-2)
         else
             frame.status:SetPoint("TOPLEFT",scroll,"BOTTOMLEFT",0,-12)
-            available=available-frame.status:GetStringHeight()-frame.legend:GetStringHeight()-20
+            if frame.status:IsShown() then
+                available=available-frame.status:GetStringHeight()-frame.legend:GetStringHeight()-20
+            end
         end
         local reveal=frame.lastZoneKey~=zoneKey or frame.lastExpanded~=expanded
         frame.lastZoneKey,frame.lastExpanded=zoneKey,expanded
@@ -387,9 +389,16 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
         .."WoW must confirm the range and that the creature is |cffffd100out of combat|r. You can be in combat. If Fieldbook has seen it fighting, try another one.\n\n"
         .."Fieldbook marks your position once per individual. All 25 map checks within |cffffd10042 yards|r must agree on one zone. Try moving away from zone borders."
     local function showMapState(available,chosen)
-        frame.expandButton:SetShown(book~=nil and chosen~=nil)
-        frame.trackingMode:SetShown(chosen~=nil)
-        frame.mapBorder:SetShown(chosen~=nil)
+        -- Keep the zone picker usable if a recorded zone's terrain fails to load.
+        local hasZone=chosen~=nil
+        frame.map:SetShown(hasZone)
+        frame.zoneScroll:SetShown(hasZone)
+        frame.expandButton:SetShown(book~=nil and hasZone)
+        frame.trackingMode:SetShown(hasZone)
+        frame.paper:SetShown(available)
+        frame.mapBorder:SetShown(available)
+        frame.status:SetShown(available)
+        frame.legend:SetShown(available)
         frame.brightness.panel:SetShown(available)
         frame.empty:SetShown(not available)
         frame.emptyGuide:SetShown(not available)
@@ -397,12 +406,12 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
         frame.empty:SetText(chosen and "Zone map unavailable." or "No locations recorded yet.")
         frame.emptyGuide:SetText(not chosen and observationGuide or chosen.mapID and "WoW could not load the map for this zone."
             or "Visit this zone and observe a creature to link its map.")
-        frame.emptyGuide:SetJustifyH(chosen and "CENTER" or "LEFT")
-        local width=math.min(456,frame.map:GetWidth()-48)
+        local panel=chosen and frame.map or frame
+        local width=panel:GetWidth()-48
         frame.empty:SetWidth(width);frame.emptyGuide:SetWidth(width)
         local height=frame.empty:GetStringHeight()+14+frame.emptyGuide:GetStringHeight()
         frame.empty:ClearAllPoints()
-        frame.empty:SetPoint("TOP",frame.map,"TOP",0,-math.max(30,(frame.map:GetHeight()-height)/2))
+        frame.empty:SetPoint("TOP",panel,"TOP",0,-math.max(chosen and 30 or 0,(panel:GetHeight()-height)/2))
     end
     render=function(force)
         if not frame or not frame:IsShown() then return end
@@ -605,11 +614,11 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
         frame.playerArrow:SetSize(PLAYER_SIZE,PLAYER_SIZE)
         frame.playerArrow:SetTexture("Interface\\Minimap\\MinimapArrow")
         frame.playerArrow:Hide()
-        frame.empty=label(frame.map,"",0,0,WIDTH-48,"GameFontNormalLarge")
+        frame.empty=label(frame,"",0,0,WIDTH-48,"GameFontNormalLarge")
         frame.empty:SetJustifyH("CENTER")
-        frame.emptyGuide=label(frame.map,"",0,0,WIDTH-48,"GameFontHighlight")
+        frame.emptyGuide=label(frame,"",0,0,WIDTH-48,"GameFontHighlight")
         frame.emptyGuide:ClearAllPoints();frame.emptyGuide:SetPoint("TOP",frame.empty,"BOTTOM",0,-14)
-        frame.emptyGuide:SetWordWrap(true)
+        frame.emptyGuide:SetJustifyH("CENTER");frame.emptyGuide:SetWordWrap(true)
         frame.status=label(frame,"",0,0,188)
         frame.status:SetWordWrap(true)
         frame.legend=label(frame,"",0,0,188)

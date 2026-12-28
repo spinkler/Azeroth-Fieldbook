@@ -141,8 +141,8 @@ function L.ContactIconMenu(root,journal,entry,selected,set)
         for _,icon in ipairs(group[2]) do choice(menu,icon[1],L.IconLabel(icon[1])) end
     end
 end
-function L.StyleLabel(state)
-    return "Map icons: "..styleNames[L.IconStyle(state)]
+function L.StyleLabel(state,short)
+    return (short and "" or "Map icons: ")..styleNames[L.IconStyle(state)]
 end
 function L.MapOptionsMenu(root,journal)
     local state=journal.state

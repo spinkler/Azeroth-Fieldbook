@@ -621,6 +621,9 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         [3732] = "Horde", -- Forsaken Seeker
         [3733] = "Horde", -- Forsaken Herbalist
         [3734] = "Horde", -- Forsaken Thug
+        -- Catching Wind at the Overlook Standing Stones is an interaction quest.
+        [276415] = "Horde", -- Windshaper Guardian
+        [276416] = "Horde", -- Windshaper Elementalist
     }
     function journal:GetFieldEnemyFaction(id)
         return fieldEnemyFactions[id]
@@ -630,7 +633,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         return (entry and entry.factionAffiliation) or fieldEnemyFactions[id]
     end
     function journal:IsFactionEnemyException(id)
-        -- The Bathran's Haunt enemies and Kaijo's banner bounty do not need an active kill objective.
+        -- Known field enemies and Kaijo's banner bounty do not need an active kill objective.
         return fieldEnemyFactions[id] ~= nil or id == 263071
     end
     function journal:IsFactionAffiliated(id)
@@ -946,6 +949,10 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         db.hideBestiaryIndex=enabled==true
         self:Touch()
     end
+    function journal:GetHideBestiaryNotesButton() return db.hideBestiaryNotesButton==true end
+    function journal:SetHideBestiaryNotesButton(enabled) db.hideBestiaryNotesButton=enabled==true end
+    function journal:GetRandomBestiaryEntryOnOpen() return db.randomBestiaryEntryOnOpen==true end
+    function journal:SetRandomBestiaryEntryOnOpen(enabled) db.randomBestiaryEntryOnOpen=enabled==true end
     function journal:GetSuppressRankInfo() return db.suppressRankInfo~=false end
     function journal:GetDispositionNameColour() return db.dispositionNameColour~=false end
     function journal:SetDispositionNameColour(enabled)

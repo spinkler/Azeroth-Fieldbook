@@ -29,16 +29,18 @@ uncommitted; no push, tag, release or publication is part of this request.
 6. Search known names, labels, notes, zones and observed items. Combine category,
    location, personal/reported/contents and bookmark filters. Sort by name,
    location or original observation time. **Reset filters** affects only Treasure.
-7. Select historical pins or rows in **Encounter history**, then **Correct** or
-   **Remove**. Removal has a separate confirmation and recalculates summaries,
+7. Choose **Observed contents**, **Summary / access**, **Encounter history** or
+   **Personal notes**. Select an item, map pin or encounter row to open the
+   corresponding history, then use **Correct** or **Delete**. Removal has a
+   separate confirmation and recalculates summaries,
    search and pins. Automatic encounter corrections permit location, access and
    notes, while retaining their original contents/outcome evidence. To correct a
    mistaken form/identity, remove that encounter and record it under the right
-   kind. **Kind notes** edits personal labels, category, notes and bookmark reason.
+   kind. **Edit** changes personal labels, category, notes and bookmark reason.
 8. **Look for again** is entirely player-controlled. Opening a container does
-   not clear it, and failed interactions do not create it. **Expand** gives the
-   selected detail tab a taller left-column reader. **Newer / Older** pages through
-   eight encounters at a time; all retained history remains available.
+   not clear it, and failed interactions do not create it. The arrow beside the
+   tabs expands the reader over the map. **Newer / Older** pages through eight
+   encounters at a time when there is more than one page.
 
 ## Model and provenance
 
@@ -348,11 +350,14 @@ manual form. This is a conservative omission, not proof of native API behavior.
 
 ## Map and UI boundary
 
-The map is an independent invocation of the already exposed `CreateAtlasMap`
-factory. Its anchor exactly matches AtlasBook: `TOP` to content `TOPLEFT`,
-**632, -205**. It uses the same **572.22 × 373.725** fit rectangle, native map
-aspect fitting, borders, overlays, clipping, zoom/pan and player arrow. No Atlas
-widget is reparented and no Atlas state or global map state is changed.
+The Treasure page uses its own `CreateAtlasMap` instance. Its compact map fits
+within 65% of the Atlas width and height, beside the map controls and encounter
+counts. The top-right arrow maximises the map to the Atlas fit rectangle
+**572.22 × 373.725** at **632, -185**. The same terrain, player arrow, pins,
+brightness and clipping stay in use. Pan offsets scale with the viewport and
+the zoom level stays fixed. The availability reminder sits beside the summary.
+The zone, scope and encounter counts sit above the maximised map. The reader
+below stays at y = -590 with 75 units of scrollable height.
 
 Only **world finds** and **explicit portable acquisitions** can produce pins.
 Portable opening and carried locations remain encounter metadata. Missing
@@ -361,14 +366,16 @@ and readable empty state. Known-map selection and the optional all-finds-in-zone
 scope use only recorded knowledge. Overlapping points cycle individual histories;
 selecting another kind's all-zone pin preserves the catalogue selection and
 reveals that encounter. Tooltips show source, original date, outcome, location
-accuracy, notes and report receipt. The persistent historical caption remains
-visible above the map.
+accuracy, notes and report receipt. Both map sizes show the past finds caption.
 
 UI controls use existing Fieldbook/Atlas primitives with independent instances.
-Editors replace only Treasure's left directory, inside the existing content
-bounds; outside-right tabs stay clear. Saved filters, selection, map ID and
-scroll state survive reload. Editor drafts and map zoom/pan survive section
-switching during a session. Hidden Treasure does not redraw on observations.
+All four tabs use the same right-hand reader. The catalogue remains visible
+until an editor replaces it. A saved `showContents=true` opens Observed contents,
+and other valid saved detail selections remain intact. Each tab remembers its
+scroll position for the current find and history page during a session. Saved
+filters, selection, map ID and active scroll state survive reload. Editor drafts
+and map zoom/pan survive section switching. Hidden Treasure does not redraw on
+observations.
 
 ## Sharing foundation — intentionally no delivery UI
 
@@ -481,11 +488,13 @@ the development tools.
 1. Record the exact Forever build. Open an empty Treasure journal, record a
    world find, unknown-location find, failed access attempt and salvage entry.
    Test every filter together, clear them, bookmark/unbookmark and edit notes.
-2. Compare Atlas and Treasure on the same map at requested scales
+2. Compare Atlas and maximised Treasure on the same map at requested scales
    50/75/100/125/150% and available resolutions such as 1920×1080, 1280×720 and
    1024×768. Verify matching top/bottom/width, readable native fonts, menus,
-   clipping, empty-map state and unobscured outside tabs. Test long names/notes,
-   a scrollable manual form and the expanded detail reader.
+   clipping, empty-map state and unobscured outside tabs. Zoom and pan, reverse
+   the map resize partway through, then check both sizes. Test long names/notes,
+   a scrollable manual form and all four tabs with the reader both ways. Check
+   hover highlights, gold tab selection and horizontal dividers between groups.
 3. Use player position, then manually correct it; verify honest precision and
    map/floor/instance labels. Leave coordinates blank and try 0,0. Test overlapping
    pins, known-zone changes, all-zone scope, pan/zoom and missing artwork.

@@ -151,8 +151,13 @@ Turn it off to restore the same timeline page and selection. Journey and its
 playback remain visible and usable on the right throughout. Filters still apply.
 **Around selected event**, recorded level, **Trail age contrast** and **Map icon
 size** sit in the right pane. Hover the contrast slider for its explanation.
-Contrast and icon-size labels, sliders and values share one row below the map,
-which uses the same position as the other journals. **Around selected event**
+The zone selector and map align with the full-size Traveller’s Atlas.
+The playback panel starts at y = −572, level with the Atlas tabs. Its
+600 × 123 frame and all controls move together, leaving at least nine
+units between the map border and the panel.
+The contrast and icon-size controls share
+the first row of the playback panel. The time slider, clock and last sample
+sit above the playback buttons. **Around selected event**
 has a tooltip explaining its hour-long window, 30 minutes on either side of the
 event, with the exact range when a selection is available.
 **Choose zone** sits above the map's top left.
@@ -473,7 +478,16 @@ Teleport: Moonglade (18960) record the pre-cast departure with a dedicated icon.
 Cancelled casts, other units and portal creation do not qualify. Cast GUIDs
 suppress repeated delivery. Without a cast-start location, only a position
 sample at most four seconds old may supply the departure; otherwise the event
-stays unpositioned. Names come from the client rather than English-name matching.
+stays unpositioned. Detection uses spell IDs independently of the client language.
+
+[Scroll of Liminal Passage](https://www.wowhead.com/forever/item=213548/scroll-of-liminal-passage)
+uses the **Teleport** filter. The [item effect](https://www.wowhead.com/forever/spell=434752/liminal-passage)
+and [teleport](https://www.wowhead.com/forever/spell=436751/teleport) can identify
+the same trip. Annals counts paired notifications once, even across a long
+loading screen or up to two seconds after arrival. A new cast starts a separate
+trip. The departure and observed arrival retain the spell ID. Both the
+timeline and Journey use the scroll icon, including after reload. If item data
+is unavailable, the English item name and icon file ID 4549171 are the fallbacks.
 
 An in-session leaving/entering-world pair compares observed instance types and
 map-continent ancestry. Changes into/out of `pvp` create battleground markers.
@@ -506,6 +520,11 @@ point. If the next observation is outside after logout, an exit is recorded at
 that observation's time; no exact offline exit time is inferred. No additional
 mutable SavedVariables visit cache is required.
 
+In Forever, use a Scroll of Liminal Passage to reach a party member on another
+continent. Check for one departure and one arrival with scroll icons, correct
+locations, and no ship markers for the trip. Check the Teleport filter and
+repeat after a reload. Interrupting the cast should leave no scroll entry.
+
 Live checks remain required: Hearthstone, cancelled hearth, mage teleport,
 Moonglade/recall where available, cross-continent boat/zeppelin, battleground
 entry and exit, dungeon/raid entry, floor changes, exit and hearth-out, long loading
@@ -525,7 +544,10 @@ historically recent travel becomes bright again.
 
 1. `/reload`; open all eight tabs. Check the pocket-watch icon, tab fit, parchment, text size,
    small-screen scaling, Options scope label and shared-window placement. Visit
-   Atlas's normal maps/subzones/micro maps and confirm their behaviour is unchanged.
+   the same zone in the full-size Atlas and Journey. Check that switching tabs
+   keeps the map borders aligned. Check that the top border of the Annals
+   playback panel lines up with the top of the Atlas tabs and that control
+   spacing is unchanged. Check Atlas sub-zones and micro maps too.
 2. Accept a fresh quest with Annals closed. Confirm one acceptance with title,
    local timestamp, level and observed location. Abandon it, wait two seconds,
    reacquire it, and turn it in: four chronological entries. Reload between stages.

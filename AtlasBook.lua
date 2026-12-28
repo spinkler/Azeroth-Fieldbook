@@ -3,6 +3,10 @@ local function textFont(base) return ns.TextSize and ns.TextSize:Font(base) or b
 local A,U=ns.Atlas,ns.AtlasUI
 local ROW_HEIGHT,LIST_HEIGHT=38,462
 local VISIBLE_ROWS=math.ceil(LIST_HEIGHT/ROW_HEIGHT)+1
+local TABS={
+    {"notes","Field notes",100},{"access","Access & interior",138},{"route","Route stops",100},
+    {"connections","Connections",109},{"linked","Linked notes",104},
+}
 local function formatPointCount(value)
     return BreakUpLargeNumbers and BreakUpLargeNumbers(value) or tostring(value)
 end
@@ -79,9 +83,10 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
     local function showMilestone(id)
         local m=c.main
         local notices=journal.saved.interiorPointNotices
-        if journal.readOnly or not id or not m or not m.milestoneNotice or not m:IsVisible()
+        if journal.readOnly or not id or not m or not m.milestoneNotice or not m.mapArea:IsVisible()
             or state.mapID~=id or type(notices)~="table" or notices[id]~="pending" then return end
         m.milestoneNotice:SetText(milestoneText(id));m.milestoneNotice:Show()
+        c:SizeMapInfo()
         m.milestoneMap=id
         notices[id]="shown"
     end
@@ -337,71 +342,123 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
         end
         m.zone:SetText(state.zone and state.zone~="" and state.zone or "Choose zone")
         for i,row in ipairs(m.rows) do
-            local data=rows[first+i];row.id=data and data.id;row:SetShown(data~=nil)
+            local data=rows[first+i];row:SetShown(data~=nil)
             row:ClearAllPoints();row:SetPoint("TOPLEFT",0,-(first+i-1)*ROW_HEIGHT)
             if data then
-                row.name:SetText(A.AutomaticLabel(data.name,data.entrance));row.zone:SetText(A.Safe(data.zone~="" and data.zone or "Unpositioned / unknown zone"))
+                row:SetEntryTitle(data.id,A.AutomaticLabel(data.name,data.entrance))
+                row.zone:SetText(A.Safe(data.zone~="" and data.zone or "Unpositioned / unknown zone"))
                 row.icon:SetTexture(categoryInfo(data.category).icon)
-                local selected=data.id==state.selected;row:SetSelected(selected)
-                row.name:SetTextColor(selected and 1 or 0.75,selected and 0.82 or 0.8,selected and 0.14 or 0.8)
-            end
+                row:SetSelected(data.id==state.selected)
+            else row:SetEntryTitle(nil,"") end
         end
         m.empty:SetShown(#rows==0)
         m.empty:SetText((next(journal.records) or (journal.entrances and next(journal.entrances.records))) and "No matching discoveries.\nTry all zones or clear your search." or "Your atlas starts empty.\n\nChoose Add Discovery to record a place at your current position, or enable entrance discovery as you explore.")
         m.count:SetCounts(#entries:List("",nil,true),#rows)
-        self:UpdatePositionButton()
         m.subzones:SetChecked(state.showSubzones==true)
         m.subzoneLabels:SetChecked(state.showSubzoneLabels==true)
         m.subzonePoints:SetChecked(state.showSubzonePoints==true)
         c.worldSubzones:Refresh()
         m.hideZoneAreas:SetChecked(state.hideZoneNameSubzones==true)
         m.labelSize:Display(A.Integer(state.subzoneLabelSize,2,24) and state.subzoneLabelSize or ns.AtlasSubzones.DEFAULT_LABEL_SIZE)
+        local e=self:RenderMap()
+        m.reveal:SetShown(e~=nil and not entries:Layer(e.category))
+        m.edit:SetEnabled(e~=nil)
+        m.deleteButton:SetEnabled(e~=nil and not journal.readOnly and not (e.entrance and journal.entrances.readOnly))
+        self:UpdatePositionButton()
+    end
+    function c:RenderMap()
+        local m=self.main
+        m.mapCaption=m.map:Render(state.mapID,state.selected)
+        m.map.empty:SetWidth(m.map:GetWidth()-24)
         local e=entries:Get(state.selected)
-        local mapCaption=m.map:Render(state.mapID,state.selected)
-        local detail={}
-        if e then
-            detail={e.name.." — "..categoryInfo(e.category).label,
-                (e.zone~="" and e.zone or "Unknown zone")..(e.subzone~="" and " / "..e.subzone or "")..(A.Position(e) and string.format(" • %.1f, %.1f",e.x/100,e.y/100) or " • Unpositioned"),
-                "Knowledge: "..e.provenance.kind.." ("..e.provenance.source..") • "..(e.explored and "Explored — your assertion" or "Not marked explored"),
-                "Created "..U.Date(e.created).." • Updated "..U.Date(e.updated)}
-            if e.notes~="" then detail[#detail+1]="Notes: "..e.notes end
-            if e.access~="" then detail[#detail+1]="Access: "..e.access end
-            if e.interior~="" then detail[#detail+1]="Interior label: "..e.interior end
-            if e.interiorMapID then detail[#detail+1]="Interior map: "..e.interiorMapID end
+        self:RefreshDetails(e)
+        return e
+    end
+    function c:SelectTab(key)
+        local tab=self.main.detailButtons[key]
+        if tab and tab:IsEnabled() then self:RefreshDetails(entries:Get(state.selected),key) end
+    end
+    function c:RefreshDetails(e,requested)
+        local m=self.main
+        local tabs=m.detailButtons
+        local deliberate=e~=nil and not e.entrance
+        tabs.access:SetEnabled(e~=nil)
+        tabs.route:SetEnabled(deliberate and e.category=="route")
+        tabs.connections:SetEnabled(deliberate)
+        tabs.linked:SetEnabled(deliberate)
+
+        local id=e and e.id
+        if id~=m.readerID then
+            m.readerID,m.detailTab,m.tabScroll=id,nil,{}
+        elseif m.detailTab then
+            m.tabScroll[m.detailTab]=m.details:GetVerticalScroll()
+        end
+        local tab=requested or m.detailTab or "notes"
+        if not tabs[tab]:IsEnabled() then tab="notes" end
+        m.detailTab=tab
+        for key,button in pairs(tabs) do button:SetSelected(key==tab) end
+        for key,button in pairs(m.detailActions) do
+            button:SetEnabled(tabs[key]:IsEnabled());button:SetShown(key==tab)
+        end
+
+        local lines={}
+        local function line(text,colour)
+            lines[#lines+1]=U.DetailPaint(text,colour or "c5cdcf")
+        end
+        local function field(label,value)
+            lines[#lines+1]=U.DetailPaint(label..": ","74c7d5")..U.DetailPaint(value,"c5cdcf")
+        end
+        if m.mapCaption~="" and (tab=="notes" or tab=="route") then line(m.mapCaption,"cfad64") end
+        if not e then
+            line("Select a discovery to read your field notes.")
+            line("Record entrances deliberately. An interior position is not an outdoor entrance.")
+        elseif tab=="notes" then
+            line(e.name.." — "..categoryInfo(e.category).label,"ffd100")
+            line((e.zone~="" and e.zone or "Unknown zone")..(e.subzone~="" and " / "..e.subzone or "")..
+                (A.Position(e) and string.format(" • %.1f, %.1f",e.x/100,e.y/100) or " • Unpositioned"),"9ba7ad")
+            field("Knowledge",e.provenance.kind.." ("..e.provenance.source..") • "..(e.explored and "Explored — your assertion" or "Not marked explored"))
+            line("Created "..U.Date(e.created).." • Updated "..U.Date(e.updated),"9ba7ad")
+            if e.notes~="" then field("Notes",e.notes) end
+        elseif tab=="access" then
+            if e.access~="" then field("Access",e.access) end
+            if e.interior~="" then field("Interior label",e.interior) end
+            if e.interiorMapID then field("Interior map",tostring(e.interiorMapID)) end
             if e.entrance then
                 local evidence=e.evidence
-                detail[#detail+1]=evidence.entries.." entries / "..evidence.exits.." exits • "..evidence.evidence.." • Type: "..e.classification.kind
-                detail[#detail+1]="Exterior map "..evidence.exterior.mapID.." • Interior best map "..evidence.interior.bestMapID..
-                    (evidence.interior.microMapID and " • Micro map "..evidence.interior.microMapID or "")
-                if e.classification.kind=="inferred" then detail[#detail+1]="Suggested by "..(e.classification.field or "name").." keyword: "..(e.classification.keyword or "") end
-            end
-            if e.category=="route" and not e.entrance then
-                if #e.stops>0 then detail[#detail+1]="From "..journal:ResolveStop(e.stops[1]).name.." to "..journal:ResolveStop(e.stops[#e.stops]).name end
-                for i,s in ipairs(e.stops) do
-                    local p=journal:ResolveStop(s);detail[#detail+1]=i..". "..p.name.." — "..(p.zone or "Unknown zone")..(p.mapID~=state.mapID and " (another map / unresolved)" or "")
+                line(evidence.entries.." entries / "..evidence.exits.." exits • "..evidence.evidence.." • Type: "..e.classification.kind)
+                line("Exterior map "..evidence.exterior.mapID.." • Interior best map "..evidence.interior.bestMapID..
+                    (evidence.interior.microMapID and " • Micro map "..evidence.interior.microMapID or ""))
+                if e.classification.kind=="inferred" then
+                    field("Suggested by "..(e.classification.field or "name").." keyword",e.classification.keyword or "")
                 end
             end
-            for _,id in ipairs(e.related) do local r=journal:Get(id);detail[#detail+1]="Related: "..(r and r.name or id.." (missing)") end
-            for _,r in ipairs(e.references) do local target,title=adapters:Resolve(r);detail[#detail+1]=title..": "..target.name..(target.missing and " (unavailable)" or "") end
-            for _,n in ipairs(journal:Associated(e.id)) do detail[#detail+1]="Expedition: "..n.name end
-        else detail={"Select a discovery to read your field notes.","Record entrances deliberately; an interior position is not an outdoor entrance."} end
-        local formatted={}
-        for i,line in ipairs(detail) do
-            local label,value=line:match("^([^:]+: )(.*)$")
-            if e and i==1 then formatted[#formatted+1]=U.DetailPaint(line,"ffd100")
-            elseif e and (i==2 or i==4) then formatted[#formatted+1]=U.DetailPaint(line,"9ba7ad")
-            elseif label then formatted[#formatted+1]=U.DetailPaint(label,"74c7d5")..U.DetailPaint(value,"c5cdcf")
-            else formatted[#formatted+1]=U.DetailPaint(line,"c5cdcf") end
+            if #lines==0 then line("Use Edit to record access instructions or an interior.") end
+        elseif tab=="route" then
+            if #e.stops==0 then line("Use Edit stops to add a place or waypoint.")
+            else
+                line("From "..journal:ResolveStop(e.stops[1]).name.." to "..journal:ResolveStop(e.stops[#e.stops]).name,"ffd100")
+                for i,s in ipairs(e.stops) do
+                    local p=journal:ResolveStop(s)
+                    line(i..". "..p.name.." — "..(p.zone or "Unknown zone")..(p.mapID~=state.mapID and " (another map / unresolved)" or ""))
+                end
+            end
+        elseif tab=="connections" then
+            for _,key in ipairs(e.related) do
+                local r=journal:Get(key);field("Related",r and r.name or key.." (missing)")
+            end
+            for _,r in ipairs(e.references) do
+                local target,title=adapters:Resolve(r)
+                field(title,target.name..(target.missing and " (unavailable)" or ""))
+            end
+            if #lines==0 then line("Use Manage links to connect this discovery to another Fieldbook entry.") end
+        elseif tab=="linked" then
+            for _,n in ipairs(journal:Associated(e.id)) do field("Expedition",n.name) end
+            if #lines==0 then line("Use Link notes to attach a new or existing expedition.") end
         end
-        if mapCaption~="" then table.insert(formatted,1,U.DetailPaint(mapCaption,"cfad64")) end
-        m.details.text:SetText(table.concat(formatted,"\n"))
-        self:SizeDetails()
-        m.reveal:SetShown(e~=nil and not entries:Layer(e.category))
-        for _,b in ipairs(m.entryButtons) do b:SetEnabled(e~=nil) end
-        for _,b in ipairs(m.deliberateButtons) do b:SetEnabled(e~=nil and not e.entrance) end
-        m.deleteButton:SetEnabled(e~=nil and not journal.readOnly and not (e.entrance and journal.entrances.readOnly))
-        m.route:SetEnabled(e~=nil and e.category=="route" and not e.entrance)
-        self:UpdatePositionButton()
+        -- Reserve a column for management actions so they stay in reach while scrolling.
+        m.details.text:SetWidth(m.detailActions[tab] and 415 or 555)
+        m.details.text:SetText(table.concat(lines,"\n"))
+        self:SizeDetails(m.tabScroll[tab] or 0)
     end
     function c:UpdatePositionButton()
         local button=self.main.position
@@ -415,44 +472,50 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
         self:Message("");self:UpdatePositionButton()
         self:Show();self:Refresh()
     end
-    function c:SizeDetails()
+    function c:SizeDetails(offset)
         local m=self.main
         m.detailBody:SetHeight(math.max(m.details:GetHeight(),m.details.text:GetStringHeight()+12))
         m.details:UpdateScrollChildRect();m.details:RefreshScrollBar()
-        m.details:SetVerticalScroll(math.min(m.details:GetVerticalScroll(),math.max(0,m.detailBody:GetHeight()-m.details:GetHeight())))
+        m.details:SetVerticalScroll(math.min(offset or m.details:GetVerticalScroll(),m.detailBody:GetHeight()-m.details:GetHeight()))
     end
-    function c:LayoutDetails(progress)
-        local m=self.main
-        m.notesProgress=progress
-        -- Expanded paper starts at -201, just above the map at -205 and
-        -- below the zone selector and sub-zone controls ending at -198.
-        m.notesOverlay:ClearAllPoints();m.notesOverlay:SetPoint("TOPLEFT",342,-588+383*progress)
-        m.notesOverlay:SetHeight(113+383*progress)
-        m.details:SetHeight(80+383*progress)
-        m.notesPaper:Show()
-        self:SizeDetails()
-        m.notesOverlay:EnableMouse(progress>0)
+    local function openLevelCreature(chart,item)
+        if not adapters:OpenLevelCreature(chart,item) then c:Message("Bestiary entry unavailable.") end
     end
-    function c:Expand()
+    function c:SizeMapInfo()
         local m=self.main
-        m.notesExpanded=not m.notesExpanded
-        m.expand:SetSelected(m.notesExpanded)
-        local from=m.notesProgress or 0
-        local target=m.notesExpanded and 1 or 0
-        for row,stroke in ipairs(m.notesArrow) do
-            stroke:ClearAllPoints();stroke:SetPoint("CENTER",0,m.notesExpanded and 3-row or row-3)
-        end
-        local elapsed=0
-        m.notesOverlay:SetScript("OnUpdate",function(frame,delta)
-            elapsed=math.min(0.18,elapsed+delta)
-            local t=elapsed/0.18;local eased=1-(1-t)^3
-            c:LayoutDetails(from+(target-from)*eased)
-            if t>=1 then
-                frame:SetScript("OnUpdate",nil)
-                c:SizeDetails()
-                m.details:SetVerticalScroll(math.min(m.details:GetVerticalScroll(),math.max(0,m.detailBody:GetHeight()-m.details:GetHeight())))
+        if m.map.expanded or not m.map.inlineLevels then return end
+        local scroll,body=m.infoScroll,m.infoBody
+        scroll:SetHeight(m.side:GetHeight()-m.map.levelsText:GetStringHeight()-10)
+        local height=m.map.inlineLevels:GetHeight()+10+m.map.observationText:GetStringHeight()
+        if m.milestoneNotice:IsShown() then height=height+4+m.milestoneNotice:GetStringHeight() end
+        body:SetHeight(math.max(height+2,scroll:GetHeight()))
+        scroll:UpdateScrollChildRect();scroll:RefreshScrollBar()
+    end
+    function c:LayoutMapControls(expanded)
+        local m=self.main
+        local levels,weather,hover=m.map.levelsText,m.map.observationText,m.map.levelHover
+        levels:ClearAllPoints();weather:ClearAllPoints()
+        levels:SetWordWrap(not expanded)
+        hover:SetShown(expanded)
+        if expanded then
+            if m.map.inlineLevels then m.map.inlineLevels:ShowLevels(nil) end
+            levels:SetWidth(0);levels:SetPoint("TOPRIGHT",m.map.expandButton,"TOPLEFT",-8,-9)
+            weather:SetWidth(0)
+            weather:SetPoint("TOPLEFT",m.layerMenu,"TOPRIGHT",8,-5)
+            weather:SetPoint("TOPRIGHT",levels,"TOPLEFT",-8,0)
+        else
+            if hover.chart then hover.chart:Hide() end
+            levels:SetWidth(m.side:GetWidth());levels:SetPoint("TOPLEFT",m.side,"TOPLEFT",0,-4)
+            if not m.infoScroll then
+                m.infoScroll,m.infoBody=U.Scroll(m.side,0,0,m.side:GetWidth()-22,210)
+                m.infoScroll:ClearAllPoints();m.infoScroll:SetPoint("TOPLEFT",levels,"BOTTOMLEFT",0,-6)
+                m.map.inlineLevels=U.InlineLevels(m.infoScroll,m.infoBody,openLevelCreature,function() c:SizeMapInfo() end)
             end
-        end)
+            weather:SetWidth(m.infoBody:GetWidth())
+            weather:SetPoint("TOPLEFT",m.map.inlineLevels,"BOTTOMLEFT",0,-10)
+        end
+        local parent=expanded and m.mapControls or m.infoBody
+        weather:SetParent(parent);m.weatherHover:SetParent(parent);m.milestoneNotice:SetParent(parent)
     end
     local function build(content)
         c.frame=content
@@ -554,12 +617,10 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
             row.divider=ns.FieldbookUI.EntryDivider(row,1,228)
             for _,line in ipairs(row.divider) do line:SetShown(i>1) end
             row.icon=row:CreateTexture(nil,"ARTWORK");row.icon:SetPoint("TOPLEFT",3,-6);row.icon:SetSize(20,20)
-            row.name=U.Label(row,"",32,-6,189,"GameFontHighlightSmall");row.name:SetWordWrap(false)
-            local rowTitlePath,rowTitleSize,rowTitleFlags=row.name:GetFont()
-            if rowTitlePath and rowTitleSize then row.name:SetFont(rowTitlePath,rowTitleSize+2,rowTitleFlags) end
-            row.zone=U.Label(row,"",32,-21,189,"GameFontDisableSmall");row.zone:SetWordWrap(false)
+            row.zone=U.Label(row,"",32,-21,189,"GameFontHighlightSmall");row.zone:SetWordWrap(false)
+            row.zone:SetTextColor(1,1,1)
             row:SetScript("OnClick",function(self) if self.id then c:Select(self.id) end end)
-            row:SetScript("OnEnter",function(self)
+            U.AddEntryTitle(row,32,189,21,2,function(self)
                 local e=entries:Get(self.id)
                 if e and GameTooltip then
                     GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(A.AutomaticLabel(e.name,e.entrance))
@@ -567,7 +628,6 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
                     GameTooltip:Show()
                 end
             end)
-            row:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
             m.rows[i]=row
         end
         m.empty=U.Label(m,"",50,-194,233,"GameFontHighlight");m.empty:SetWordWrap(true);m.empty:SetSpacing(4)
@@ -633,20 +693,28 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
                 return ok,"Could not delete this entry."
             end)
         end)
-        m.zone=U.ZoneMenu(m,342,-174,306,function()
+        local layout=U.AtlasLayout
+        m.zone=U.ZoneMenu(m,342,-layout.zoneTop,306,function()
             local ids={state.mapID};for _,row in ipairs(A.MapCatalog(entries)) do ids[#ids+1]=row.mapID end;return ids
         end,function(id,name) c:SetZone(id,name) end,function()
             local location=A.CurrentLocation();c:SetZone(location.mapID,location.zone);c:Message(location.mapID and "Showing your current zone." or "Current map unavailable; you can still record notes.")
         end)
+        local function mapMenuPanel(button)
+            local panel=CreateFrame("Frame",nil,m,"BackdropTemplate")
+            panel:SetPoint("TOPLEFT",button,"BOTTOMLEFT",0,-2)
+            panel:SetFrameLevel(m:GetFrameLevel()+50);panel:EnableMouse(true)
+            panel:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12,insets={left=2,right=2,top=2,bottom=2}})
+            panel:SetBackdropColor(0.055,0.04,0.022,1)
+            ns.FieldbookUI.DismissOnOutsideClick(panel,button)
+            panel:Hide()
+            return panel
+        end
         m.layerMenu=ns.FieldbookUI.FilterButton(m,0,0,function()
+            m.subzoneControls:Hide()
             m.layerPanel:SetShown(not m.layerPanel:IsShown())
         end)
-        m.layerPanel=CreateFrame("Frame",nil,m,"BackdropTemplate")
+        m.layerPanel=mapMenuPanel(m.layerMenu)
         local layers=m.layerPanel
-        layers:SetPoint("TOPLEFT",m.layerMenu,"BOTTOMLEFT",0,-2)
-        layers:SetFrameLevel(m:GetFrameLevel()+40);layers:EnableMouse(true)
-        layers:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12,insets={left=2,right=2,top=2,bottom=2}})
-        layers:SetBackdropColor(0.055,0.04,0.022,1)
         layers.checks={}
         local y=-10
         local function addLayer(id,label)
@@ -674,7 +742,6 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
         end)
         m.iconSize:SetEnabled(not journal.readOnly)
         layers:SetSize(244,-y+30)
-        ns.FieldbookUI.DismissOnOutsideClick(layers,m.layerMenu)
         layers:SetScript("OnShow",function()
             for _,check in ipairs(layers.checks) do
                 check:SetChecked(entries:Layer(check.layerID))
@@ -684,15 +751,13 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
             end
             m.iconSize:Display(A.Number(state.iconSize,6,40) and state.iconSize or 20)
         end)
-        m:HookScript("OnHide",function() layers:Hide() end)
-        layers:Hide()
         U.Tip(m.layerMenu,"Right-click to reset filters. Choose which discovery markers appear on the map. Check several layers or use Show all / Hide all. The discovery index and sub-zone controls are unchanged.")
         if journal.entrances then
-            m.autoEntrances=U.Check(m,"Auto-discover entrances",342,-91,148,function(on) c.entranceObserver:SetEnabled(on) end)
+            m.autoEntrances=U.Check(m,"Auto-discover entrances",342,-101,280,function(on) c.entranceObserver:SetEnabled(on) end)
             m.autoEntrances:SetEnabled(not journal.entrances.readOnly)
             U.Tip(m.autoEntrances,"Learn exterior entrances from indoor / outdoor crossings. Starts off. This controls recording only; Map Layers controls visibility. Sub-zone mapping is independent.")
         end
-        m.automaticMapping=U.Check(m,"Toggle Automatic Mapping",342,-119,280,function(on)
+        m.automaticMapping=U.Check(m,"Toggle Automatic Mapping",660,-101,236,function(on)
             if not journal.readOnly then state.automaticMapping=on;journal.subzones:Reset() end
         end)
         m.automaticMapping:SetChecked(state.automaticMapping~=false)
@@ -710,53 +775,63 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
                 GameTooltip:AddLine(c.lastCleanup,1,1,1,true);GameTooltip:Show()
             end
         end)
-        -- Keep the survey controls together within the existing header height.
-        local group=CreateFrame("Frame",nil,m,"BackdropTemplate");m.subzoneControls=group
-        group:SetPoint("TOPLEFT",660,-91);group:SetSize(262,107);group:EnableMouse(false)
-        group:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=8})
-        group:SetBackdropColor(0.055,0.04,0.022,0.6);group:SetBackdropBorderColor(0.45,0.30,0.13,0.75)
-        U.Label(group,"Sub-zones",12,-7,80,"GameFontNormalSmall")
-        m.labelSize=U.SmallSlider(group,"",96,-68,0,2,24,1,function(v) return tostring(v) end,function(value)
+        m.subzoneMenu=U.MenuButton(m,"Sub-zones",660,-layout.zoneTop,262,function()
+            layers:Hide()
+            m.subzoneControls:SetShown(not m.subzoneControls:IsShown())
+        end)
+        local group=mapMenuPanel(m.subzoneMenu);m.subzoneControls=group
+        group:SetSize(m.subzoneMenu:GetWidth(),144)
+        local function closeMapMenus() layers:Hide();group:Hide() end
+        m:HookScript("OnHide",closeMapMenus)
+        m.labelSize=U.SmallSlider(group,"Label size",12,-116,84,2,24,1,function(v) return tostring(v) end,function(value)
             if not journal.readOnly then state.subzoneLabelSize=value end
             c:Refresh()
         end)
-        m.labelSize:SetWidth(120)
+        m.labelSize:SetWidth(120);m.labelSize:SetEnabled(not journal.readOnly)
         m.labelSize.valueLabel:ClearAllPoints();m.labelSize.valueLabel:SetPoint("LEFT",m.labelSize,"RIGHT",5,0)
         U.Tip(m.labelSize,"Sub-zone label text size (2–24, default 4). Applies immediately; map zoom also scales labels.")
-        m.subzones=U.Check(group,"Shading",10,-23,65,function(on)
+        m.subzones=U.Check(group,"Shading",10,-8,218,function(on)
             if not journal.readOnly then state.showSubzones=on end;c:Refresh()
         end)
         U.Tip(m.subzones,"Shade self-discovered sub-zones after three non-collinear observations. Crossings and interior samples with more than 25 yards of clearance collect while playing, even with these layers hidden. Points and Labels are independent display options. Hover for evidence details. Separated groups shade independently; isolated dots cannot stretch a distant region. Traced fill bends inward through supporting samples; sparse evidence can still span unknown space. Legacy fill restores the original outline.")
-        m.subzonePoints=U.Check(group,"Points",10,-43,88,function(on)
+        m.subzonePoints=U.Check(group,"Points",10,-34,218,function(on)
             if not journal.readOnly then state.showSubzonePoints=on end;c:Refresh()
         end)
         U.Tip(m.subzonePoints,"Checked: show every recorded crossing and interior sample, including points incorporated into shading. Ctrl+Alt+Right Click an observation to delete it. Alt-right-click an observation in the Atlas to exclude or restore it; excluded points appear grey with Points on. Unchecked: retain automatic isolated dots with shading and hide incorporated or excluded samples. All dots stay small when zooming.")
-        m.subzoneLabels=U.Check(group,"Labels",10,-63,65,function(on)
+        m.subzoneLabels=U.Check(group,"Labels",10,-60,218,function(on)
             if not journal.readOnly then state.showSubzoneLabels=on end;c:Refresh()
         end)
-        U.Tip(m.subzoneLabels,"Show discovered sub-zone names independently of boundary shading. Names try two lines before hiding for lack of space. Adjust their text size with the slider to the right.")
-        m.hideZoneAreas=U.Check(group,"Hide zone-name areas",10,-83,218,function(on)
+        U.Tip(m.subzoneLabels,"Show discovered sub-zone names independently of boundary shading. Names try two lines before hiding for lack of space. Adjust their text size with the Label size slider below.")
+        m.hideZoneAreas=U.Check(group,"Hide zone-name areas",10,-86,218,function(on)
             if not journal.readOnly then state.hideZoneNameSubzones=on end;c:Refresh()
         end)
         U.Tip(m.hideZoneAreas,"Hide shading and labels for areas whose name matches the displayed zone (for example Loch Modan in Loch Modan). Sample points, recording and other sub-zones are unchanged.")
         for _,check in ipairs({m.subzones,m.subzonePoints,m.subzoneLabels,m.hideZoneAreas}) do
-            check:SetSize(20,20)
+            check:SetHitRectInsets(0,-check.label:GetWidth(),0,0)
+            check:SetEnabled(not journal.readOnly)
         end
-        m.map=ns.CreateAtlasMap(m,entries,function(id) c:Select(id) end,function(x,y)
-            if c.placeCallback then
-                local callback=c.placeCallback;c.placeCallback=nil;m.map.placing=false;c:UpdatePositionButton();c:Message("")
-                callback(x,y,state.mapID,state.zone)
-            end
-        end,function(id,name) c:SetZone(id,name) end)
+        -- The Atlas keeps its zone and survey controls above both map sizes.
+        U.InstallMapReader(c,shell,TABS,function(parent)
+            return ns.CreateAtlasMap(parent,entries,function(id) c:Select(id) end,function(x,y)
+                if c.placeCallback then
+                    local callback=c.placeCallback;c.placeCallback=nil;m.map.placing=false;c:UpdatePositionButton();c:Message("")
+                    callback(x,y,state.mapID,state.zone)
+                end
+            end,function(id,name) c:SetZone(id,name) end)
+        end,{startExpanded=true,readerTop=442,mapReaderTop=layout.tabsTop,tabInset=33,
+            fullReaderTop=layout.mapTop,
+            renderMap=c.RenderMap,sizeDetails=c.SizeDetails})
         m.map.preserveZoomOnMapChange=true
+        m.map.empty:ClearAllPoints();m.map.empty:SetPoint("CENTER",m.map,"CENTER")
         m.brightness=m.map.brightness
-        m.map:SetPoint("TOP",m,"TOPLEFT",632,-205)
+        m.mapArea:HookScript("OnHide",function() layers:Hide() end)
         m.layerMenu:SetParent(m.map);m.layerMenu:ClearAllPoints()
         m.layerMenu:SetPoint("TOPLEFT",m.map,"TOPLEFT",8,-8)
         m.layerMenu:SetFrameLevel(m.map:GetFrameLevel()+25)
         m.map.observedLevelRange=function(mapID,details) return adapters:ObservedLevelRange(mapID,details) end
+        m.mapControls:SetFrameLevel(m.map:GetFrameLevel()+25)
         local function observationLabel()
-            local label=U.Label(m.layerMenu,"",0,0,0,"GameFontHighlightSmall")
+            local label=U.Label(m.mapControls,"",0,0,0,"GameFontHighlightSmall")
             label:ClearAllPoints()
             label:SetShadowColor(0,0,0,0.85);label:SetShadowOffset(1,-1)
             local font,size,flags=label:GetFont()
@@ -764,18 +839,12 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
             return label
         end
         local levelsText=observationLabel()
-        levelsText:SetPoint("TOPRIGHT",m.map,"TOPRIGHT",-8,-13)
-        levelsText:SetWordWrap(false)
         m.map.levelsText=levelsText
-        m.map.levelHover=U.LevelHover(m.layerMenu,levelsText,m.map,function(chart,item)
-            if not adapters:OpenLevelCreature(chart,item) then c:Message("Bestiary entry unavailable.") end
-        end)
+        m.map.levelHover=U.LevelHover(m.mapControls,levelsText,m.map,openLevelCreature)
         local observationText=observationLabel()
         m.map.observationText=observationText
-        observationText:SetPoint("TOPLEFT",m.layerMenu,"TOPRIGHT",8,-5)
-        observationText:SetPoint("TOPRIGHT",levelsText,"TOPLEFT",-8,0)
         observationText:SetWordWrap(true)
-        m.weatherHover=CreateFrame("Frame",nil,m.layerMenu)
+        m.weatherHover=CreateFrame("Frame",nil,m.mapControls)
         m.weatherHover:SetAllPoints(observationText)
         m.weatherHover:SetScript("OnEnter",showWeatherRange)
         m.weatherHover:SetScript("OnLeave",hideWeatherRange)
@@ -783,60 +852,37 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
         m.weatherHover:SetMouseClickEnabled(false)
         m.weatherHover:SetMouseMotionEnabled(true)
 
-        m.milestoneNotice=U.Label(m.layerMenu,"",0,0,0,"GameFontNormalSmall")
+        m.milestoneNotice=U.Label(m.mapControls,"",0,0,0,"GameFontNormalSmall")
         m.milestoneNotice:ClearAllPoints()
         m.milestoneNotice:SetPoint("TOPLEFT",observationText,"BOTTOMLEFT",0,-4)
         m.milestoneNotice:SetPoint("TOPRIGHT",observationText,"BOTTOMRIGHT",0,-4)
         m.milestoneNotice:SetWordWrap(true)
         m.milestoneNotice:SetShadowColor(0,0,0,1);m.milestoneNotice:SetShadowOffset(1,-1)
         m.milestoneNotice:Hide()
+        m.mapArea:HookScript("OnShow",function() showMilestone(state.mapID) end)
         m:HookScript("OnShow",function()
             journal:ObserveWeather()
             m.map:UpdateWeather()
             showMilestone(state.mapID)
         end)
         m:HookScript("OnHide",function() m.milestoneNotice:Hide();m.milestoneMap=nil end)
-        m.notesOverlay=CreateFrame("Frame",nil,m)
-        m.notesOverlay:SetSize(580,113);m.notesOverlay:SetFrameLevel(m:GetFrameLevel()+30)
-        m.notesPaper=m.notesOverlay:CreateTexture(nil,"BACKGROUND")
-        m.notesPaper:SetPoint("TOPLEFT",m.notesOverlay,"TOPLEFT",-10,4)
-        m.notesPaper:SetPoint("BOTTOMRIGHT",m.notesOverlay,"BOTTOMRIGHT",10,-6)
-        m.notesPaper:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\ParchmentBook.png");m.notesPaper:SetDesaturated(true)
-        shell:AddBackgroundLayer(m.notesPaper,0.17,0.17,0.17,true)
-        for _,edge in ipairs({{"TOPLEFT","TOPRIGHT",true},{"BOTTOMLEFT","BOTTOMRIGHT",true},{"TOPLEFT","BOTTOMLEFT",false},{"TOPRIGHT","BOTTOMRIGHT",false}}) do
-            local border=m.notesOverlay:CreateTexture(nil,"OVERLAY")
-            border:SetColorTexture(unpack(U.DetailGold))
-            border:SetPoint(edge[1],m.notesPaper,edge[1]);border:SetPoint(edge[2],m.notesPaper,edge[2])
-            if edge[3] then border:SetHeight(1) else border:SetWidth(1) end
-        end
-        m.expand=U.Button(m.notesOverlay,"",438,0,22,function() c:Expand() end);m.expand:SetSize(22,22)
-        m.expand:ClearAllPoints();m.expand:SetPoint("TOPRIGHT",m.notesPaper,"TOPRIGHT",-4,-4)
-        U.StyleSelection(m.expand)
-        m.notesArrow={}
-        for row=0,4 do
-            local stroke=m.expand:CreateTexture(nil,"OVERLAY")
-            stroke:SetSize(9-row*2,1);stroke:SetPoint("CENTER",0,row-2);stroke:SetColorTexture(1,0.82,0.14,1)
-            m.notesArrow[#m.notesArrow+1]=stroke
-        end
-        m.expand:SetScript("OnEnter",function(self)
-            if GameTooltip then GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(m.notesExpanded and "Collapse notes" or "Expand notes");GameTooltip:Show() end
-        end)
-        m.expand:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
-        m.footerBackground=m.notesPaper
-        m.details,m.detailBody=U.ReadArea(m.notesOverlay,0,-33,555,80)
+        m.details,m.detailBody=c:CreateReaderScroll(m.notesOverlay)
+        m.details.text=U.Label(m.detailBody,"",0,0,555,"GameFontHighlightSmall")
+        m.details.text:SetWordWrap(true);m.details.text:SetSpacing(3)
         m.details.text:SetShadowColor(0,0,0,0.85);m.details.text:SetShadowOffset(1,-1)
-        U.AlignFooterScrollBar(m.details,m.notesPaper,m.expand)
-        U.FooterFades(m.details,shell,37)
-        c:LayoutDetails(0)
+        c:LayoutMap(m.mapTime,true)
         m.reveal=U.Button(m,"Reveal layer",788,-513,114,function()
             local e=entries:Get(state.selected);if e then entries:SetLayer(e.category,true);c:Refresh() end
         end)
         -- Leave a separate line for the hidden-layer affordance, never cover text.
         m.reveal:ClearAllPoints();m.reveal:SetPoint("TOPLEFT",174,-638)
-        local edit=U.Button(m,"Edit",42,-638,120,function() c:OpenEditor(state.selected) end)
-        local links=U.Button(m.notesOverlay,"Connections",0,0,128,function() c:Connections(state.selected,false) end)
-        m.route=U.Button(m.notesOverlay,"Route stops",134,0,112,function() c:Stops(state.selected) end)
-        local notes=U.Button(m.notesOverlay,"Linked notes",252,0,112,function() c:Expeditions(state.selected) end)
+        m.edit=U.Button(m,"Edit",42,-638,120,function() c:OpenEditor(state.selected) end)
+        m.detailActions={
+            connections=U.Button(m.notesOverlay,"Manage links",427,-33,128,function() c:Connections(state.selected,false) end),
+            route=U.Button(m.notesOverlay,"Edit stops",427,-33,128,function() c:Stops(state.selected) end),
+            linked=U.Button(m.notesOverlay,"Link notes",427,-33,128,function() c:Expeditions(state.selected) end),
+        }
+        for _,button in pairs(m.detailActions) do button:SetFrameLevel(m.details:GetFrameLevel()+11) end
         local position=U.Button(m,"Map position",488,-60,124,function()
             if m.map.placing then c:CancelPlacement()
             else c:OpenEditor(state.selected);c:ChoosePosition() end
@@ -854,10 +900,7 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
         end)
         local function hidePositionTooltip() if GameTooltip then GameTooltip:Hide() end end
         position:SetScript("OnLeave",hidePositionTooltip);position:HookScript("OnHide",hidePositionTooltip)
-        m.entryButtons={edit,links,notes,position}
-        m.deliberateButtons={links,notes}
-        for _,action in ipairs({{links,"Connections"},{m.route,"Route stops"},{notes,"Linked notes"}}) do
-            local button,title=action[1],action[2]
+        for _,button in pairs(m.detailButtons) do
             button:SetMotionScriptsWhileDisabled(true)
             button:SetScript("OnEnter",function(self)
                 if self:IsEnabled() or not GameTooltip then return end
@@ -866,7 +909,7 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
                 if not e then reason="Select a discovery first."
                 elseif e.entrance then reason="Automatically discovered entrances do not support this action. Record a deliberate Atlas discovery to use it."
                 else reason="Route stops are available only for Route / Passage discoveries." end
-                GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(title)
+                GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(self:GetText())
                 GameTooltip:AddLine(reason,1,1,1,true);GameTooltip:Show()
             end)
             button:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
@@ -875,8 +918,8 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
         m.message=U.Label(m,"",342,-712,580,"GameFontHighlightSmall")
         ns.InstallAtlasEditors(c);ns.InstallAtlasReportUI(c)
         content:SetScript("OnHide",function()
-            m.notesOverlay:SetScript("OnUpdate",nil);c:LayoutDetails(m.notesExpanded and 1 or 0)
-            m.map:SuspendPlayer()
+            closeMapMenus()
+            c:SuspendMapReader()
             if GameTooltip then GameTooltip:Hide() end
             m.search:ClearFocus()
             if c.ClearFocus then c:ClearFocus() end
@@ -890,12 +933,12 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
     end
     shell:RegisterSection("atlas",{title="Traveller’s Atlas",icon="Interface\\Icons\\INV_Misc_Map03",
         help="|cffffd1001. Record a discovery|r\nKeep a journal of places you want to find again. Click Add Discovery, enter a name and category, then Save. Use my current position captures your location; Choose on displayed map lets you place a point yourself. Coordinates may be left blank. For a cave, record its entrance.\n\n"..
-            "|cffffd1002. Browse maps|r\nChoose a map or select Current Zone at the top of the zone menu. Search the current map or all recorded zones, then select an index entry or map pin. Your zoom level is retained when changing maps. Selected map icons glow gold. Repeated clicks cycle overlapping pins. Map Layers shows or hides discovery categories; Reveal layer shows a selected entry's hidden category.\n\n"..
-            "|cffffd1003. Edit and explore|r\nEdit changes names, notes, access details and explored status. Map position lets you place the selected discovery. Explored is your own assertion: saving a location does not mark it explored. Recorded and Reported identify the source of the information.\n\n"..
-            "|cffffd1004. Routes and passages|r\nChoose the Route / Passage category, then Save & route stops. Add recorded places or named waypoints; use Up, Down and Remove to arrange them. Stops can span zones. Map lines connect recorded stops, not guaranteed safe paths.\n\n"..
-            "|cffffd1005. Expeditions and connections|r\nUse Expeditions for longer journals and Linked notes to attach them to a discovery. Connections links known Atlas discoveries or records in other supported Fieldbook sections. Removing a link leaves the source record intact.\n\n"..
+            "|cffffd1002. Browse maps|r\nChoose a map or select Current Zone at the top of the zone menu. Search the current map or all recorded zones, then select an index entry or map pin. Your zoom level is retained when changing maps. Selected map icons glow gold. Repeated clicks cycle overlapping pins. Map Layers shows or hides discovery categories. Reveal layer shows a selected entry's hidden category.\n\nThe Atlas opens with a large map. Use its top-right arrow to make more room for the tabs or restore the map. With the smaller map, the Bestiary level chart appears on the right. With the larger map, hover over Observed levels to see it. Hover over a bar to list creatures and click a gold name to open Bestiary Locations. The arrow beside the tabs expands the reader over the map and returns you to the previous map size. Hover over a shortened discovery name to read it in full.\n\n"..
+            "|cffffd1003. Edit and explore|r\nOpen Field notes for the location, source, dates and your notes. Access & interior includes entrance evidence and directions. Edit changes names, notes, access details and explored status. Map position lets you place the selected discovery. Only you can mark a discovery Explored. Saving a position leaves this choice unchanged. Recorded and Reported identify the source of the information.\n\n"..
+            "|cffffd1004. Routes and passages|r\nChoose the Route / Passage category, then Save & route stops. To change an existing itinerary, open Route stops and choose Edit stops. Add recorded places or named waypoints. Use Up, Down and Remove to arrange them. Stops can span zones. Map lines show recorded connections and do not guarantee safe passage.\n\n"..
+            "|cffffd1005. Expeditions and connections|r\nUse Expeditions for longer journals. Choose Linked notes > Link notes to attach an expedition to a discovery. Choose Connections > Manage links to link known Atlas discoveries or records in other supported Fieldbook sections. Removing a link leaves the source record intact.\n\n"..
             "|cffffd1006. Field reports|r\nShare saves a field-report draft for a zone or selected discoveries. Choose what to include, add private notes or expedition excerpts only if wanted, then use Preview report. This page provides drafts and previews only; it cannot send or import reports.\n\n"..
-            "|cffffd1007. Self-discovered sub-zones|r\nAutomatic mapping starts on and records area crossings and survey points as you travel, even with the Atlas closed. Toggle Automatic Mapping pauses it. Automatic recording pauses in The Great Sea, on flight paths, while flying, and while dead or a ghost. Loading screens, map changes and large coordinate jumps wait for stable readings; interior samples also wait for new area labels to settle.\n\nBind Record Atlas survey point in the game's keybinding settings to add a point where you stand, including with automatic mapping off. You must be alive, with a readable position and enough distance from existing samples. Clean Redundant Points simplifies automatic survey points, including edge points, within a 5-yard outline tolerance while recording stays at 25 yards. It protects narrow passages, shared borders, crossings and manual points. Compact coverage prevents repeat sampling at cleaned locations; new observations beyond the simplified boundary or in another area remain eligible. Repeated cleanup uses the original remembered positions so its tolerance does not accumulate. Cleanup checks each separated group independently. Interior points and crossings can continue accumulating as you explore. Legacy Fill in Options defaults off; it uses less CPU at the expense of outline detail. Survey points no longer store timestamps.\n\nShading, Points and Labels control the Atlas display. Use the world map Filters dropdown to enable Points, Labels and Zones independently on the main map, alongside Merchants and Nodes. Shading estimates an area from your samples; it is not an exact border survey. Separated observation groups shade independently, keeping distant portal dots from stretching an area across the map. Hover the map to inspect the evidence. Ctrl+Alt+Right Click an observation in the Atlas to delete it. Automatic mapping can record new observations there later. Alt-right-click an observation in the Atlas to exclude it from mapping without deleting it. Enable Points to see excluded observations in grey, and use the same gesture to restore them. Sub-zone samples do not add discovery entries or enter field reports.\n\n"..
+            "|cffffd1007. Self-discovered sub-zones|r\nAutomatic mapping starts on and records area crossings and survey points as you travel, even with the Atlas closed. Toggle Automatic Mapping pauses it. Automatic recording pauses in The Great Sea, on flight paths, while flying, and while dead or a ghost. Loading screens, map changes and large coordinate jumps wait for stable readings; interior samples also wait for new area labels to settle.\n\nBind Record Atlas survey point in the game's keybinding settings to add a point where you stand, including with automatic mapping off. You must be alive, with a readable position and enough distance from existing samples. Clean Redundant Points simplifies automatic survey points, including edge points, within a 5-yard outline tolerance while recording stays at 25 yards. It protects narrow passages, shared borders, crossings and manual points. Compact coverage prevents repeat sampling at cleaned locations; new observations beyond the simplified boundary or in another area remain eligible. Repeated cleanup uses the original remembered positions so its tolerance does not accumulate. Cleanup checks each separated group independently. Interior points and crossings can continue accumulating as you explore. Legacy Fill in Options defaults off; it uses less CPU at the expense of outline detail. Survey points no longer store timestamps.\n\nOpen Sub-zones beside the zone selector to toggle Shading, Points, Labels and Hide zone-name areas or adjust Label size. The menu stays open while you make changes. Click outside it to close. Use the world map Filters dropdown to enable Points, Labels and Zones independently on the main map, alongside Merchants and Nodes. Shading estimates an area from your samples; it is not an exact border survey. Separated observation groups shade independently, keeping distant portal dots from stretching an area across the map. Hover the map to inspect the evidence. Ctrl+Alt+Right Click an observation in the Atlas to delete it. Automatic mapping can record new observations there later. Alt-right-click an observation in the Atlas to exclude it from mapping without deleting it. Enable Points to see excluded observations in grey, and use the same gesture to restore them. Sub-zone samples do not add discovery entries or enter field reports.\n\n"..
             "|cffffd1008. Entrance discovery|r\nAuto-discover entrances starts off and learns from physical indoor / outdoor crossings. Generic Entrances starts hidden in Map Layers; recording and visibility are independent. Grey category ticks are suggestions; explicitly choose a category and Save for a gold player-confirmed tick. Entrance evidence stays separate from deliberate records and field reports.\n\n"..
             "|cffffd1009. Your journal|r\nAtlas records and browsing settings follow Account-wide tracking in Options. It starts on; turn it off to use this character's separate journal after /reload. Bestiary resets, backups and sharing do not include Atlas records.",
         frameName="AzerothFieldbookAtlasSection",build=build,onOpen=function()

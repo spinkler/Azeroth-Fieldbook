@@ -238,6 +238,49 @@ class AtlasUITests(unittest.TestCase):
     def setUp(self):
         self.lua = new_atlas(ui=True)
 
+    def test_native_border_corners_and_fixed_sides_on_all_journal_maps(self):
+        for name in ['AnglingJournal.lua', 'AnglingMap.lua', 'AnnalsJournal.lua', 'AnnalsMap.lua',
+                     'LedgerJournal.lua', 'LedgerIcons.lua', 'LedgerMap.lua', 'LoreJournal.lua',
+                     'LoreMap.lua', 'TreasureJournal.lua', 'TreasureMap.lua']:
+            self.lua.execute((ROOT / name).read_text(encoding='utf-8'), 'AzerothFieldbook', self.lua.globals().ns)
+        self.lua.execute('''
+            C_Texture={GetAtlasInfo=function() return {} end}
+            local function check(map)
+                local left,right,top,bottom
+                for _,o in ipairs(objects) do
+                    if o.parent and o.parent.parent==map and o.kind=='Texture' then
+                        if o.atlas=='!UI-Frame-LeftTile' then left=o end
+                        if o.atlas=='!UI-Frame-RightTile' then right=o end
+                        if o.atlas=='_UI-Frame-Bot' then
+                            if o.points[1][1]=='TOPLEFT' then top=o else bottom=o end
+                        end
+                    end
+                end
+                local tl,tr=top.points[1][2],top.points[2][2]
+                local bl,br=bottom.points[1][2],bottom.points[2][2]
+                -- At 2x the top corners move 4 and 3 pixels, the bottom pair 0 and -1.
+                eq(tl.point[2],2);eq(tr.point[2],1.5)
+                eq(bl.point[2] or 0,0);eq(br.point[2],-.5)
+                assert(left.points[1][2]==tl and left.points[2][2]==bl)
+                assert(right.points[1][2]==tr and right.points[2][2]==br)
+                for _,side in ipairs({left,right}) do
+                    for _,anchor in ipairs(side.points) do
+                        eq((anchor[2].point[2] or 0)+(anchor[4] or 0),0,'fixed side edge')
+                    end
+                end
+            end
+            local function noop() end
+            check(ns.CreateAtlasMap(m,j,noop,noop))
+            check(ns.CreateAnglingMap(m,ns.CreateAnglingJournal({}),noop,function() return {} end))
+            check(ns.CreateAnnalsMap(m,ns.CreateAnnalsJournal({}),noop,noop))
+            check(ns.CreateLedgerMap(m,ns.CreateLedgerJournal({}),noop,noop))
+            check(ns.CreateLoreMap(m,ns.CreateLoreJournal({}),function() return nil,nil,101 end,noop,noop))
+            local map=ns.CreateTreasureMap(m,ns.CreateTreasureJournal({}),{mapID=101},noop)
+            for _,fit in ipairs({.65,1}) do
+                map:SetFitScale(fit);map:Render();check(map)
+            end
+        ''')
+
     def test_scrollable_index_and_current_map_toggle(self):
         self.lua.execute('''
             assert(j.state.all and not m.scope.afbSelected and m.scope:GetText()=='Current map')
@@ -329,8 +372,8 @@ class AtlasUITests(unittest.TestCase):
             m.iconSize.scripts.OnValueChanged(m.iconSize,6)
             assert(j.state.iconSize==6 and m.map.pins[1]:GetWidth()==10)
             assert(c.entries.borderlessPins and m.map.pins[1].icon.texture==A.category.cave.icon)
-            assert(m.autoEntrances.point[3]==-91 and m.automaticMapping.point[3]==-119)
-            assert(m.layerMenu.parent==m.map and m.layerMenu.point[1]=="TOPLEFT" and m.layerMenu.point[4]==8 and m.layerMenu.point[5]==-8 and m.cleanPoints.point[2]==754 and m.cleanPoints.point[3]==-60 and m.current==nil and m.zone.point[3]==-174)
+            assert(m.layerMenu.parent==m.map and m.layerMenu.point[1]=="TOPLEFT" and m.layerMenu.point[4]==8 and m.layerMenu.point[5]==-8)
+            assert(m.cleanPoints.point[2]==754 and m.cleanPoints.point[3]==-60 and m.current==nil)
             m.layerPanel.IsMouseOver=function() return true end
             m.layerPanel.scripts.OnEvent(m.layerPanel,'GLOBAL_MOUSE_DOWN')
             assert(m.layerPanel:IsShown(),'Clicks inside must keep layer choices open')
@@ -342,6 +385,41 @@ class AtlasUITests(unittest.TestCase):
             m.layerPanel.scripts.OnEvent(m.layerPanel,'GLOBAL_MOUSE_DOWN')
             assert(not m.layerPanel:IsShown(),'Outside clicks dismiss the layer menu')
 
+        ''')
+
+    def test_subzone_dropdown_keeps_choices_open_and_closes_on_navigation(self):
+        self.lua.execute('''
+            local button,panel=m.subzoneMenu,m.subzoneControls
+            assert(button:GetText()=='Sub-zones' and button.arrow and not panel:IsShown())
+            assert(button.point[3]==m.zone.point[3] and m.zone.point[2]+m.zone:GetWidth()<button.point[2])
+            assert(button.point[2]+button:GetWidth()==922 and panel:GetWidth()==button:GetWidth())
+            assert(m.autoEntrances.point[3]==m.automaticMapping.point[3])
+            assert(m.autoEntrances.point[2]==m.zone.point[2] and m.automaticMapping.point[2]==button.point[2])
+            assert(m.automaticMapping.point[3]-m.automaticMapping:GetHeight()>button.point[3])
+            click(button)
+            assert(panel:IsVisible() and panel:IsMouseEnabled() and panel:GetFrameLevel()>m.notesOverlay:GetFrameLevel())
+            assert(panel.point[2]==button and panel.point[3]=='BOTTOMLEFT')
+            local bottom=0
+            for _,control in ipairs({m.subzones,m.subzonePoints,m.subzoneLabels,m.hideZoneAreas,m.labelSize}) do
+                assert(control.parent==panel and control:IsVisible() and -control.point[3]>bottom)
+                bottom=-control.point[3]+control:GetHeight()
+                assert(bottom<panel:GetHeight())
+            end
+            local shading,labels=j.state.showSubzones,j.state.showSubzoneLabels
+            m.subzoneLabels:SetChecked(not labels);click(m.subzoneLabels)
+            m.labelSize.scripts.OnValueChanged(m.labelSize,12)
+            assert(panel:IsShown() and j.state.showSubzoneLabels~=labels and j.state.subzoneLabelSize==12)
+            assert(j.state.showSubzones==shading and not j.state.showSubzonePoints)
+            panel.IsMouseOver=function() return true end
+            panel.scripts.OnEvent(panel,'GLOBAL_MOUSE_DOWN');assert(panel:IsShown())
+            panel.IsMouseOver=function() return false end
+            panel.scripts.OnEvent(panel,'GLOBAL_MOUSE_DOWN');assert(not panel:IsShown())
+            click(button);assert(m.subzoneLabels:GetChecked()~=labels and m.labelSize:GetValue()==12)
+            click(button);assert(not panel:IsShown())
+            click(m.layerMenu);click(button);assert(panel:IsShown() and not m.layerPanel:IsShown())
+            click(m.layerMenu);assert(m.layerPanel:IsShown() and not panel:IsShown())
+            click(button);shell:ShowSection('test');shell:ShowSection('atlas')
+            assert(button:IsVisible() and not panel:IsShown())
         ''')
 
     def test_native_shell_size_state_and_page_owned_lifetime(self):
@@ -535,7 +613,7 @@ class AtlasUITests(unittest.TestCase):
             local oldScale=math.min(578/1000,302/668)
             assert(math.abs(m.map:GetWidth()-1000*oldScale*1.25*0.99)<0.001)
             assert(math.abs(m.map:GetHeight()-668*oldScale*1.25*0.99)<0.001)
-            assert(m.map:GetWidth()<=578 and 205+m.map:GetHeight()<591)
+            assert(m.map:GetWidth()<=578 and -m.map.point[5]+m.map:GetHeight()+8<-m.notesOverlay.point[3])
             assert(shell:GetFrame():GetWidth()==960 and shell:GetFrame():GetHeight()==740)
             local id=j:Save(fixture());c:Select(id)
             local pin=m.map.pins[1];assert(pin:IsShown() and not pin.selectedMark and pin:GetWidth()==24)
@@ -784,6 +862,112 @@ class AtlasUITests(unittest.TestCase):
             assert(j.state.mapID==102 and #j:List('',nil,true)==before)
         ''')
 
+    def test_details_tabs_preserve_scroll_links_and_itinerary_actions(self):
+        self.lua.execute('''
+            local tabs,actions=m.detailButtons,m.detailActions
+            local function has(value) return m.details.text:GetText():find(value,1,true) end
+            assert(tabs.notes.afbSelected and has('Select a discovery'))
+            assert(not tabs.access.enabled and not tabs.route.enabled and not tabs.connections.enabled and not tabs.linked.enabled)
+            local place=assert(j:Save(fixture('Ford')))
+            local r=fixture('Coastal trail','route')
+            r.provenance={kind='reported',source='A traveller'};r.explored=true
+            r.notes=string.rep('A long route note ',100);r.access=string.rep('Approach by water ',80);r.interiorMapID=201
+            r.related={place};r.references={{section='gathering',key='herb:synthetic herb',name='Synthetic herb'}}
+            r.stops={{recordID=place,name='Ford'},{name='Hill',mapID=102,zone='Synthetic hills',x=300,y=400}}
+            local id=assert(j:Save(r))
+            assert(j:Save({name='Coastal expedition',related={id}},nil,true))
+            c:Select(id)
+            assert(has('Coastal trail') and has('Route / Passage') and has('Synthetic coast / Synthetic hollow'))
+            assert(has('25.0, 75.0') and has('reported (A traveller)') and has('Explored') and has('Created') and has('Updated'))
+            assert(has('A long route note') and not has('Approach by water'))
+            m.details:SetVerticalScroll(100);click(tabs.access)
+            assert(tabs.access.afbSelected and not tabs.notes.afbSelected and m.details:GetVerticalScroll()==0)
+            assert(has('Approach by water') and has('Synthetic chamber') and has('201') and not has('A long route note'))
+            m.details:SetVerticalScroll(55);click(tabs.notes);assert(m.details:GetVerticalScroll()==100)
+            click(tabs.access);assert(m.details:GetVerticalScroll()==55)
+            click(tabs.route)
+            assert(has('From Ford to Hill') and has('1. Ford') and has('2. Hill') and has('another map / unresolved'))
+            assert(actions.route:IsVisible() and not actions.linked:IsVisible() and not actions.connections:IsVisible())
+            click(actions.route);assert(c.activePage==c.pages.stops and c.pages.stops.id==id)
+            click(c.pages.stops.back);assert(tabs.route.afbSelected)
+            click(tabs.connections);assert(has('Ford') and has('Synthetic herb') and not has('Coastal expedition'))
+            click(actions.connections);assert(c.activePage==c.pages.picker and c.pages.picker.config.title:find('Atlas connections'))
+            click(c.pages.picker.back);assert(tabs.connections.afbSelected)
+            click(tabs.linked);assert(has('Coastal expedition') and not has('Synthetic herb'))
+            click(actions.linked);assert(c.pages.picker.rows[1].data.checked)
+            click(c.pages.picker.rows[1].secondary);click(c.pages.picker.back)
+            assert(tabs.linked.afbSelected and not has('Coastal expedition') and #j:Associated(id)==0)
+            source.entries={};j:Delete(place)
+            click(tabs.connections);assert(has('(missing)') and has('Synthetic herb (unavailable)'))
+            click(tabs.route);assert(has('Ford (missing)'))
+            c:Select(assert(j:Save({name='New camp',category='camp'})))
+            assert(tabs.notes.afbSelected and has('Unpositioned') and m.details:GetVerticalScroll()==0)
+            assert(not tabs.route.enabled and not actions.route:IsShown())
+            tabs.route.scripts.OnClick(tabs.route);assert(tabs.notes.afbSelected)
+            tabs.route.scripts.OnEnter(tabs.route);assert(GameTooltip.lines[1].text:find('Route / Passage'))
+        ''')
+
+    def test_map_first_geometry_reversal_zoom_and_placement_from_full_reader(self):
+        self.lua.execute('''
+            local map,button=m.map,m.map.expandButton
+            local function tick(dt) m.mapArea.scripts.OnUpdate(m.mapArea,dt) end
+            local function reader() click(m.expand);m.notesOverlay.scripts.OnUpdate(m.notesOverlay,.18) end
+            local function near(a,b) assert(math.abs(a-b)<.001) end
+            local w,h=map:GetWidth(),map:GetHeight()
+            local function full()
+                assert(button.afbSelected and map.expanded and map:GetScale()==1)
+                assert(map.point[4]==632 and map.point[5]==-185 and map:GetWidth()==w and map:GetHeight()==h)
+                assert(m.notesOverlay.point[2]==342 and m.notesOverlay.point[3]==-572)
+                assert(m.notesOverlay:GetWidth()==580 and m.notesOverlay:GetHeight()==129)
+                assert(m.details:GetWidth()==555 and m.details:GetHeight()==96 and m.details.point[3]==-33)
+                assert(map.levelsText.point[2]==button and map.observationText.points[2][2]==map.levelsText)
+            end
+            full()
+            button.scripts.OnEnter(button);assert(GameTooltip:GetText()=='Minimise map')
+            local id=assert(j:Save(fixture('Marker')));c:Select(id);click(m.detailButtons.access)
+            map:ZoomBy(2);local zoom,x,y=map.zoom,map.panX,map.panY
+            click(button);tick(.08)
+            assert(map:GetScale()<1 and map:GetScale()>.65 and m.details:GetHeight()>96 and m.details:GetHeight()<226)
+            near(map.point[5]*map:GetScale(),-185)
+            assert((map:GetHeight()+4-map.point[5])*map:GetScale()<-m.notesOverlay.point[3]-4)
+            near(map:GetScale()*button:GetScale(),1)
+            click(button);tick(.24);full()
+            click(button);tick(.24)
+            assert(not button.afbSelected and not map.expanded and not m.mapArea.scripts.OnUpdate)
+            near(map:GetWidth(),w*.65);near(map:GetHeight(),h*.65);near(map.panX,x*.65);near(map.panY,y*.65)
+            assert(map.zoom==zoom and map.displayedMapID==101 and map.pins[1].selected)
+            assert(map.point[5]==-185 and m.side.point[3]==map.point[5] and map.levelsText.point[2]==m.side and m.side:IsVisible())
+            assert(m.zone.point[3]==-143 and m.subzoneMenu:IsVisible() and m.layerMenu:IsVisible())
+            assert(m.notesOverlay.point[3]==-442 and m.details:GetHeight()==226 and m.detailButtons.access.afbSelected)
+            reader();assert(m.details:GetHeight()==483 and not m.mapArea:IsShown() and m.zone:IsVisible())
+            click(m.subzoneMenu);assert(m.subzoneControls:IsVisible());click(m.subzoneMenu)
+            reader();assert(m.details:GetHeight()==226 and m.mapArea:IsShown())
+            click(button);tick(.24);full();near(map.panX,x);near(map.panY,y)
+            assert(map.zoom==zoom and m.detailButtons.access.afbSelected)
+            reader();click(m.position);m.notesOverlay.scripts.OnUpdate(m.notesOverlay,.18)
+            assert(map.placing and map:IsVisible() and not m.notesExpanded and m.details:GetHeight()==96)
+            click(m.position);assert(not map.placing and j:Get(id).x==2500)
+            click(button);tick(.04);shell:ShowSection('test')
+            assert(not m.mapArea.scripts.OnUpdate and not m.notesOverlay.scripts.OnUpdate)
+            shell:ShowSection('atlas')
+            near(map:GetWidth(),w*.65);assert(map.displayedMapID==101 and map.zoom==zoom)
+            C_Map.GetMapArtLayers=function() end;map:Invalidate();c:Refresh()
+            assert(map.empty:IsShown() and map.empty:GetWidth()<=map:GetWidth())
+            click(m.detailButtons.notes);assert(m.details.text:GetText():find('Map unavailable',1,true))
+        ''')
+
+    def test_long_index_titles_scroll_and_reset_without_losing_the_tooltip(self):
+        self.lua.execute('''
+            local name=string.rep('Long discovery ',6)
+            c:Select(assert(j:Save(fixture(name))))
+            local row=m.rows[1];local view=row.nameViewport
+            assert(row.name.textColor[2]==.82 and row.zone.textColor[2]==1 and row.highlightTexture and row.divider)
+            row.scripts.OnEnter(row);view.scripts.OnUpdate(view,1.2)
+            assert(view:GetHorizontalScroll()>0 and GameTooltip:GetText()==name)
+            row.scripts.OnLeave(row)
+            assert(view:GetHorizontalScroll()==0 and not view.scripts.OnUpdate and not GameTooltip:IsShown())
+        ''')
+
     def test_footer_expansion_reversal_and_scroll_clamping(self):
         self.lua.execute("""
             m.details.text:SetText(string.rep('Long field note\\n',100))
@@ -791,16 +975,16 @@ class AtlasUITests(unittest.TestCase):
             local contentHeight=m.detailBody:GetHeight()
             m.details:SetVerticalScroll(math.max(0,contentHeight-m.details:GetHeight()))
             c:Expand();m.notesOverlay.scripts.OnUpdate(m.notesOverlay,0.09)
-            assert(m.details:GetHeight()>80 and m.details:GetHeight()<463)
+            assert(m.details:GetHeight()>96 and m.details:GetHeight()<483)
             c:Expand();m.notesOverlay.scripts.OnUpdate(m.notesOverlay,0.18)
-            assert(not m.notesExpanded and m.details:GetHeight()==80)
+            assert(not m.notesExpanded and m.details:GetHeight()==96)
             c:Expand();m.notesOverlay.scripts.OnUpdate(m.notesOverlay,0.18)
-            assert(m.notesExpanded and m.details:GetHeight()==463)
-            assert(m.details:GetVerticalScroll()<=math.max(0,m.detailBody:GetHeight()-463))
+            assert(m.notesExpanded and m.details:GetHeight()==483)
+            assert(m.details:GetVerticalScroll()<=math.max(0,m.detailBody:GetHeight()-483))
             m.details.text:SetText('Short note');c:SizeDetails()
             assert(m.details:GetVerticalScroll()==0)
             c:Expand();m.notesOverlay.scripts.OnUpdate(m.notesOverlay,0.18)
-            assert(m.details:GetHeight()==80 and m.details:GetVerticalScroll()==0)
+            assert(m.details:GetHeight()==96 and m.details:GetVerticalScroll()==0)
         """)
 
     def test_selected_zone_range_excludes_critters_and_unobserved_levels(self):
@@ -836,6 +1020,115 @@ class AtlasUITests(unittest.TestCase):
             assert(m.map.levelsText:GetText()==prefix..'10–24')
             best.entries[1]=nil;best.entries[2].levelMin=20;c:Refresh()
             assert(m.map.levelsText:GetText()==prefix..'20')
+        """)
+
+    def test_minimised_map_shows_level_distribution_and_links_in_right_panel(self):
+        self.lua.execute("""
+            local map=m.map
+            local best={entries={}}
+            function best:GetCreatureName(id) return self.entries[id].name end
+            local function add(id,name,level,zone)
+                zone=zone or 'Synthetic coast'
+                best.entries[id]={name=name,personalEncountered=true,category='Beast',locations={[zone]=true},
+                    levelsByZone={[zone]={[level]=true}}}
+            end
+            add(1,'Stonelash Scorpid',54)
+            add(2,'Twilight Overlord',61);add(3,'Twilight Scout',61)
+            for level=55,60 do
+                for i=1,level==57 and 11 or 3 do add(level*100+i,'Pack '..i,level) end
+            end
+            add(4,'Hawk',33,'Synthetic hills')
+            local adapter=ns.CreateAtlasReferences(best,nil,shell)
+            map.observedLevelRange=function(...) return adapter:ObservedLevelRange(...) end
+            local opened
+            function refs:OpenLevelCreature(chart,item) opened={chart.mapID,item.id};return true end
+            local function resize()
+                click(map.expandButton);m.mapArea.scripts.OnUpdate(m.mapArea,.24)
+            end
+            local hover=map.levelHover
+            assert(map.expanded and not map.inlineLevels)
+            hover.scripts.OnEnter(hover);local popup=hover.chart
+            assert(popup:IsVisible())
+            resize()
+            local panel,scroll=map.inlineLevels,m.infoScroll
+            assert(not hover:IsShown() and not popup:IsShown() and not popup.data)
+            hover.scripts.OnEnter(hover);assert(not popup:IsShown())
+            assert(scroll.parent==m.side and panel.parent==m.infoBody and panel:IsVisible() and not panel.clamped)
+            assert(scroll:GetWidth()+scroll.ScrollBar:GetWidth()<=m.side:GetWidth())
+            assert(scroll:GetHeight()+map.levelsText:GetStringHeight()+10<=m.side:GetHeight())
+            assert(m.detailButtons.notes.afbSelected and m.details:GetHeight()==226)
+            assert(map.levelsText:GetText():find('54–61',1,true) and panel.title:GetText()=='Bestiary entries by level')
+            local plot=panel.plot
+            assert(plot:IsVisible() and plot.peak:GetText()=='11' and #plot.bars==8)
+            for i=1,8 do
+                assert(plot.ticks[i]:IsVisible() and plot.ticks[i]:GetText()==tostring(53+i))
+                local bar=plot.bars[i]
+                assert(bar.point[4]+bar:GetWidth()/2<=panel:GetWidth() and bar:GetHeight()<=plot:GetHeight())
+            end
+            assert(panel:GetHeight()<=scroll:GetHeight(),'The eight-level summary should fit before scrolling')
+            assert(panel.low:GetText():find('Stonelash Scorpid',1,true))
+            assert(panel.high:GetText():find('Twilight Overlord|h|r (+1 more)',1,true))
+            assert(map.observationText.parent==m.infoBody and map.observationText.point[2]==panel)
+            assert(m.weatherHover.parent==m.infoBody and m.milestoneNotice.parent==m.infoBody)
+            panel.scripts.OnHyperlinkClick(panel,'afblevel:1',nil,'LeftButton')
+            assert(opened[1]==101 and opened[2]==1 and panel:IsShown())
+            local bar=plot.bars[4]
+            bar.scripts.OnEnter(bar);bar.scripts.OnUpdate(bar,.04);bar.scripts.OnLeave(bar)
+            assert(not panel.list:IsShown() and not bar.scripts.OnUpdate)
+            bar.scripts.OnEnter(bar);bar.scripts.OnUpdate(bar,.12)
+            assert(panel.selected==bar and panel.list:IsVisible() and panel.list.names:GetText():find('Pack 11',1,true))
+            assert(scroll.ScrollBar:IsShown() and m.infoBody:GetHeight()>=panel:GetHeight()+map.observationText:GetStringHeight())
+            panel.list.scripts.OnHyperlinkEnter(panel.list,'afblevel:5701')
+            assert(GameTooltip:IsOwned(panel) and GameTooltip:IsShown())
+            scroll.scripts.OnMouseWheel(scroll,-1)
+            assert(scroll:GetVerticalScroll()>0 and not GameTooltip:IsShown())
+            panel.list.scripts.OnHyperlinkClick(panel.list,'afblevel:5701',nil,'LeftButton')
+            assert(opened[1]==101 and opened[2]==5701)
+            m.side.IsMouseOver=function() return true end;panel.scripts.OnUpdate(panel,.3)
+            assert(panel.list:IsShown())
+            add(5,'Another encounter',57);eventJournal.zoneLevelRevision=1;m.scripts.OnUpdate(m,.01)
+            assert(plot.peak:GetText()=='12' and panel.list.names:GetText():find('Another encounter'))
+            assert(scroll:GetVerticalScroll()>0)
+            m.side.IsMouseOver=function() return false end;panel.scripts.OnUpdate(panel,.2)
+            assert(not panel.list:IsShown() and panel:IsVisible() and not panel.scripts.OnUpdate)
+            assert(scroll:GetVerticalScroll()==0 and plot:IsVisible() and panel.high:IsVisible())
+            c:SetZone(102,'Synthetic hills')
+            assert(panel.low:GetText():find('Hawk') and plot.ticks[1]:GetText()=='33' and not plot.bars[2]:IsShown())
+            c:SetZone(100,'Synthetic continent')
+            assert(not plot:IsShown() and not panel.low:IsShown() and panel.title:GetText():find('No creature'))
+            assert(not panel.data and not panel.selected and not panel.list:IsShown())
+            c:SetZone(101,'Synthetic coast')
+            resize()
+            assert(hover:IsVisible() and not popup:IsShown() and not panel:IsVisible() and not panel.data)
+            assert(map.observationText.parent==m.mapControls and m.weatherHover.parent==m.mapControls)
+            hover.scripts.OnEnter(hover);assert(hover.chart==popup and popup:IsVisible() and popup.plot.peak:GetText()=='12')
+            resize();assert(panel==map.inlineLevels and panel:IsVisible() and not popup:IsShown())
+        """)
+
+    def test_minimised_level_chart_groups_wide_ranges_and_keeps_weather_accessible(self):
+        self.lua.execute("""
+            local map=m.map
+            local data={mapID=101,zone='Synthetic coast',counts={},members={},byID={}}
+            for _,level in ipairs({1,2,3,1000}) do
+                data.counts[level]=1;data.members[level]={level}
+                data.byID[level]={name='Creature '..level,id=level,level=level,count=1}
+            end
+            data.lowest=data.byID[1];data.highest=data.byID[1000]
+            map.observedLevelRange=function(_,details) return 1,1000,details and data or nil end
+            function j:WeatherText() return string.rep('Heavy rain, light snow, moderate sandstorm. ',12) end
+            click(map.expandButton);m.mapArea.scripts.OnUpdate(m.mapArea,.24)
+            local panel=map.inlineLevels;local bars=panel.plot.bars
+            assert(#bars<=33 and bars[1]:GetWidth()>=2 and bars[#bars]:IsVisible())
+            assert(panel.plot.ticks[#bars]:GetText()=='1000')
+            assert(map.observationText:GetText():find('moderate sandstorm') and m.infoScroll.ScrollBar:IsShown())
+            m.weatherHover.scripts.OnEnter(m.weatherHover)
+            assert(GameTooltip:IsOwned(m.weatherHover) and GameTooltip:IsShown())
+            m.weatherHover.scripts.OnLeave(m.weatherHover)
+            bars[1].scripts.OnEnter(bars[1]);bars[1].scripts.OnUpdate(bars[1],.12)
+            for level=1,3 do assert(panel.list.names:GetText():find(level..'|r   ',1,true)) end
+            assert(not map.levelHover.chart)
+            click(map.expandButton);m.mapArea.scripts.OnUpdate(m.mapArea,.24)
+            assert(not panel.scripts.OnUpdate and not panel.list:IsShown())
         """)
 
     def test_level_hover_distributions_and_extremes(self):

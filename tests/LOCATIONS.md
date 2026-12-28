@@ -315,10 +315,13 @@ samples directly and performs no interpolation or diagnostic comparisons.
 7. `/reload`, switch account/character tracking, and backup/export/import/restore.
    Verify locations persist in the chosen scope and through backups. Restore an
    old backup with no locations and open Locations manually. Check that the
-   empty map explains targeting, range, combat and zone borders. With no map,
-   the map border, expand arrow, sword, coordinates and brightness should be
-   hidden. Record a location and
-   check that the guidance disappears and the controls return.
+   heading and guide are centred together across the full panel and explain
+   targeting, range, combat and zone borders. The book artwork should run
+   uninterrupted behind the text. Check for any seam at the former map edge.
+   The map controls, zone list, status and legend should all be hidden.
+   Record a location and check that the guidance disappears and the controls
+   return. If terrain is unavailable for a known zone, check that its message
+   leaves the artwork visible and you can still select another zone.
 8. Check that the sword floats over the terrain without a background or border.
    It starts grey with observations in cyan. Click it to see violet kill
    positions and a soft oval gold glow along the blade from top left to bottom right. Switch tabs

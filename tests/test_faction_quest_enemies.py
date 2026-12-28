@@ -46,8 +46,9 @@ class FactionQuestEnemies(unittest.TestCase):
             assert(not journal:IsFactionAffiliated(263071) and #journal:List()==1)
         """)
 
-    def test_bathrans_haunt_enemies_are_listed_with_horde_affiliation(self):
-        for npc_id, name in ((3732, 'Forsaken Seeker'), (3733, 'Forsaken Herbalist'), (3734, 'Forsaken Thug')):
+    def test_field_enemies_are_listed_with_horde_affiliation(self):
+        for npc_id, name in ((3732, 'Forsaken Seeker'), (3733, 'Forsaken Herbalist'), (3734, 'Forsaken Thug'),
+                             (276415, 'Windshaper Guardian'), (276416, 'Windshaper Elementalist')):
             for faction in (None, 'Horde'):
                 with self.subTest(npc_id=npc_id, faction=faction):
                     lua = quest_client()
@@ -56,7 +57,7 @@ class FactionQuestEnemies(unittest.TestCase):
                     lua.globals().faction = faction
                     lua.execute("""
                         related=false
-                        units.target.guid='Creature-0-1-2-3-'..npcID..'-forsaken'
+                        units.target.guid='Creature-0-1-2-3-'..npcID..'-enemy'
                         units.target.name=npcName
                         fire('PLAYER_TARGET_CHANGED')
                         local entry=assert(journal.entries[npcID])
@@ -64,6 +65,42 @@ class FactionQuestEnemies(unittest.TestCase):
                         local rows=journal:List(nil,npcName)
                         assert(#rows==1 and rows[1].id==npcID)
                     """)
+
+    def test_zephras_windshaper_discovery_and_kill_during_interaction_quest(self):
+        lua = quest_client()
+        lua.execute("""
+            zone='Zephras Isle'
+            units.mouseover=mob(10)
+            units.mouseover.guid='Creature-0-1-2991-3-276416-wind'
+            units.mouseover.name='Windshaper Elementalist'
+            lines[1].leftText=units.mouseover.name
+            lines[3].leftText='Catching Wind'
+            lines[4].leftText='Gather Data on Elemental Currents: 2/6'
+            objectives={{type='object',finished=false,text=lines[4].leftText}}
+            fire('UPDATE_MOUSEOVER_UNIT')
+            local e=assert(journal.entries[276416])
+            assert(e.levelMin==10 and not e.factionQuestObjective and points()==0)
+            units.target=units.mouseover;units.mouseover=nil
+            units.target.combat=true;fire('PLAYER_TARGET_CHANGED')
+            units.target.attackable=false;finishKill()
+            fire('ADDON_LOADED','AzerothFieldbook')
+            assert(journal.entries[276416].kills==1 and points()==1 and journal:GetTotals()==1)
+            assert(#journal:List(nil,'Windshaper Elementalist')==1)
+        """)
+
+    def test_zephras_exception_is_limited_to_attackable_enemy_ids(self):
+        lua = quest_client()
+        lua.execute("""
+            zone='Zephras Isle';related=false
+            units.target.name='Windshaper Guardian'
+            fire('PLAYER_TARGET_CHANGED')
+            assert(not journal.entries[42], 'the name and zone alone must not qualify')
+            units.target.guid='Creature-0-1-2991-3-276415-guardian'
+            units.target.attackable=false;fire('PLAYER_TARGET_CHANGED')
+            assert(not journal.entries[276415])
+            units.target.attackable=true;civilian=true;fire('PLAYER_TARGET_CHANGED')
+            assert(not journal.entries[276415])
+        """)
 
     def test_saved_bathrans_haunt_page_keeps_its_kills_and_faction_crest(self):
         lua = quest_client()

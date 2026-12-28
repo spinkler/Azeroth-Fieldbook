@@ -163,7 +163,8 @@ class ShareFooterTests(unittest.TestCase):
                     for i=1,3 do
                         shell:ShowSection('other');shell:ShowSection(section)
                         checkFooter({button})
-                        assert(m.map.point==mapPoint and m.map.point[5]==-205)
+                        for index,value in ipairs(mapPoint) do assert(m.map.point[index]==value) end
+                        assert(m.map.point[5]==(section=='atlas' and -185 or -148))
                         assert(m.map:GetWidth()==mapWidth and m.map:GetHeight()==mapHeight)
                         assert(shell:GetFrame():GetWidth()==rootWidth and shell:GetFrame():GetHeight()==rootHeight)
                     end
@@ -198,7 +199,7 @@ class ShareFooterTests(unittest.TestCase):
             m.deleteForm.confirm.scripts.OnClick(m.deleteForm.confirm);assert(not j.entries[43])
         ''')
 
-    def test_lore_export_import_and_capture_remain_available_from_both_views(self):
+    def test_lore_export_import_and_capture_remain_available_across_tabs(self):
         lua = new_lore_ui()
         for name in ('LoreReports.lua', 'LoreReportUI.lua'):
             lua.execute((ROOT / name).read_text(encoding='utf-8'), 'AzerothFieldbook', lua.globals().ns)
@@ -210,10 +211,12 @@ class ShareFooterTests(unittest.TestCase):
             assert(c.reportUI.mode=='import' and c.reportUI.panel:IsShown())
             c.reportUI:Close()
             local e=writing();c:Select(e.id)
-            for _,view in ipairs({'entry','location'}) do
-                c:SetView(view);checkFooter(m.shareButton);assert(m.shareButton:IsShown())
+            assert(m.reader:GetHeight()==517 and not m.mapArea:IsShown())
+            for _,key in ipairs({'sources','overview','locations','related'}) do
+                click(m.detailButtons[key]);checkFooter(m.shareButton);assert(m.shareButton:IsShown())
                 choose(openMenu(m.shareButton),'Export report')
                 assert(c.reportUI.mode=='export' and c.reportUI.id==e.id)
+                assert(c.reportUI.panel:GetFrameLevel()>m.notesOverlay:GetFrameLevel())
                 assert(not c.reportUI.panel.checks.notes:GetChecked())
                 c.reportUI:Close()
             end
@@ -222,7 +225,7 @@ class ShareFooterTests(unittest.TestCase):
             choose(openMenu(m.new),'Capture / retry current text');assert(captures==1)
         ''')
 
-    def test_ledger_scroll_clamps_to_shorter_viewport_and_reaches_last_contact(self):
+    def test_ledger_scroll_clamps_to_directory_and_reaches_last_contact(self):
         lua = new_ledger(ui=True)
         lua.execute('''
             for i=1,30 do visit(100+i);now=now+1 end
@@ -233,7 +236,7 @@ class ShareFooterTests(unittest.TestCase):
             assert(m.manual.point[3]==-638 and m.reports.point[3]==-672)
             local found=false
             for _,row in ipairs(m.rows) do if row.id==c.rows[#c.rows].contact.id then found=true end end
-            assert(found,'last contact is unreachable after shortening the list')
+            assert(found,'last contact is unreachable at the end of the directory')
         ''')
 
 

@@ -3,6 +3,12 @@ local function textFont(base) return ns.TextSize and ns.TextSize:Font(base) or b
 local A,U,R=ns.Angling,ns.AtlasUI,ns.AnglingReports
 local ROW_HEIGHT,LIST_HEIGHT=38,440
 local VISIBLE_ROWS=math.ceil(LIST_HEIGHT/ROW_HEIGHT)+1
+local VIEWS={{"waters","Waters",76},{"pools","Pool Types",96},{"catches","Catches",76}}
+local TABS={{"sources","Sources / spots",171},{"catches","Catches",126},{"notes","Notes",118},{"favourite","Favourite",137}}
+local function entryType(e)
+    if e.kind=="spot" then return e.hover and "Pool zone sighting" or e.poolID and "Pool sighting" or "Remembered spot" end
+    return e.kind=="item" and "Catch" or e.kind=="pool" and "Pool type" or "Fishing waters"
+end
 local function dateLabel(stamp) return U.Date(stamp) end
 local function currentMapID() return A.Read(C_Map and C_Map.GetBestMapForUnit,"player") end
 local function itemIcon(e)
@@ -35,35 +41,26 @@ function ns.CreateAnglingBook(journal,tracking,shell)
     local c={journal=journal,tracking=tracking,shell=shell,panels={}}
     local state=journal.state
     state.view=(state.view=="pools" or state.view=="catches") and state.view or "waters"
-    function c:LayoutDetails(progress)
+    function c:LayoutMapControls(expanded)
         local m=self.main
-        m.notesProgress=progress
-        m.notesOverlay:ClearAllPoints();m.notesOverlay:SetPoint("TOPLEFT",342,-588+414*progress)
-        m.notesOverlay:SetHeight(113+414*progress)
-        m.details:SetHeight(61+414*progress)
-        m.detailBody:SetHeight(math.max(m.details:GetHeight(),m.detailHeight or 0))
-        m.details:UpdateScrollChildRect();m.details:RefreshScrollBar()
-        m.notesOverlay:EnableMouse(progress>0)
-    end
-    function c:Expand()
-        local m=self.main
-        m.notesExpanded=not m.notesExpanded
-        m.expand:SetSelected(m.notesExpanded)
-        local from=m.notesProgress or 0
-        local target=m.notesExpanded and 1 or 0
-        for row,stroke in ipairs(m.notesArrow) do
-            stroke:ClearAllPoints();stroke:SetPoint("CENTER",0,m.notesExpanded and 3-row or row-3)
+        m.session:SetShown(not expanded);m.wideSession:SetShown(expanded)
+        m.catchZoneMenu:Hide()
+        m.catchZoneMenu:ClearAllPoints()
+        if expanded then m.catchZoneMenu:SetPoint("TOPLEFT",m.catchZone,"BOTTOMLEFT")
+        else m.catchZoneMenu:SetPoint("TOPRIGHT",m.catchZone,"BOTTOMRIGHT") end
+        for _,button in ipairs({m.zone,m.catchZone}) do
+            button:ClearAllPoints()
+            if expanded then button:SetPoint("TOPLEFT",m.wide,"TOPLEFT",0,28);button:SetWidth(256)
+            else button:SetPoint("TOPLEFT",m.side,"TOPLEFT",0,-22);button:SetWidth(190) end
         end
-        local elapsed=0
-        m.notesOverlay:SetScript("OnUpdate",function(frame,delta)
-            elapsed=math.min(0.18,elapsed+delta)
-            local t=elapsed/0.18;local eased=1-(1-t)^3
-            c:LayoutDetails(from+(target-from)*eased)
-            if t>=1 then
-                frame:SetScript("OnUpdate",nil)
-                m.details:SetVerticalScroll(math.min(m.details:GetVerticalScroll(),math.max(0,m.detailBody:GetHeight()-m.details:GetHeight())))
-            end
-        end)
+        m.currentZone:ClearAllPoints()
+        if expanded then m.currentZone:SetPoint("LEFT",m.catchZone,"RIGHT",8,0);m.currentZone:SetWidth(132)
+        else m.currentZone:SetPoint("TOPLEFT",m.catchZone,"BOTTOMLEFT",0,-6);m.currentZone:SetWidth(190) end
+        for i,button in ipairs({m.assign,m.open,m.clear}) do
+            button:ClearAllPoints()
+            if expanded then button:SetPoint("TOPLEFT",m.wide,"TOPLEFT",(i-1)*196,0);button:SetWidth(188)
+            else button:SetPoint("TOPLEFT",m.side,"TOPLEFT",0,-130-(i-1)*31);button:SetWidth(190) end
+        end
     end
     function c:State() return journal:View(state.view) end
     function c:SelectedEntry()
@@ -100,11 +97,22 @@ function ns.CreateAnglingBook(journal,tracking,shell)
         return p
     end
     function c:SetView(view)
-        local previous=self:State();previous.detailScroll=self.main.details:GetVerticalScroll()
+        if state.view==view then return end
+        local m=self.main
+        self:State().detailScroll=m.details:GetVerticalScroll()
         state.view=view;self:ClosePanel()
         local s=self:State();if not s.mapID then local p=A.Location(A.CurrentLocation());s.mapID,s.mapZone=p.mapID,p.zone end
-        self.rendering=true;self.main.search:SetText(self:State().query);self.rendering=false
-        self:Refresh(true);self.main.details:SetVerticalScroll(self:State().detailScroll or 0)
+        self.rendering=true;m.search:SetText(s.query);self.rendering=false
+        self:Refresh(true)
+    end
+    function c:SelectTab(key)
+        local m,s=self.main,self:State()
+        local tab=m.detailButtons[key]
+        if not tab or not tab:IsEnabled() or s.detail==key then return end
+        local scroll=m.tabScroll[state.view]
+        scroll[s.detail]=m.details:GetVerticalScroll()
+        s.detail=key;s.detailScroll=scroll[key] or 0
+        self:RenderDetails(self:SelectedEntry(),true)
     end
     function c:Select(id,focus)
         local e=journal:Get(id);if not e then return end
@@ -112,7 +120,8 @@ function ns.CreateAnglingBook(journal,tracking,shell)
         if state.view~=view then self:SetView(view) end
         local s=self:State()
         if e.removed then s.status="removed" end
-        if focus then s.focusFact,s.focusItem=focus.factID,focus.itemID
+        if s.selected~=id then self.main.tabScroll[view]={} end
+        if focus then s.focusFact,s.focusItem=focus.factID,focus.itemID;s.detail="sources"
         elseif s.selected~=id then s.focusFact,s.focusItem=nil,nil end
         s.selected=id
         local place=e
@@ -133,102 +142,226 @@ function ns.CreateAnglingBook(journal,tracking,shell)
         end
         s.detailScroll=0;self.main.details:SetVerticalScroll(0);self:ClosePanel();self:Refresh(true)
     end
-    function c:Details(e)
-        if not e then return {"Your fishing journal starts with what you observe or deliberately record.",
-            "Remember a spot, record a pool sighting, or fish. Uncertain sources remain unclassified.",A.VISION} end
-        local f=self:Filters();local summary=journal:Summary(e,f)
-        local lines={}
-        if e.kind=="spot" then
-            lines[#lines+1]=e.zone..(e.subzone~="" and " / "..e.subzone or "").." • "..A.PositionLabel(e)
-            lines[#lines+1]="Last seen "..dateLabel(e.personalLast or e.last).."; current availability unknown."
-            if e.hover then lines[#lines+1]="Pool type seen on a world-object tooltip in this zone. Exact position and contents are unknown." end
-        elseif e.kind=="water" then
-            lines[#lines+1]="Fishing waters; catches do not create permanent coordinate pins."
-            local focus=journal.db.aggregates[self:State().focusFact] or journal.db.reported[self:State().focusFact]
-            local item=journal:Get(self:State().focusItem)
-            if focus and focus.waterID==e.id then
-                lines[#lines+1]="Selected source: "..A.SourceLabels[focus.source]..(focus.poolID and " / "..journal:Get(focus.poolID).name or "")..
-                    (item and " — "..item.name or "")..(journal.db.reported[focus.id] and " (Reported)" or "")
-            end
+    -- Build the same records for the visible tab and the complete plain-text
+    -- detail view. Links carry the actual record and source, never a display name.
+    function c:DetailBlocks(e,tab,summary)
+        local blocks={}
+        local function section(title,entry,focus)
+            local block={title=title,entry=entry,focus=focus,lines={}}
+            blocks[#blocks+1]=block
+            return block.lines
         end
-        if e.note~="" then lines[#lines+1]="Your notes: "..e.note end
-        local visited={[e.id]=true};local pending={}
-        for _,id in ipairs(e.mergedFrom or {}) do pending[#pending+1]=id end
-        local index=1
-        while index<=#pending do
-            local id=pending[index];index=index+1
-            if not visited[id] then
-                visited[id]=true;local old=journal.db.merged[id]
-                if old then
-                    lines[#lines+1]="Merged spot: "..old.name.." • "..A.PositionLabel(old)..(old.note~="" and "\nPreserved note: "..old.note or "")
-                    for _,ancestor in ipairs(old.mergedFrom or {}) do pending[#pending+1]=ancestor end
+        if not e then
+            local lines=section("Your fishing field notes")
+            lines[1]="Select a record in Waters, Pool Types or Catches to read your observations."
+            lines[2]="Remember a spot, record a pool sighting, or fish. Uncertain sources remain unclassified."
+            lines[3]=A.VISION
+            return blocks
+        end
+        local f=self:Filters()
+        summary=summary or journal:Summary(e,f)
+        local function totals(lines)
+            if summary.events==0 then
+                lines[#lines+1]=e.kind=="pool" and summary.reportedEvents==0 and "No catches recorded from this pool type." or "No personal catches recorded here."
+            else
+                lines[#lines+1]="Catch events: "..summary.events..(e.kind=="item" and " across this item's recorded sources" or " personal").." ("..summary.recordedEvents.." player-recorded)."
+                if e.kind~="item" then lines[#lines+1]="Recorded items: "..A.Count(summary.items).." different items." end
+            end
+            if summary.reportedEvents>0 then lines[#lines+1]="Reported catch events: "..summary.reportedEvents.." (excluded from personal totals)." end
+        end
+        if not tab or tab=="sources" then
+            local lines=section("Fishing summary")
+            if e.kind=="spot" then
+                lines[#lines+1]=e.zone..(e.subzone~="" and " / "..e.subzone or "").." • "..A.PositionLabel(e)
+                lines[#lines+1]="Last seen "..dateLabel(e.personalLast or e.last).."; current availability unknown."
+                if e.hover then lines[#lines+1]="Pool type seen on a world-object tooltip in this zone. Exact position and contents are unknown." end
+            elseif e.kind=="water" then
+                lines[#lines+1]="Fishing waters; catches do not create permanent coordinate pins."
+                local focus=journal.db.aggregates[self:State().focusFact] or journal.db.reported[self:State().focusFact]
+                local item=journal:Get(self:State().focusItem)
+                if focus and focus.waterID==e.id then
+                    lines[#lines+1]="Selected source: "..A.SourceLabels[focus.source]..(focus.poolID and " / "..journal:Get(focus.poolID).name or "")..
+                        (item and " — "..item.name or "")..(journal.db.reported[focus.id] and " (Reported)" or "")
+                end
+            end
+            totals(lines)
+            lines[#lines+1]="Requirements unknown. Success at a given skill does not establish a minimum requirement."
+            local linked={}
+            for _,row in ipairs(summary.facts) do
+                local fact=row.fact;local w=journal:Get(fact.waterID)
+                local spot=journal:Get(fact.spotID)
+                local target=spot and not spot.removed and spot or w
+                linked[target.id]=true
+                local title=w.name.." • "..A.SourceLabels[fact.source]..(fact.poolID and ": "..journal:Get(fact.poolID).name or "")
+                local focus={factID=fact.id,itemID=e.kind=="item" and e.id or nil}
+                local lines=section(title,target,focus)
+                if spot then lines[#lines+1]="Spot: "..spot.name..(spot.removed and " (removed)" or "") end
+                local provenance=row.reported and ("Reported by "..fact.origin.source.." (not authenticated)")
+                    or (fact.originUnknown and "Historical catches; original observer not recorded")
+                    or ((fact.method=="recorded" and "Player-recorded catches by " or "Catches observed by ")..fact.origin.source)
+                lines[#lines+1]=provenance
+                lines[#lines+1]="Source association: "..fact.association.." • "..fact.events.." catch events."
+                local position=fact.lastPosition
+                if e.kind=="item" then position=fact.items[e.id].lastPosition end
+                if position then lines[#lines+1]="Latest "..A.PositionLabel(position) end
+                local localItems={};for id,value in pairs(fact.items) do localItems[#localItems+1]=journal:Get(id).name.." ×"..value.quantity.." ("..value.occurrences.." events)" end
+                table.sort(localItems)
+                for _,item in ipairs(localItems) do lines[#lines+1]=item end
+                if fact.lowestSkill then
+                    lines[#lines+1]=(row.reported and "Lowest successful skill reported: " or "Lowest successful effective skill personally observed: ")..fact.lowestSkill.effective
+                end
+                if fact.lastSkill and next(fact.lastSkill) then
+                    local s=fact.lastSkill
+                    lines[#lines+1]="Latest cast skill snapshot — base: "..(s.base or "unknown")..", modifier: "..(s.modifier or "unknown")..", temporary points: "..(s.temporary or "unknown").."; equipment/lure split unknown."
+                end
+                lines[#lines+1]="First "..dateLabel(fact.first).." • Latest "..dateLabel(fact.last)
+            end
+            -- Include sightings without catches, even when other spots have
+            -- catch evidence. A spot also links back to its waters and pool.
+            for _,place in ipairs(journal:Links(e,"locations",f)) do
+                if place.id~=e.id and not linked[place.id] then
+                    local info=section(place.name,place)
+                    info[1]=entryType(place).." • "..(place.personal and "Personal" or "Reported")
+                    if place.kind=="spot" then info[2]=place.zone.." • "..A.PositionLabel(place) end
                 end
             end
         end
-        if summary.events==0 then
-            lines[#lines+1]=e.kind=="pool" and "No catches recorded from this pool type." or "No personal catches recorded here."
-        else
-            lines[#lines+1]="Catch events: "..summary.events..(e.kind=="item" and " obtained across this item's recorded sources" or " personal").." ("..summary.recordedEvents.." player-recorded)."
-            if e.kind~="item" then lines[#lines+1]="Recorded items: "..A.Count(summary.items).." different items." end
-            local items={};for id,value in pairs(summary.items) do items[#items+1]={entry=journal:Get(id),value=value} end
-            table.sort(items,function(a,b) return a.entry.name<b.entry.name end)
-            for _,item in ipairs(items) do
-                local v=item.value
-                lines[#lines+1]=(e.kind=="item" and "" or item.entry.name.." — ")..v.quantity.." items; recorded in "..v.occurrences.." of "..summary.events..
-                    string.format(" catch events (%.1f%% observed frequency).",100*v.occurrences/summary.events)
+        if not tab or tab=="catches" then
+            local lines=section("Catch summary")
+            if tab then totals(lines) end
+            if summary.events>0 then
+                lines[#lines+1]="Denominator: obtained catch events in the displayed source contexts, not casts. Multi-item events can contain several different items."
             end
-            lines[#lines+1]="Denominator: obtained catch events in the displayed source contexts, not casts. Multi-item events can contain several different items."
+            local function quantities(id,info)
+                local v=summary.items[id]
+                if v then
+                    info[#info+1]=v.quantity.." items recorded in "..v.occurrences.." of "..summary.events..
+                        string.format(" catch events (%.1f%% observed frequency).",100*v.occurrences/summary.events)
+                end
+                local reported=summary.reportedItems[id]
+                if reported then info[#info+1]="Reported: "..reported.quantity.." items in "..reported.occurrences.." catch events." end
+            end
+            if e.kind=="item" then quantities(e.id,lines) end
+            for _,item in ipairs(journal:Links(e,"items",f)) do
+                if item.id~=e.id then
+                    local info=section(item.name,item)
+                    if e.kind=="item" then info[1]="Also recorded at these sources."
+                    else quantities(item.id,info) end
+                end
+            end
+            local history,personal=0,{}
+            for _,row in ipairs(summary.facts) do
+                if not row.reported then personal[row.fact.id]=true end
+            end
+            for i=#journal.db.history,1,-1 do
+                local h=journal.db.history[i]
+                if personal[h.aggregateID] and (e.kind~="item" or h.items[e.id]~=nil) then
+                    local parts={};for id,qty in pairs(h.items) do parts[#parts+1]=journal:Get(id).name.." ×"..qty end;table.sort(parts)
+                    if history==0 then lines=section("Recent personal history (up to 200 events retained, totals persist)") end
+                    lines[#lines+1]=dateLabel(h.at).." — "..table.concat(parts,", ");history=history+1;if history>=10 then break end
+                end
+            end
         end
-        lines[#lines+1]="Requirements unknown. Success is evidence of success at that skill, not a minimum requirement."
-        for _,row in ipairs(journal:Facts(e,nil,f)) do
-            local fact=row.fact;local w=journal:Get(fact.waterID)
-            local provenance=row.reported and ("Reported by "..fact.origin.source.." (not authenticated)")
-                or (fact.originUnknown and "Historical catches; original observer not recorded")
-                or ((fact.method=="recorded" and "Player-recorded catches by " or "Catches observed by ")..fact.origin.source)
-            lines[#lines+1]="\n"..w.name.." • "..A.SourceLabels[fact.source]..(fact.poolID and ": "..journal:Get(fact.poolID).name or "")
-            lines[#lines+1]=provenance
-            lines[#lines+1]="Source association: "..fact.association.." • "..fact.events.." catch events."
-            local position=fact.lastPosition
-            if e.kind=="item" then position=fact.items[e.id].lastPosition end
-            if position then lines[#lines+1]="Latest "..A.PositionLabel(position) end
-            local localItems={};for id,value in pairs(fact.items) do localItems[#localItems+1]=journal:Get(id).name.." ×"..value.quantity.." ("..value.occurrences.." events)" end
-            table.sort(localItems)
-            for _,item in ipairs(localItems) do lines[#lines+1]=item end
-            if fact.lowestSkill then
-                lines[#lines+1]=(row.reported and "Lowest successful skill reported: " or "Lowest successful effective skill personally observed: ")..fact.lowestSkill.effective
+        if not tab or tab=="notes" then
+            local lines=section("Personal notes")
+            lines[1]=e.note~="" and e.note or "Use Edit notes to add a private note."
+            local visited={[e.id]=true};local pending={}
+            for _,id in ipairs(e.mergedFrom or {}) do pending[#pending+1]=id end
+            local index=1
+            while index<=#pending do
+                local id=pending[index];index=index+1
+                if not visited[id] then
+                    visited[id]=true;local old=journal.db.merged[id]
+                    if old then
+                        local info=section("Merged spot: "..old.name)
+                        info[1]=A.PositionLabel(old)
+                        if old.note~="" then info[2]="Preserved note: "..old.note end
+                        for _,ancestor in ipairs(old.mergedFrom or {}) do pending[#pending+1]=ancestor end
+                    end
+                end
             end
-            if fact.lastSkill and next(fact.lastSkill) then
-                local s=fact.lastSkill
-                lines[#lines+1]="Latest cast skill snapshot — base: "..(s.base or "unknown")..", modifier: "..(s.modifier or "unknown")..", temporary points: "..(s.temporary or "unknown").."; equipment/lure split unknown."
+            for _,key in ipairs(e.claims or {}) do
+                local claim=journal.db.claims[key]
+                if claim then
+                    local info=section("Reported identity")
+                    info[1]=claim.origin.source.." / "..claim.origin.method.." (not authenticated)"
+                    if claim.notes then info[2]="Reported note: "..claim.notes end
+                end
             end
-            lines[#lines+1]="First "..dateLabel(fact.first).." • Latest "..dateLabel(fact.last)
         end
-        for _,key in ipairs(e.claims or {}) do
-            local claim=journal.db.claims[key]
-            if claim then lines[#lines+1]="Reported identity: "..claim.origin.source.." / "..claim.origin.method.." (not authenticated)"..
-                (claim.notes and "\nReported note: "..claim.notes or "") end
-        end
-        local history=0
-        for i=#journal.db.history,1,-1 do
-            local h=journal.db.history[i];local fact=journal.db.aggregates[h.aggregateID]
-            if fact and journal:Matches(fact,e) and (e.kind~="item" or h.items[e.id]~=nil) then
-                local parts={};for id,qty in pairs(h.items) do parts[#parts+1]=journal:Get(id).name.." ×"..qty end;table.sort(parts)
-                if history==0 then lines[#lines+1]="\nRecent personal history (up to 200 events retained; totals persist):" end
-                lines[#lines+1]=dateLabel(h.at).." — "..table.concat(parts,", ");history=history+1;if history>=10 then break end
+        if tab=="favourite" then
+            local list=journal:List(state.view,{status="favourites"})
+            local info=section(({waters="Favourite waters and spots",pools="Favourite pool types",catches="Favourite catches"})[state.view])
+            if #list==0 then info[1]="No favourites saved in this list yet." end
+            for _,saved in ipairs(list) do
+                local line=section(saved.name,saved)
+                line[1]=entryType(saved).." • "..(saved.personal and "Personal" or "Reported")..(saved.id==e.id and " • Selected" or "")
             end
+        end
+        return blocks
+    end
+    local function plainLines(blocks)
+        local lines={}
+        for _,block in ipairs(blocks) do
+            lines[#lines+1]=block.title
+            for _,line in ipairs(block.lines) do lines[#lines+1]=line end
         end
         return lines
     end
-    function c:RenderDetails(e)
-        local m=self.main;local lines=self:Details(e)
-        -- Retain the plain text for readers of the complete detail content.
-        m.details.text:SetText(A.Safe(table.concat(lines,"\n")));m.details.text:Hide()
-        local blocks={{title=e and "Fishing summary" or "Your fishing field notes",lines={}}}
-        for _,line in ipairs(lines) do
-            if line:sub(1,1)=="\n" then
-                blocks[#blocks+1]={title=line:sub(2),lines={}}
-            else
-                local block=blocks[#blocks]
+    function c:Details(e) return plainLines(self:DetailBlocks(e)) end
+    function c:RenderDetails(e,restore)
+        local m,s=self.main,self:State()
+        local summary=e and journal:Summary(e,self:Filters())
+        local available=summary and (summary.events>0 or summary.reportedEvents>0)
+        local tabs=m.detailButtons
+        tabs.sources:SetEnabled(e~=nil)
+        tabs.catches:SetEnabled(available==true)
+        tabs.notes:SetEnabled(e~=nil)
+        tabs.favourite:SetEnabled(e~=nil)
+        if not tabs[s.detail] or not tabs[s.detail]:IsEnabled() then
+            s.detail="sources";s.detailScroll=0;restore=true
+        end
+        for key,tab in pairs(tabs) do tab:SetSelected(e~=nil and key==s.detail) end
+        local view=state.view
+        m.tabScroll[view]=m.tabScroll[view] or {}
+        local offset=m.details:GetVerticalScroll()
+        if restore or m.readerView~=view then offset=A.Number(s.detailScroll,0,10000000) and s.detailScroll or 0 end
+        m.readerView=view
+        local blocks=self:DetailBlocks(e,s.detail,summary)
+        m.details.text:SetText(A.Safe(table.concat(plainLines(blocks),"\n")))
+        local editing=e~=nil and s.detail=="notes"
+        local saving=e~=nil and s.detail=="favourite"
+        m.notes:SetShown(editing);m.notes:SetEnabled(editing and not journal.readOnly)
+        m.favourite:SetShown(saving);m.favourite:SetEnabled(saving and not journal.readOnly)
+        m.favourite:SetSaved(e and e.favourite,not journal.readOnly)
+        local y=(editing or saving) and 34 or 0
+        for i,block in ipairs(blocks) do
+            local row=m.detailRows[i]
+            if not row then
+                row=CreateFrame("Button",nil,m.detailBody);row:SetWidth(550)
+                row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+                row.text=U.Label(row,"",0,0,550,"GameFontHighlightSmall");row.text:SetWordWrap(true);row.text:SetSpacing(3)
+                row.icon=row:CreateTexture(nil,"ARTWORK");row.icon:SetSize(28,28);row.icon:SetPoint("TOPLEFT",0,-2)
+                row.divider=U.DetailDivider(row,9,550)
+                row:SetScript("OnEnter",function(self) showEntryTooltip(self,self.entry) end)
+                local function hide(owner) if GameTooltip and GameTooltip:IsOwned(owner) then GameTooltip:Hide() end end
+                row:SetScript("OnLeave",hide);row:SetScript("OnHide",hide)
+                row:SetScript("OnClick",function(self)
+                    if not self.entry then return end
+                    if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+                    c:Select(self.entry.id,self.focus or {})
+                end)
+                m.detailRows[i]=row
+            end
+            row.entry,row.focus=block.entry,block.focus
+            row:EnableMouse(row.entry~=nil)
+            local item=row.entry and row.entry.kind=="item"
+            row.icon:SetShown(item==true)
+            if item then row.icon:SetTexture(itemIcon(row.entry)) end
+            local inset=item and 36 or 0
+            row.text:ClearAllPoints();row.text:SetPoint("TOPLEFT",inset,0);row.text:SetWidth(550-inset)
+            local formatted={}
+            for _,line in ipairs(block.lines) do
                 local text
                 if block.title:match("^Recent personal history") then
                     local stamp,catch=line:match("^(.-) — (.*)$")
@@ -239,30 +372,38 @@ function ns.CreateAnglingBook(journal,tracking,shell)
                     text=U.DetailPaint("Latest cast skill", "74c7d5")..U.DetailPaint(line:sub(#"Latest cast skill snapshot"+1),"c5cdcf")
                 else
                     local label,value=line:match("^([^:]+:)(.*)$")
-                    local item,counts=line:match("^(.-)( — %d+ items;.*)$")
                     if label then text=U.DetailPaint(label,"74c7d5")..U.DetailPaint(value,"c5cdcf")
-                    elseif item then text=U.DetailPaint(item,"74c7d5")..U.DetailPaint(counts,"c5cdcf")
                     else text=U.DetailPaint(line,"c5cdcf") end
                 end
-                block.lines[#block.lines+1]=text
-            end
-        end
-        m.detailRows=m.detailRows or {};local y=0
-        for i,block in ipairs(blocks) do
-            local row=m.detailRows[i]
-            if not row then
-                row=CreateFrame("Frame",nil,m.detailBody);row:SetWidth(550)
-                row.text=U.Label(row,"",0,0,550,"GameFontHighlightSmall");row.text:SetWordWrap(true);row.text:SetSpacing(3)
-                row.divider=U.DetailDivider(row,9,550);m.detailRows[i]=row
+                formatted[#formatted+1]=text
             end
             for _,line in ipairs(row.divider) do line:SetShown(i>1) end
-            if i>1 then y=y+20 end
-            row.text:SetText(U.DetailPaint(block.title,"ffd100")..(#block.lines>0 and "\n\n"..table.concat(block.lines,"\n") or ""))
-            local height=math.ceil(row.text:GetStringHeight()+8)
-            row:SetHeight(height);row:ClearAllPoints();row:SetPoint("TOPLEFT",0,-y);row:Show();y=y+height+8
+            if i>1 then y=y+18 end
+            local title=U.DetailPaint(block.title,"ffd100")
+            row.text:SetText(title..(#formatted>0 and "\n"..table.concat(formatted,"\n") or ""))
+            local height=math.ceil(math.max(item and 34 or 0,row.text:GetStringHeight()+8))
+            row:SetHeight(height);row:ClearAllPoints();row:SetPoint("TOPLEFT",0,-y);row:Show();y=y+height+4
         end
-        for i=#blocks+1,#m.detailRows do m.detailRows[i]:Hide() end
-        m.detailHeight=y
+        for i=#blocks+1,#m.detailRows do
+            local row=m.detailRows[i];row:Hide();row.entry=nil;row.focus=nil
+        end
+        m.detailBody:SetHeight(math.max(1,y));m.details:UpdateScrollChildRect()
+        m.details:SetVerticalScroll(offset);m.details:RefreshScrollBar()
+        s.detailScroll=m.details:GetVerticalScroll()
+    end
+    function c:DrawIndex(rows,scroll)
+        local m,s=self.main,self:State()
+        local first=math.floor(scroll/ROW_HEIGHT)
+        for i,row in ipairs(m.rows) do
+            local e=rows[first+i];row:SetShown(e~=nil)
+            row:ClearAllPoints();row:SetPoint("TOPLEFT",0,-(first+i-1)*ROW_HEIGHT)
+            if e then
+                row:SetEntryTitle(e.id,(e.favourite and U.SavedIcon(true) or "")..A.Safe(e.name))
+                row:SetSelected(e.id==s.selected)
+                row.zone:SetText((e.personal and "Personal" or "Reported").." • "..entryType(e))
+                row.icon:SetTexture(e.kind=="item" and itemIcon(e) or "Interface\\Icons\\Trade_Fishing")
+            else row:SetEntryTitle(nil,"") end
+        end
     end
     function c:Refresh(focusCatch)
         if not self.main or self.refreshing then return end;self.refreshing=true
@@ -271,20 +412,11 @@ function ns.CreateAnglingBook(journal,tracking,shell)
         s.indexScroll=scroll
         m.updatingList=true;m.listBody:SetHeight(math.max(LIST_HEIGHT,#rows*ROW_HEIGHT))
         m.list:SetVerticalScroll(scroll);m.list:UpdateScrollChildRect();m.list:RefreshScrollBar();m.updatingList=nil
-        local first=math.floor(scroll/ROW_HEIGHT)
-        for i,row in ipairs(m.rows) do
-            local e=rows[first+i];row.id=e and e.id;row:SetShown(e~=nil)
-            row:ClearAllPoints();row:SetPoint("TOPLEFT",0,-(first+i-1)*ROW_HEIGHT)
-            if e then
-                row.name:SetText((e.favourite and U.SavedIcon(true) or "")..A.Safe(e.name));row:SetSelected(e.id==s.selected)
-                row.zone:SetText((e.personal and "Personal" or "Reported").." • "..(e.kind=="spot" and (e.hover and "Pool zone sighting" or e.poolID and "Pool sighting" or "Remembered spot") or e.kind))
-                row.icon:SetTexture(e.kind=="item" and itemIcon(e) or "Interface\\Icons\\Trade_Fishing")
-            end
-        end
+        self.rows=rows;self:DrawIndex(rows,scroll)
         m.count:SetCounts(#journal:List(state.view,{status=s.status=="removed" and "removed" or "all"}),#rows)
         m.empty:SetShown(#rows==0);m.empty:SetText("No matching fishing knowledge.\n\nRemember a spot, record a sighting, or catch something to begin.")
         m.filters:SetSelected(s.currentZone==true or s.knowledge~="all" or s.source~="all" or s.status~="all")
-        for key,b in pairs(m.views) do b:SetEnabled(key~=state.view) end
+        for key,b in pairs(m.views) do b:SetSelected(key==state.view) end
         local e=self:SelectedEntry()
         local showingCatches=state.view=="catches"
         m.zone:SetShown(not showingCatches);m.catchZone:SetShown(showingCatches)
@@ -306,17 +438,16 @@ function ns.CreateAnglingBook(journal,tracking,shell)
         end
         if not tracking.observingHover then m.map:Render(s.mapID,s.selected) end
         local zoneControl=showingCatches and m.catchZone or m.zone
-        zoneControl:SetText(A.Safe(s.mapZone or "Choose zone"));m.session:SetText(A.Safe(tracking:SessionText()))
-        m.heading:SetText(e and A.Safe(e.name) or "Your fishing field notes")
+        zoneControl:SetText(A.Safe(s.mapZone or "Choose zone"))
+        m.session:SetText(tracking:SessionText());m.wideSession:SetText(m.session.text:GetText())
+        m.heading:SetText(e and A.Safe(e.name) or "Angler’s Almanac")
+        m.icon:SetTexture(e and e.kind=="item" and itemIcon(e) or "Interface\\Icons\\Trade_Fishing")
         self:RenderDetails(e)
-        self:LayoutDetails(m.notesProgress or 0)
-        for _,b in ipairs(m.entryButtons) do b:SetEnabled(e~=nil) end
         m.deleteButton:SetEnabled(e~=nil and not e.removed and not journal.readOnly)
         m.merge:SetShown(state.view=="waters")
         m.merge:SetEnabled(e~=nil and not e.removed and e.kind=="spot" and not journal.readOnly)
         m.restore:SetShown(e~=nil and e.removed==true)
         m.restore:SetEnabled(e~=nil and e.removed==true and not journal.readOnly)
-        m.favourite:SetText(e and e.favourite and "Unfavourite" or "Favourite")
         m.assign:SetEnabled(e~=nil and not e.removed and (e.kind=="pool" or e.kind=="spot") and not journal.readOnly)
         m.assign:SetText(e and e.kind=="spot" and not e.poolID and "Use selected spot" or "Assign selected pool")
         m.message:SetText(A.Safe(journal.readOnly and "Newer Almanac schema: read-only; saved data is untouched." or self.message or tracking.status))
@@ -367,6 +498,7 @@ function ns.CreateAnglingBook(journal,tracking,shell)
         p.save:SetEnabled(not journal.readOnly);self:OpenPanel(p)
     end
     function c:OpenLinks(kind)
+        if kind~="merge" then self:SelectTab(kind=="items" and "catches" or "sources");return end
         local selected=journal:Get(self:State().selected);if not selected then return end
         local p=self.panels.links
         if not p then
@@ -374,16 +506,9 @@ function ns.CreateAnglingBook(journal,tracking,shell)
             for i=1,10 do
                 local row=U.Button(p,"",14,-61-(i-1)*44,228,function(self)
                     if not self.data then return end
-                    if p.kind=="merge" then
-                        local e,err=journal:MergeSpots(p.selected,self.data.id);if e then c:Select(e.id) else c:Message(err) end
-                    else c:Select(self.data.id,self.data.focus) end
+                    local e,err=journal:MergeSpots(p.selected,self.data.id);if e then c:Select(e.id) else c:Message(err) end
                 end)
                 row:SetHeight(40);row:SetNormalFontObject(textFont("GameFontHighlightSmall"))
-                row.icon=row:CreateTexture(nil,"ARTWORK");row.icon:SetSize(24,24);row.icon:SetPoint("LEFT",8,0)
-                row.itemName=U.Label(row,"",39,-7,180,"GameFontHighlightSmall");row.itemName:SetWordWrap(true)
-                row:SetScript("OnEnter",function(self) if p.kind=="items" then showEntryTooltip(self,self.data) end end)
-                row:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
-                row:SetScript("OnHide",function(self) if GameTooltip and A.Read(GameTooltip.IsOwned,GameTooltip,self) then GameTooltip:Hide() end end)
                 p.rows[i]=row
             end
             p.previous=U.Button(p,"Previous",14,-539,109,function() p.offset=math.max(0,p.offset-10);p:Render() end)
@@ -393,40 +518,16 @@ function ns.CreateAnglingBook(journal,tracking,shell)
                 self.offset=math.min(self.offset,math.floor(math.max(0,#self.data-1)/10)*10)
                 for i,row in ipairs(self.rows) do
                     local e=self.data[self.offset+i];row.data=e;row:SetShown(e~=nil)
-                    local item=e and self.kind=="items"
-                    row.icon:SetShown(item==true);row.itemName:SetShown(item==true)
-                    if e then
-                        row:SetText(item and "" or A.Safe(e.name))
-                        if item then row.icon:SetTexture(itemIcon(e));row.itemName:SetText(A.Safe(e.name)) end
-                    end
+                    if e then row:SetText(A.Safe(e.name)) end
                 end
                 self.previous:SetEnabled(self.offset>0);self.next:SetEnabled(self.offset+10<#self.data)
                 self.count:SetText(#self.data==0 and "No recorded links yet." or #self.data.." recorded links")
             end
         end
-        p.kind,p.selected,p.offset=kind,selected.id,0;p.data={}
-        p.title:SetText(kind=="items" and "Recorded catches" or kind=="merge" and "Merge into this spot" or "Known fishing sources")
-        if kind=="merge" then
-            for _,e in pairs(journal.db.spots) do if not e.removed and e.id~=selected.id and e.waterID==selected.waterID and e.poolID==selected.poolID then p.data[#p.data+1]=e end end
-            table.sort(p.data,function(a,b) return a.name<b.name end)
-        elseif kind=="items" then p.data=journal:Links(selected,kind,self:Filters())
-        else
-            local seen={}
-            for _,row in ipairs(journal:Facts(selected,self:State().knowledge,self:Filters())) do
-                local f=row.fact;local e=journal:Get(f.spotID or f.waterID)
-                if e.removed then e=journal:Get(f.waterID) end
-                local key=A.Key(e.id,f.source,f.poolID,row.reported,f.method)
-                local itemID=selected.kind=="item" and selected.id or nil
-                local last=itemID and f.items[itemID].last or f.last
-                if not seen[key] or seen[key].last<last then
-                    local entry=seen[key] or {};if not seen[key] then p.data[#p.data+1]=entry;seen[key]=entry end
-                    entry.id,entry.last=e.id,last;entry.focus={factID=f.id,itemID=itemID}
-                    entry.name=e.name.."\n"..(f.poolID and journal:Get(f.poolID).name or A.SourceLabels[f.source])..
-                        (row.reported and " • Reported" or f.method=="recorded" and " • Player-recorded" or "")
-                end
-            end
-            if #p.data==0 then p.data=journal:Links(selected,"locations",self:Filters()) end
-        end
+        p.selected,p.offset=selected.id,0;p.data={}
+        p.title:SetText("Merge into this spot")
+        for _,e in pairs(journal.db.spots) do if not e.removed and e.id~=selected.id and e.waterID==selected.waterID and e.poolID==selected.poolID then p.data[#p.data+1]=e end end
+        table.sort(p.data,function(a,b) return a.name<b.name end)
         p:Render();self:OpenPanel(p)
     end
     function c:OpenReports()
@@ -506,8 +607,11 @@ function ns.CreateAnglingBook(journal,tracking,shell)
             pools="Browse observed pool types. Select a type to see its recorded catches and fishing spots.",
             catches="Browse recorded catch items. Select an item to see where and how it was caught.",
         }
-        for i,view in ipairs({"waters","pools","catches"}) do
-            local key=view;m.views[key]=U.Button(m,({waters="Waters",pools="Pool Types",catches="Catches"})[key],42+(i-1)*84,-140,82,function() c:SetView(key) end)
+        local x=42
+        for _,spec in ipairs(VIEWS) do
+            local key,label,width=unpack(spec)
+            m.views[key]=ns.FieldbookUI.DataTab(m,label,x,-140,width,function() c:SetView(key) end)
+            x=x+width+1
             m.views[key]:SetScript("OnEnter",function(self)
                 if GameTooltip then
                     GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(self:GetText())
@@ -560,7 +664,10 @@ function ns.CreateAnglingBook(journal,tracking,shell)
         m.list,m.listBody=U.Scroll(m,42,-180,228,LIST_HEIGHT)
         U.ContactListFades(m.list,shell,m,42,-180)
         m.list:HookScript("OnVerticalScroll",function(self,value)
-            if not m.updatingList then c:State().indexScroll=value or self:GetVerticalScroll();c:Refresh() end
+            if not m.updatingList then
+                local scroll=value or self:GetVerticalScroll();c:State().indexScroll=scroll
+                c:DrawIndex(c.rows or {},scroll)
+            end
         end)
         local function scrollList(_,delta)
             m.list:SetVerticalScroll(math.max(0,math.min(m.listBody:GetHeight()-LIST_HEIGHT,m.list:GetVerticalScroll()-delta*ROW_HEIGHT)))
@@ -573,20 +680,25 @@ function ns.CreateAnglingBook(journal,tracking,shell)
             row.divider=ns.FieldbookUI.EntryDivider(row,1,228)
             for _,line in ipairs(row.divider) do line:SetShown(i>1) end
             row.icon=row:CreateTexture(nil,"ARTWORK");row.icon:SetPoint("TOPLEFT",7,-10);row.icon:SetSize(20,20)
-            row.name=U.Label(row,"",32,-6,189,"GameFontHighlightSmall");row.name:SetWordWrap(false)
-            local rowTitlePath,rowTitleSize,rowTitleFlags=row.name:GetFont()
-            if rowTitlePath and rowTitleSize then row.name:SetFont(rowTitlePath,rowTitleSize+2,rowTitleFlags) end
-            row.zone=U.Label(row,"",32,-21,189,"GameFontDisableSmall");row.zone:SetWordWrap(false)
+            U.AddEntryTitle(row,32,189,21,2,function(owner) showEntryTooltip(owner,journal:Get(owner.id)) end)
+            row.zone=U.Label(row,"",32,-21,189,"GameFontHighlightSmall")
+            row.zone:SetTextColor(1,1,1);row.zone:SetWordWrap(false)
             row:SetScript("OnClick",function(self) c:Select(self.id) end)
-            row:SetScript("OnEnter",function(self)
-                showEntryTooltip(self,journal:Get(self.id))
-            end)
-            row:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end);m.rows[i]=row
+            m.rows[i]=row
         end
         m.empty=U.Label(m,"",50,-195,233,"GameFontHighlight");m.empty:SetWordWrap(true);m.empty:SetSpacing(4)
-        m.remember=U.Button(m,"Remember spot",342,-60,145,function() c:OpenForm("spot") end)
-        m.sighting=U.Button(m,"Pool sighting",493,-60,136,function() c:OpenForm("sighting") end)
-        m.manual=U.Button(m,"Record catch",794,-174,128,function() c:OpenForm("catch") end)
+        m.icon=m:CreateTexture(nil,"ARTWORK");m.icon:SetPoint("TOPLEFT",342,-60);m.icon:SetSize(38,38)
+        m.heading=U.Label(m,"",390,-60,370,"GameFontNormalLarge");m.heading:SetWordWrap(false)
+        m.heading:SetShadowColor(0,0,0,0.85);m.heading:SetShadowOffset(1,-1)
+        U.RevealClippedText(m,m.heading)
+        m.session=U.ReadArea(m,390,-86,350,46)
+        m.session.text:SetJustifyH("LEFT")
+        -- The session stays in the header when the reader covers the map.
+        m.wideSession=U.Label(m,"",390,-84,370,"GameFontHighlightSmall")
+        m.wideSession:SetWordWrap(false);U.RevealClippedText(m,m.wideSession)
+        m.remember=U.Button(m,"Remember spot",770,-59,152,function() c:OpenForm("spot") end)
+        m.sighting=U.Button(m,"Pool sighting",770,-87,152,function() c:OpenForm("sighting") end)
+        m.manual=U.Button(m,"Record catch",770,-115,152,function() c:OpenForm("catch") end)
         m.reports=U.ShareButton(m,function() c:OpenReports() end)
         m.deleteButton=U.Button(m,"Delete",174,-672,118,function()
             local e=c:SelectedEntry()
@@ -609,77 +721,51 @@ function ns.CreateAnglingBook(journal,tracking,shell)
         local function showZone(id,name)
             local s=c:State();s.mapID,s.mapZone=id,name;m.map:Invalidate();c:Refresh()
         end
+        U.InstallMapReader(c,shell,TABS,function(parent)
+            return ns.CreateAnglingMap(parent,journal,function(id) c:Select(id) end,function() return c:Filters() end,showZone)
+        end)
+        U.Label(m.side,"Map zone",0,0,190,"GameFontNormal")
+        U.DetailDivider(m.side,-92,190)
+        U.Label(m.side,"Session source",0,-106,190,"GameFontNormal")
         local zoneWidth=256
-        m.zone=U.ZoneMenu(m,342,-174,zoneWidth,function()
+        m.zone=U.ZoneMenu(m.mapControls,0,0,zoneWidth,function()
             local ids={c:State().mapID};for _,water in pairs(journal.db.waters) do if water.mapID then ids[#ids+1]=water.mapID end end;return ids
         end,showZone,function()
             local p=A.Location(A.CurrentLocation());showZone(p.mapID,p.zone)
         end)
-        m.catchZone,m.catchZoneMenu=ns.FieldbookUI.LocationDropdown(m,342,-174,zoneWidth,function(zone)
+        m.catchZone,m.catchZoneMenu=ns.FieldbookUI.LocationDropdown(m.mapControls,0,0,zoneWidth,function(zone)
             showZone(zone.mapID,zone.name)
         end)
         shell:AddBackgroundLayer(m.catchZoneMenu.paper,0.504*0.34,0.504*0.34,0.504*0.34,true,true)
         ns.FieldbookUI.DismissOnOutsideClick(m.catchZoneMenu,m.catchZone)
-        m.currentZone=U.Button(m,"Current Zone",0,0,132,function()
+        m.catchZoneMenu:SetFrameLevel(m.notesOverlay:GetFrameLevel()+10)
+        m.expand:HookScript("OnClick",function() m.catchZoneMenu:Hide() end)
+        m.currentZone=U.Button(m.mapControls,"Current Zone",0,0,132,function()
             local id=currentMapID()
             local zones=journal:CatchZones(c:SelectedEntry(),c:State())
             if zones[id] then m.catchZoneMenu:Hide();showZone(id,zones[id]) end
         end)
-        m.currentZone:ClearAllPoints()
-        m.currentZone:SetPoint("LEFT",m.catchZone,"RIGHT",8,0)
-        m.session=U.ReadArea(m,342,-125,580,41)
-        m.session.text:SetJustifyH("LEFT")
-        m.assign=U.Button(m,"Assign selected pool",342,-91,172,function()
+        m.assign=U.Button(m.mapControls,"Assign selected pool",0,0,190,function()
             local e=journal:Get(c:State().selected);local source=e and e.kind=="spot" and not e.poolID and "unclassified" or "pool"
             local ok,err=tracking:Assign(source,c:State().selected);c:Message(ok and tracking.status or err);c:Refresh()
         end)
-        m.open=U.Button(m,"Assign open water",520,-91,162,function() local ok,err=tracking:Assign("open",c:State().selected);c:Message(ok and tracking.status or err);c:Refresh() end)
-        m.clear=U.Button(m,"Clear session source",688,-91,234,function() tracking:ClearSource();c:Message(tracking.status);c:Refresh() end)
-        m.map=ns.CreateAnglingMap(m,journal,function(id) c:Select(id) end,function() return c:Filters() end,function(id,name)
-            local s=c:State();s.mapID,s.mapZone=id,name;m.map:Invalidate();c:Refresh()
+        m.open=U.Button(m.mapControls,"Assign open water",0,0,190,function() local ok,err=tracking:Assign("open",c:State().selected);c:Message(ok and tracking.status or err);c:Refresh() end)
+        m.clear=U.Button(m.mapControls,"Clear session source",0,0,190,function() tracking:ClearSource();c:Message(tracking.status);c:Refresh() end)
+        m.details,m.detailBody=c:CreateReaderScroll(m.notesOverlay)
+        m.details:HookScript("OnVerticalScroll",function(self,value)
+            if m.readerView==state.view then c:State().detailScroll=value or self:GetVerticalScroll() end
         end)
-        -- Exactly AtlasBook's parent-relative anchor and footer geometry. The
-        -- renderer uses 578*.99 by 302*1.25*.99, aspect fits and crops edge tiles.
-        m.map:SetPoint("TOP",m,"TOPLEFT",632,-205)
-        m.notesOverlay=CreateFrame("Frame",nil,m)
-        m.notesOverlay:SetSize(580,113);m.notesOverlay:SetFrameLevel(m:GetFrameLevel()+30)
-        m.notesPaper=m.notesOverlay:CreateTexture(nil,"BACKGROUND")
-        m.notesPaper:SetPoint("TOPLEFT",m.notesOverlay,"TOPLEFT",-10,4)
-        m.notesPaper:SetPoint("BOTTOMRIGHT",m.notesOverlay,"BOTTOMRIGHT",10,-6)
-        m.notesPaper:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\ParchmentBook.png");m.notesPaper:SetDesaturated(true)
-        shell:AddBackgroundLayer(m.notesPaper,0.17,0.17,0.17,true)
-        for _,edge in ipairs({{"TOPLEFT","TOPRIGHT",true},{"BOTTOMLEFT","BOTTOMRIGHT",true},{"TOPLEFT","BOTTOMLEFT",false},{"TOPRIGHT","BOTTOMRIGHT",false}}) do
-            local border=m.notesOverlay:CreateTexture(nil,"OVERLAY")
-            border:SetColorTexture(unpack(U.DetailGold))
-            border:SetPoint(edge[1],m.notesPaper,edge[1]);border:SetPoint(edge[2],m.notesPaper,edge[2])
-            if edge[3] then border:SetHeight(1) else border:SetWidth(1) end
-        end
-        m.heading=U.Label(m.notesOverlay,"",0,-33,580,"GameFontNormalSmall");m.heading:SetWordWrap(false)
-        m.heading:SetShadowColor(0,0,0,0.85);m.heading:SetShadowOffset(1,-1)
-        m.details,m.detailBody=U.ReadArea(m.notesOverlay,0,-52,555,61)
-        m.details:HookScript("OnVerticalScroll",function(self,value) c:State().detailScroll=value or self:GetVerticalScroll() end)
-        m.locations=U.Button(m.notesOverlay,"Sources / spots",0,0,126,function() c:OpenLinks("locations") end)
-        m.catches=U.Button(m.notesOverlay,"Catches",132,0,88,function() c:OpenLinks("items") end)
-        m.notes=U.Button(m.notesOverlay,"Notes / edit",226,0,106,function() c:OpenForm("edit",c:State().selected) end)
-        m.favourite=U.Button(m.notesOverlay,"Favourite",338,0,106,function()
-            local e=journal:Get(c:State().selected);if e then journal:Edit(e.id,e.name,e.note,not e.favourite);c:Refresh() end
+        m.detailRows={}
+        m.details.text=U.Label(m.detailBody,"",0,0,550,"GameFontHighlightSmall");m.details.text:Hide()
+        m.notes=U.Button(m.detailBody,"Edit notes",0,0,126,function()
+            local e=c:SelectedEntry()
+            if e and not journal.readOnly then c:OpenForm("edit",e.id) end
         end)
-        m.expand=U.Button(m.notesOverlay,"",450,0,22,function() c:Expand() end);m.expand:SetSize(22,22)
-        m.expand:ClearAllPoints();m.expand:SetPoint("TOPRIGHT",m.notesPaper,"TOPRIGHT",-4,-4)
-        U.StyleSelection(m.expand)
-        m.notesArrow={}
-        for row=0,4 do
-            local stroke=m.expand:CreateTexture(nil,"OVERLAY")
-            stroke:SetSize(9-row*2,1);stroke:SetPoint("CENTER",0,row-2);stroke:SetColorTexture(1,0.82,0.14,1)
-            m.notesArrow[#m.notesArrow+1]=stroke
-        end
-        m.expand:SetScript("OnEnter",function(self)
-            if GameTooltip then GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(m.notesExpanded and "Collapse notes" or "Expand notes");GameTooltip:Show() end
+        m.favourite=U.SavedButton(m.detailBody,"Favourite",0,0,150,function()
+            local e=c:SelectedEntry()
+            if e and not journal.readOnly then journal:Edit(e.id,e.name,e.note,not e.favourite) end
         end)
-        m.expand:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
-        U.AlignFooterScrollBar(m.details,m.notesPaper,m.expand)
-        U.FooterFades(m.details,shell,56)
-        c:LayoutDetails(0)
+        c:LayoutMap(0,true)
         m.merge=U.Button(m,"Merge spot",42,-638,120,function()
             local e=c:SelectedEntry()
             if state.view=="waters" and e and e.kind=="spot" and not e.removed and not journal.readOnly then c:OpenLinks("merge") end
@@ -692,31 +778,31 @@ function ns.CreateAnglingBook(journal,tracking,shell)
                 c:Message(ok and "Fishing record restored." or err);c:Refresh()
             end
         end)
-        m.entryButtons={m.locations,m.catches,m.notes,m.favourite}
         m.message=U.Label(m,"",342,-712,580,"GameFontHighlightSmall");m.message:SetWordWrap(false)
+        U.RevealClippedText(m,m.message)
         c.eventLog=ns.CreateAnglingEventLog(journal,shell)
         shell:SetSectionPages("angling",{eventLog=c.eventLog})
         content:SetScript("OnHide",function()
             m.catchZoneMenu:Hide()
-            m.notesOverlay:SetScript("OnUpdate",nil);c:LayoutDetails(m.notesExpanded and 1 or 0)
-            c:State().detailScroll=m.details:GetVerticalScroll();m.map:SuspendPlayer();m.search:ClearFocus()
+            c:SuspendMapReader()
+            c:State().detailScroll=m.details:GetVerticalScroll();m.search:ClearFocus()
             for _,p in pairs(c.panels) do for _,input in ipairs(p.inputs or {}) do input:ClearFocus() end end
             if GameTooltip then GameTooltip:Hide() end
         end)
         local p=A.Location(A.CurrentLocation());local s=c:State();if not s.mapID then s.mapID,s.mapZone=p.mapID,p.zone end
-        c:Refresh(true);m.details:SetVerticalScroll(s.detailScroll or 0)
+        c:Refresh(true)
         if journal.readOnly then c:Message("Newer Almanac schema: read-only; saved data is untouched.") end
     end
     shell:RegisterSection("angling",{title="Angler’s Almanac",icon="Interface\\Icons\\Trade_Fishing",frameName="AzerothFieldbookAnglingSection",build=build,
-        help=A.VISION.."\n\n|cffffd100Waters, Pool Types, Catches|r\nBrowse fishing places under Waters, known pools under Pool Types, or items under Catches. Search names, zones and notes, and use the funnel beside search to narrow the list. Select a catch to see dots at your recorded fishing positions. Nearby catches share a dot. Hover to see how many individual fish or items you caught there. Pick a recorded zone from the dropdown, or use Current Zone when it appears. Use Sources / spots for source details.\n\n"..
+        help=A.VISION.."\n\n|cffffd100Waters, Pool Types, Catches|r\nBrowse fishing places under Waters, known pools under Pool Types, or items under Catches. Search names, zones and notes, and use the funnel beside search to narrow the list. Select a catch to see dots at your recorded fishing positions. Nearby catches share a dot. Hover to see how many individual fish or items you caught there. Pick a recorded zone from the dropdown, or use Current Zone when it appears. Follow a location in Sources / spots or an item in Catches to open its record. The arrows on the map and detail tabs expand or collapse each area.\n\n"..
             "|cffffd100Fishing observations|r\nCollected, readable fishing loot records automatically, even with the Almanac closed. Catches with no assigned source stay unclassified. Assign selected pool and Assign open water label future catches with your chosen session source; that choice is your assertion, not automatic identification. Movement, zone changes, other casts or a long pause clear the assignment.\n\n"..
             "|cffffd100Discovery and deletion|r\nHover a recognizable pool tooltip to record a zone sighting. This adds no coordinates and does not assign catches to that pool. Use Pool sighting if the tooltip is not recognized. Delete beside Share hides the selected entry on the current page. A new observation can rediscover it immediately; deletion never blacklists a record. Choose Filters > Show > Removed, select the entry and use Restore to bring it back manually. Catch history is retained for all deleted entries.\n\n"..
-            "|cffffd100Remembering and correcting|r\nRemember spot and Pool sighting save your approximate player position, not the exact pool location. Notes / edit saves notes and can rename remembered spots. Merge spot below the Waters list combines duplicate spots in the same waters and pool type, preserving their notes and history.\n\n"..
+            "|cffffd100Remembering and correcting|r\nRemember spot and Pool sighting save your approximate player position, not the exact pool location. Choose Edit notes under Notes to update your notes or rename remembered spots. Under Favourite, tick or untick the selected entry and browse favourites for this list. Merge spot below the Waters list combines duplicate spots in the same waters and pool type, preserving their notes and history.\n\n"..
             "|cffffd100Fallback and skill|r\nUse Record catch only for a catch missing from automatic history. It adds a player-recorded catch event; do not enter the same catch twice. Item quantities and catch-event counts are different. Recorded skill successes show what worked on that occasion, not a minimum skill requirement.\n\n"..
             "|cffffd100Event log|r\nEvent log in the title bar shows catches, fishing failures, discoveries and corrections. Clear log, then Confirm clear, removes the log without deleting fishing knowledge.\n\n"..
             "|cffffd100Share|r\nSelect a record, open Share and use Prepare selected knowledge to create text for copying. Notes start excluded. To import, paste the data, click Preview, then Accept report. Imported claims stay Reported and do not increase personal catch totals. Choose Filters > Knowledge > Reported to forward received claims; source names are not verified. Reports are exchanged by copy and paste.\n\n"..
             "|cffffd100Your journal|r\nAlmanac records, the Event log and browsing settings follow Account-wide tracking in Options. It starts on; turn it off to use this character's separate journal after /reload.",
-        onOpen=function() if c.main then c.main.map:Invalidate();c:Refresh();c.main.details:SetVerticalScroll(c:State().detailScroll or 0) end end})
+        onOpen=function() if c.main then c.main.map:Invalidate();c:Refresh() end end})
     local function refresh() if c.main and shell.active=="angling" and shell:GetFrame():IsShown() then c:Refresh() end end
     journal.onChange=refresh;tracking.onChange=function() c.message=nil;refresh() end
     return c

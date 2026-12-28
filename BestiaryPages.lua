@@ -315,13 +315,18 @@ local function buildOptionsView(model,options,body,category)
         tooltip(nameColour,"Creature hostility","Hide hostility text from the info bar and colour the creature name: red for hostile, yellow for neutral and green for friendly. Unknown disposition keeps the normal gold name. On by default; applies immediately.")
         local hideIndex=journalCheck("hideBestiaryIndex","HideBestiaryIndex","Hide index from the Bestiary",30,334)
         tooltip(hideIndex,"Bestiary index","Hide the Index button and A–Z shortcuts. The creature list, search, filters and sorting stay available. Off by default.")
-        local icons=journalCheck("worldMapGatheringIcons","WorldMapGatheringIcons","Use herb and ore icons instead of dots on the world map",30,366)
+        local hideNotes=journalCheck("hideBestiaryNotesButton","HideBestiaryNotesButton","Hide the Notes button in the Bestiary",30,366,470,model.refreshBestiaryDisplay)
+        tooltip(hideNotes,"Bestiary Notes button","Your notes and spell IDs stay saved. Use /fieldbook notes to open them while the button is hidden. Off by default.")
+        local icons=journalCheck("worldMapGatheringIcons","WorldMapGatheringIcons","Use herb and ore icons instead of dots on the world map",30,398)
         tooltip(icons,"Herb and ore icons","Show the gathered item's icon for each recorded node, including selections in the Gatherer's drawer. The minimap and Locations view keep their dots.")
     end)
 
     section("General","Window behavior",function()
         journalCheck("creatureNotesFollowTarget","NotesFollowTarget","Creature notes follow target selection",30,26,470,model.followNotesTarget)
         journalCheck("alwaysAnchorToMain","AlwaysAnchorToMain","Always attempt to anchor to main window",30,64)
+        local randomEntry=journalCheck("randomBestiaryEntryOnOpen","RandomBestiaryEntryOnOpen",
+            "Skip the Bestiary intro and open a random creature",30,102,470,model.refreshBestiaryDisplay)
+        tooltip(randomEntry,"First Bestiary visit","After login or /reload, open a random entry if you have no known target. An empty Bestiary still shows the intro. Off by default.")
     end)
     section("General","Sharing",function()
         local block=journalCheck("blockIncomingOffers","BlockIncomingOffers","Block incoming offers",30,26)
@@ -616,7 +621,7 @@ function ns.CreateFieldbookOptions(journal,shell,callbacks)
     local model={
         title="Azeroth Fieldbook",tabs={"General","Journals","Data"},
         journal=journal,shell=shell,views={},BuildView=buildOptionsView,
-        followNotesTarget=callbacks.followNotesTarget,
+        followNotesTarget=callbacks.followNotesTarget,refreshBestiaryDisplay=callbacks.refreshBestiaryDisplay,
     }
     function model:Refresh(key)
         for _,view in ipairs(self.views) do view:RefreshValues(key) end

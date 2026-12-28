@@ -55,39 +55,45 @@ scanning the full history. Clearing releases that index. Only 50 rows are render
 at once, using reused widgets; regression checks cover 5,000 entries and garbage
 collection of cleared rows. Stored history grows intentionally; UI state does not.
 
-## Map geometry
+## Sidebar, reader and map geometry
+
+Waters, Pool Types and Catches each retain their own selection, search, filters,
+map, reader tab and scroll position. The Sources / spots tab links to the
+underlying records, including unfished sightings. The Catches tab requires
+personal or reported evidence matching the current filters and keeps the two
+totals separate. Notes includes archived merge notes and reported claims.
+Opening Favourite leaves the record unchanged until the user toggles the
+checkbox. The list below it links to favourites in the
+current sidebar category.
 
 `CreateAnglingMap` calls the already-exposed `CreateAtlasMap` factory with a
 detached Almanac adapter. No Atlas journal, registration, saved data, layer
 settings, map selection or opened Atlas page is needed. Reusable `AtlasUI` and
 stateless Atlas value helpers likewise have no section-owned data dependency.
 
-The actual Atlas renderer supplies its maximum fit region:
-
-- width: `578 * 0.99 = 572.22` UI units;
-- height: `302 * 1.25 * 0.99 = 373.725` UI units;
-- anchor: `TOP` to the Almanac main content's `TOPLEFT`, `(632, -205)`, exactly
-  the corresponding Atlas main-content anchor;
-- artwork scale: `min(width / layerWidth, height / layerHeight)`, keeping the
-  native aspect ratio, top alignment and horizontal centering;
-- identical tile cropping, edge texcoords, explored overlays, unavailable-art
-  fallback, player arrow and inherited scale. As of v0.13.1, both maps also use
-  a thin, click-through border from the main window's native frame-art family,
-  anchored outside the artwork bounds without changing viewport geometry.
+The shared `AtlasUI.InstallMapReader` layout starts at 65% of the Atlas fit
+bounds with the map centred at x = 528 and its top at y = -148. Maximising the
+map moves it to (632, -185) and restores the Atlas fit bounds of 572.22 × 373.725.
+The reader below stays at y = -590 with 75 units of scrollable height.
+The renderer uses the smaller of the width and height ratios, keeps the top
+edge aligned and centres the artwork horizontally. Tile cropping, explored
+overlays, border, player arrow and fallback bounds follow the Atlas renderer.
+At the animation midpoint the adapter redraws the selected fishing record on
+the displayed map and repositions its dots. The session summary, zone picker
+and source controls occupy three rows above the maximised map.
 
 For example, 1000×668 artwork occupies approximately 559.469×373.725 UI units
-inside that reserved region. This is the Atlas policy, not a separately guessed
-map size. Empty journals and the three browse modes use the same map region.
-The artwork may have different intrinsic aspect ratios on different maps, as
-it does in Atlas. Missing artwork uses the renderer's unchanged fallback bounds.
-Almanac panels stay in the left pane and never cover or re-anchor the map.
+inside the maximised region. Empty journals and all three sidebar tabs share
+these dimensions. Missing artwork leaves the controls and index available.
 Scroll-wheel zoom (v0.13.2) magnifies the shared clipped map canvas from 1× to
 4× around the pointer, including pins, routes and player position. The map frame
 and border stay fixed; switching maps resets zoom, and section instances remain
 independent. Player coordinates (v0.13.3) sit eight units inside the map's
 lower-left corner, above the artwork, and do not zoom with it.
-The divider `(306, -53)`, `3×661`, the detail region `(342, -606)`, `555×64`,
-and bottom action positions follow the existing Atlas layout.
+The reader starts at (342, -408) with a 555 × 257 scroll area. The scroll
+area is 75 units high when the map fills the page. Expanding the reader moves
+its top to -148 and gives it 517 units of scroll height. Collapsing it restores
+the prior map size. Entry forms, merge and report controls use the left pane.
 
 Permanent pins are deliberate spots/sightings. Selecting waters can show one
 **transient latest observed player-position marker**, labelled as such; it
@@ -115,14 +121,14 @@ the full water total and the quantity lacking individual locations.
 The Catches zone dropdown uses paged buttons for recorded catch zones
 across the active knowledge and source filters.
 Selecting an item narrows the menu to that item's zones. A zone-only record
-remains selectable. The adjacent Current Zone button appears only when the
+remains selectable. The Current Zone button appears only when the
 player's current zone is in that list and switches the map to it. Reports can
 identify waters, while the personal map dots require coordinates recorded with
 the item and use a thin black outline for contrast.
 
-Tests instantiate the actual Atlas and Almanac builders, compare their map
-dimensions/anchors at three UI scales and three artwork aspect ratios, exercise
-missing artwork, and assert unchanged Atlas saved state and shell size.
+Tests compare the maximised map to Atlas at three UI scales and three artwork
+aspect ratios. They exercise missing artwork, interrupted animations, tab
+changes, click-through selection and unchanged Atlas saved state and shell size.
 
 ## Forever capability evidence and conservative boundaries
 
@@ -276,7 +282,7 @@ cast commands or other sections are intercepted or modified.
 - separate reported result aggregates and origin claims, never personal counts,
   sessions, skill minima or rewards;
 - independent state for each browse view: query, filters, selected ID, list
-  offset, detail scroll and displayed map.
+  offset, reader tab, detail scroll and displayed map.
 
 Empty/missing-schema data initializes without seeded knowledge; schema 0 adds
 the missing current stores without clearing existing fields. A newer schema
@@ -389,12 +395,13 @@ is evidence of the old failure, not live verification of the v0.13.4 fix.
 
 - [ ] First login with a new/empty journal; open Almanac before Atlas. Verify
   background acquisition before any Fieldbook page is opened.
-- [ ] Switch Atlas ↔ Almanac on the same map: no map-position/size jump. Check
-  supported UI scales, resolution changes, uncommon aspect ratios and missing
-  artwork. Verify unchanged main-window size and independent map selections.
-- [ ] Long names, text wrapping, empty filters, nine-row paging, scrolling,
-  notes drafts, report text copy/paste and tooltips; left editors must leave
-  the map visible and stationary.
+- [ ] Compare the maximised Almanac map with Atlas on the same map at supported
+  UI scales and aspect ratios. Verify missing artwork and independent selections.
+- [ ] Expand and collapse both panels, reverse direction mid-animation and switch
+  sections. Check dot and pin positions, the zone menu and session buttons.
+- [ ] Switch sidebar tabs, follow fishing sources and catch links, and verify
+  unavailable tabs, note drafts, favourite changes, long names and tooltips.
+  Check that opening a left-hand editor leaves the map stationary.
 - [ ] List ↔ pin selection, overlapping spots, transient water position,
   reverse lookup, reports-only filters, merged spots and reported labels.
 - [ ] Normal fishing, uncertain pools, explicit source assignment, open water,

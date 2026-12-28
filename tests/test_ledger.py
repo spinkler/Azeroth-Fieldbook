@@ -380,11 +380,20 @@ class LedgerTests(unittest.TestCase):
             assert(cash.income==90549)
         ''')
 
-    def test_cash_flow_toggle_covers_directory_and_restores_it(self):
+    def test_cash_flow_tab_keeps_directory_visible_and_filters_character_activity(self):
         lua = new_ledger()
         lua.execute('''
             shell:ShowSection('merchants');c:CashFlow()
-            assert(c.panel==c.panels.cashFlow and not c.main.directory:IsShown())
+            local m=c.main
+            assert(not c.panel and m.directory:IsVisible() and m.contactList:IsVisible())
+            assert(m.detailButtons.cashFlow.afbSelected and c.panels.cashFlow:IsVisible())
+            assert(m.details==c.panels.cashFlow.read and m.details:GetWidth()==555 and m.details:GetHeight()==257)
+            local tab=m.detailButtons.cashFlow
+            tab.scripts.OnEnter(tab)
+            assert(tab:GetText()=='Cash flow' and snapshot(GameTooltip.lines):find('login discrepancies',1,true))
+            tab.scripts.OnLeave(tab)
+            local totals=m.details.header:GetText():match('^[^\\n]+')
+            assert(totals:find('Gold in',1,true) and totals:find('Gold out',1,true) and totals:find('Net change',1,true))
             assert(c.panels.cashFlow.read.topFade and c.panels.cashFlow.read.bottomFade)
             assert(#c.panels.cashFlow.read.topFade.strips==24,'Cash Flow uses the shared parchment fades')
             assert(c.panels.cashFlow.usage:GetText():find('No row limit',1,true))
@@ -399,9 +408,9 @@ class LedgerTests(unittest.TestCase):
                 return text
             end
             assert(p.character:GetText()==ns.Ledger.Safe(ns.Ledger.Player()))
-            assert(p.character.point[4]==37 and p.character.point[5]==-88)
+            assert(p.character.parent==p.read.header.parent and p.search.parent==p)
             assert(not p.read.header:GetText():find(ns.Ledger.Safe(ns.Ledger.Player()),1,true),'Character name is outside activity text')
-            assert(not p.title:IsShown(),'Cash Flow heading stays hidden')
+            assert(p.filters:GetWidth()==22 and p.previous.point[2]>p.filters.point[2]+p.filters:GetWidth())
             assert(cashText():find('|cff80e680Gold in:|r',1,true),'Colour markup is preserved')
             assert(cashText():find('0|cffb87333c|r',1,true),'Zero uses the copper suffix colour')
             assert(not cashText():find('||cff',1,true),'Colour codes must not be escaped')
@@ -428,7 +437,9 @@ class LedgerTests(unittest.TestCase):
             assert(cashText():find('From: ',1,true),'Income names a source')
             assert(not cashText():find('Fireball',1,true))
             c:CashFlow()
-            assert(c.panel==nil and c.main.directory:IsShown())
+            assert(c.panel==nil and m.directory:IsShown() and m.detailButtons.cashFlow.afbSelected)
+            p.filters.ResetFilters();assert(not p.direction and not p.filters.afbSelected)
+            assert(cashText():find('Fireball',1,true) and cashText():find('Cloth',1,true))
         ''')
 
     def setUp(self):
@@ -650,6 +661,23 @@ class LedgerTests(unittest.TestCase):
             assert(not j:Get(e.id) and c.panel==nil)
         ''')
 
+    def test_inspection_line_only_shows_a_reason_for_incomplete_inspections(self):
+        self.lua.execute('''
+            local e=visit()
+            trainer={{name='Sword lesson',status='available',rank='',category='',price=10}}
+            fire('TRAINER_SHOW');flush();shell:ShowSection('merchants');c:Select(e.id)
+            for tab,inspection in pairs({goods=assert(e.merchantInspection),training=assert(e.trainerInspection)}) do
+                c:SelectTab(tab)
+                local stamp='Latest inspection: '..L.Date(inspection.at)
+                inspection.complete=false;inspection.reason='Partial inspection'
+                c:Refresh()
+                eq(c.main.details.text:GetText(),stamp..' • Partial inspection')
+                inspection.complete=true;inspection.reason='Readable, unfiltered inspection'
+                c:Refresh()
+                eq(c.main.details.text:GetText(),stamp)
+            end
+        ''')
+
     def test_goods_heading_uses_larger_font_and_item_quality(self):
         self.lua.execute('''
             local e=visit();shell:ShowSection('merchants');c:Select(e.id)
@@ -657,9 +685,10 @@ class LedgerTests(unittest.TestCase):
             ITEM_QUALITY_COLORS={[3]={hex='|cff0070dd'}}
             local text,blocks=c:Details(e,true)
             assert(text:find('|cff0070dd',1,true))
-            assert(blocks[1].catalogueTitle and blocks[1].text=='Known goods')
-            assert(blocks[3].heading)
-            c:Catalogue('goods');assert(c.panels.catalogue.read.blocks[3]:GetText():find('|cff0070dd',1,true))
+            assert(not text:find('Known goods',1,true))
+            assert(not text:find('Historical observations',1,true))
+            assert(blocks[1].text:find('Latest inspection: '..L.Date(e.merchantInspection.at),1,true)==1 and blocks[2].heading)
+            c:Refresh();assert(c.panels.catalogue.read.blocks[2]:GetText():find('|cff0070dd',1,true))
             C_Item.GetItemInfo=function() return nil end
             assert(c:Details(e,true):find('|cffffffff',1,true))
         ''')
@@ -685,57 +714,73 @@ class LedgerTests(unittest.TestCase):
             assert(c:Details(e,true,'training'):find('additional requirements must be met',1,true))
         """)
 
-    def test_goods_training_overlays_toggle_and_leave_notes_visible(self):
+    def test_reader_tabs_preserve_the_directory_notes_and_editor_draft(self):
         self.lua.execute('''
             local e=visit();e.note='Use the side entrance'
             trainer={{name='Sword lesson',status='available',rank='',category='',price=10}};fire('TRAINER_SHOW')
             shell:ShowSection('merchants');c:Select(e.id);local m=c.main
-            local notes=m.details.text:GetText();assert(notes:find(e.note,1,true))
-            m.detailButtons.goods.scripts.OnClick()
             local panel=c.panels.catalogue
-            assert(c.panel==panel and m.directory:IsShown() and panel.kind=='goods')
-            assert(not m.contactList:IsShown() and m.search:IsVisible())
-            assert(m.detailButtons.goods:IsVisible() and m.detailButtons.training:IsVisible())
-            assert(panel.point[2]==42 and panel.point[3]==-170)
-            assert(panel.read:GetHeight()==524)
-            for _,button in ipairs(m.catalogueHiddenButtons) do assert(not button:IsShown()) end
-            assert(panel.read.point[3]==panel.sort.point[3])
-            assert(m.detailButtons.goods.afbSelected and not m.detailButtons.training.afbSelected)
-            m.detailButtons.training.scripts.OnClick()
-            assert(c.panel==panel and panel.kind=='training')
-            for _,button in ipairs(m.catalogueHiddenButtons) do assert(not button:IsShown()) end
-            assert(not m.detailButtons.goods.afbSelected and m.detailButtons.training.afbSelected)
-            assert(m.details.text:GetText()==notes)
-            m.detailButtons.training.scripts.OnClick()
-            assert(c.panel==nil and m.directory:IsShown() and not m.detailButtons.training.afbSelected)
-            assert(panel.back==nil)
-            for _,button in ipairs(m.catalogueHiddenButtons) do assert(button:IsShown()) end
-            m.detailButtons.goods.scripts.OnClick();m.detailButtons.goods.scripts.OnClick()
-            assert(c.panel==nil and not m.detailButtons.goods.afbSelected)
+            local tabs=m.detailButtons
+            assert(tabs.goods.afbSelected and m.details==panel.read)
+            assert(m.details:GetWidth()==555 and m.details:GetHeight()==257)
+            local x=0
+            for _,key in ipairs({'goods','training','notes','cashFlow'}) do
+                local tab=tabs[key]
+                assert(tab.parent==m.notesOverlay and tab.point[2]==x and tab:GetHeight()==27)
+                x=x+tab:GetWidth()+1
+                tab.scripts.OnClick(tab)
+                assert(not c.panel and m.contactList:IsVisible() and m.search:IsVisible())
+                assert(m.edit:IsVisible() and m.reports:IsVisible() and m.remove:IsVisible() and m.manual:IsVisible())
+                for name,b in pairs(tabs) do assert(b.afbSelected==(key==name)) end
+                assert(c.panels.cashFlow:IsVisible()==(key=='cashFlow'))
+                assert(panel:IsVisible()==(key~='cashFlow'))
+                assert(panel.search:IsVisible()==(key=='goods' or key=='training'))
+                assert(panel.sort:IsVisible()==(key=='training') and panel.filters:IsVisible()==(key=='training'))
+                if key=='notes' then
+                    assert(m.details.text:GetText():find(e.note,1,true))
+                    assert(not m.details.text:GetText():find('Auto-recorded services',1,true))
+                    assert(m.services:GetText():find('Merchant',1,true))
+                end
+            end
+            assert(x<panel.search.point[2] and x<c.panels.cashFlow.search.point[2])
+            assert(not m.cashFlowButton and not m.footerBackground and not m.notesOverlay.backdrop)
+            c:Notes();local editor=c.panels.notes
+            editor.edit:SetText('Unfinished directions')
+            tabs.training.scripts.OnClick();tabs.training.scripts.OnClick()
+            assert(c.panel==editor and editor.edit:GetText()=='Unfinished directions')
+            assert(tabs.training.afbSelected and panel.kind=='training')
+            c:ClosePanel();assert(m.directory:IsShown() and m.contactList:IsVisible())
         ''')
 
-    def test_catalogue_search_filters_offerings_and_restores_contact_search(self):
+    def test_offering_search_is_independent_per_tab_and_contact(self):
         self.lua.execute('''
             local e=visit()
             trainer={{name='Sword lesson',status='available',rank='',category='',price=10},
                 {name='Axe lesson',status='available',rank='',category='',price=20}}
             fire('TRAINER_SHOW');flush();shell:ShowSection('merchants');c:Select(e.id)
             local m=c.main;m.search:SetText(e.name)
-            c:Catalogue('training');assert(m.search:GetText()=='')
-            m.search:SetText('sWoRd')
+            local search=c.panels.catalogue.search
+            c:Catalogue('training');assert(search:GetText()=='' and m.search:GetText()==e.name)
+            search:SetText('sWoRd')
             local text=c:Details(e,false,'training')
             assert(text:find('Sword lesson',1,true) and not text:find('Axe lesson',1,true))
-            m.search:SetText('no such offering')
+            search:SetText('no such offering')
             assert(c:Details(e,false,'training'):find('No offerings match your search and filters.',1,true))
-            m.search:SetText('');text=c:Details(e,false,'training')
+            search:SetText('');text=c:Details(e,false,'training')
             assert(text:find('Sword lesson',1,true) and text:find('Axe lesson',1,true))
-            c:Catalogue('goods');local name
-            for _,v in pairs(e.goods) do name=v.name;break end
-            assert(name);m.search:SetText(name)
+            search:SetText('Axe')
+            c:Catalogue('goods');assert(search:GetText()=='')
+            local name=one(e.goods).name;search:SetText(name)
             assert(c:Details(e,false,'goods'):find(name,1,true))
-            m.search:SetText('no such offering')
+            search:SetText('no such offering')
             assert(c:Details(e,false,'goods'):find('No offerings match your search and filters.',1,true))
-            c:ClosePanel();assert(m.search:GetText()==e.name and m.contactList:IsShown())
+            c:CashFlow();c.panels.cashFlow.search:SetText('loot')
+            c:Select(e.id);assert(m.detailButtons.goods.afbSelected)
+            c:Catalogue('training');assert(search:GetText()=='Axe')
+            c:Catalogue('goods');assert(search:GetText()=='no such offering')
+            assert(m.search:GetText()==e.name and c.state.query==e.name and m.contactList:IsShown())
+            local second=visit(93,'ACD');flush();c:Select(second.id)
+            assert(search:GetText()=='' and c.panels.cashFlow.search:GetText()=='loot')
         ''')
 
     def test_offering_rows_hover_metadata_dividers_and_filter_reuse(self):
@@ -770,10 +815,9 @@ class LedgerTests(unittest.TestCase):
                 assert(tooltip:find('First:',1,true) and tooltip:find('Last:',1,true))
                 assert(tooltip:find(row.view.offering.value.origin.source,1,true))
                 row.scripts.OnLeave(row)
-                c.main.search:SetText('nothing matches this')
+                c.panels.catalogue.search:SetText('nothing matches this')
                 assert(not area.rows[1]:IsShown() and not area.rows[2]:IsShown())
-                c.main.search:SetText('');assert(area.rows[2]:IsShown())
-                c:ClosePanel()
+                c.panels.catalogue.search:SetText('');assert(area.rows[2]:IsShown())
             end
         ''')
 
@@ -827,16 +871,16 @@ class LedgerTests(unittest.TestCase):
     def test_notes_toggle_and_overflow_heading_scroll_reset(self):
         self.lua.execute('''
             local e=visit();shell:ShowSection('merchants');c:Select(e.id);local m=c.main
-            m.detailButtons.services.scripts.OnClick();assert(m.detailButtons.services.afbSelected)
+            m.edit.scripts.OnClick();assert(m.edit.afbSelected)
             c.panels.notes.edit:SetText('Unsaved draft')
-            m.detailButtons.services.scripts.OnClick();assert(c.panel==nil and not m.detailButtons.services.afbSelected)
-            m.detailButtons.services.scripts.OnClick();assert(c.panels.notes.edit:GetText()=='Unsaved draft')
-            c:Catalogue('goods');local area=c.panels.catalogue.read;local label=area.blocks[3]
+            m.edit.scripts.OnClick();assert(c.panel==nil and not m.edit.afbSelected)
+            m.edit.scripts.OnClick();assert(c.panels.notes.edit:GetText()=='Unsaved draft')
+            c:Catalogue('goods');local area=c.panels.catalogue.read;local label=area.blocks[2]
             GameFontNormal={GetFont=function() return 'font',14,'' end}
             label.SetFont=function(_,_,size) headingSize=size end
-            label.GetUnboundedStringWidth=function() return 500 end
+            label.GetUnboundedStringWidth=function() return 700 end
             c:Refresh();assert(headingSize==17)
-            local view=area.headingViews[3];assert(view.contentWidth==501)
+            local view=area.headingViews[2];assert(view.contentWidth==701)
             local tooltipLink
             GameTooltip={IsOwned=function() return false end,SetOwner=function() end,SetHyperlink=function(_,link) tooltipLink=link end,
                 AddLine=function() end,Show=function() end,Hide=function() tooltipLink=nil end}
@@ -846,7 +890,7 @@ class LedgerTests(unittest.TestCase):
 
             assert(label:GetWidth()==view:GetWidth())
             view.scripts.OnEnter(view);assert(view.scripts.OnUpdate)
-            assert(label:GetWidth()==501)
+            assert(label:GetWidth()==701)
             view.scripts.OnUpdate(view,2);assert(view:GetHorizontalScroll()>0)
             view.scripts.OnLeave(view);assert(view:GetHorizontalScroll()==0 and not view.scripts.OnUpdate)
             assert(label:GetWidth()==view:GetWidth())
@@ -866,7 +910,7 @@ class LedgerTests(unittest.TestCase):
             GameFontNormal={GetFont=function() return 'font',14,'' end}
             GameFontHighlightSmall={GetFont=function() return 'font',12,'' end}
             local e=visit();shell:ShowSection('merchants');c:Select(e.id);c:Catalogue('goods')
-            local area=c.panels.catalogue.read;local label=area.blocks[3];local size=17
+            local area=c.panels.catalogue.read;local label=area.blocks[2];local size=17
             label.GetFont=function() return 'font',size,'' end
             label.SetFont=function(_,_,value) size=value end
             for i=1,20 do
@@ -913,16 +957,16 @@ class LedgerTests(unittest.TestCase):
     def test_notes_and_map_toolbar_spacing(self):
         self.lua.execute('''
             local e=visit();shell:ShowSection('merchants');c:Select(e.id);local m=c.main
-            assert(m.notes==nil)
-            assert(m.sightings.point[3]==-174)
-            assert(m.link.parent==m and m.link.point[2]==654 and m.link.point[3]==-89)
-            assert(m.link.point[2]+m.link:GetWidth()==922)
-            local goods=m.detailButtons.goods
-            assert(goods.parent==m.directory and goods.point[2]==42 and goods:GetWidth()==122)
-            assert(m.search.point[3]-m.search:GetHeight()>goods.point[3])
+            assert(m.sightings.point[2]==m.side and m.sightings:GetWidth()==190)
+            assert(m.link.parent==m and m.link.point[2]+m.link:GetWidth()==922)
+            assert(m.name.point[2]+m.name:GetWidth()<m.favourite.point[2])
             assert(m.count.point[3]>m.search.point[3])
-            assert(goods.point[3]-goods:GetHeight()>m.contactList.point[3])
-            assert(not m.details.text:GetText():find('Access notes',1,true))
+            assert(m.search.point[3]-m.search:GetHeight()>m.contactList.point[3])
+            assert(m.contactList.point[3]==-140 and m.contactList:GetHeight()==492)
+            assert(m.contactList.point[3]-m.contactList:GetHeight()>m.edit.point[3])
+            assert(m.details.parent.parent==m.notesOverlay)
+            c:SelectTab('notes')
+            assert(not m.details.text:GetText():find('Auto-recorded services',1,true))
             e.note='Upstairs';c:Refresh();assert(m.details.text:GetText():find('Upstairs',1,true))
         ''')
 
@@ -1673,8 +1717,8 @@ class LedgerUITests(unittest.TestCase):
                 flush();assert(pin.icon.texture==L.ContactIcon(j,e))
                 assert(pin.icon.texture:find(expected,1,true),pin.icon.texture)
             end
-            assert(m.mapOptions.point[3]==m.sightings.point[3] and m.mapOptions.point[2]>m.sightings.point[2]+m.sightings:GetWidth())
-            assert(m.mapOptions:GetText():find('Services + trades',1,true))
+            assert(m.mapOptions.point[2]==m.sightings and m.mapOptions.point[3]=='BOTTOMLEFT')
+            assert(m.mapOptions:GetText()=='Map icons' and m.iconStyle:GetText()=='Services + trades')
             check('Repair')
             choose(openMenu(m.mapOptions),'Classic coins');check('INV_Misc_Coin_01')
             choose(openMenu(m.mapOptions),'20 px');flush()
@@ -1754,8 +1798,9 @@ class LedgerUITests(unittest.TestCase):
             local area=c.panels.catalogue.read;local lesson=one(e.lessons)
             local before=snapshot(e)
             local text,blocks=c:Details(e,true,'training')
-            assert(blocks[1].catalogueTitle and blocks[1].text=='Observed Training')
-            assert(blocks[3].heading and blocks[3].text:find('|T123:18:18:0:0|t ',1,true))
+            assert(not text:find('Observed Training',1,true))
+            assert(blocks[1].text:find('Latest inspection:',1,true)==1)
+            assert(blocks[2].heading and blocks[2].text:find('|T123:18:18:0:0|t ',1,true))
             assert(text:find('|cff80e680Sword lesson|r',1,true) and text:find('(Rank 2)',1,true))
             assert(text:find('|cffffd100Required: Level 20|r',1,true))
             assert(select(2,text:gsub('Required:', ''))==1)
@@ -1767,7 +1812,7 @@ class LedgerUITests(unittest.TestCase):
             assert(not text:find('First:',1,true) and not text:find('Last: '..L.Date(lesson.last),1,true))
             assert(text:match('Price: ([^\n]+)')=='1|cffffd100g|r 23|cffc7c7cfs|r 45|cffb87333c|r')
             assert(c:Details(e,false,'training'):match('Price: ([^\n]+)')=='1g 23s 45c')
-            local view=area.headingViews[3]
+            local view=area.headingViews[2]
             assert(view.icon.texture==123 and view.icon:GetWidth()==40 and view.icon:IsShown())
             local tooltipLink
             C_Spell={GetSpellLink=function(identifier)
@@ -1782,8 +1827,8 @@ class LedgerUITests(unittest.TestCase):
             view.iconHover.scripts.OnEnter(view.iconHover);assert(GameTooltip:GetText()=='Sword lesson (Rank 2)')
             view.iconHover.scripts.OnLeave()
 
-            assert(area.blocks[4].point[2]==46 and area.blocks[4]:GetWidth()==182)
-            assert(not area.blocks[3]:GetText():find('|T',1,true))
+            assert(area.blocks[3].point[2]==46 and area.blocks[3]:GetWidth()==area:GetWidth()-46)
+            assert(not area.blocks[2]:GetText():find('|T',1,true))
             assert(snapshot(e)==before,'Display must not change observations')
             for status,color in pairs({unavailable='ff80e680',used='ff999999',unknown='ff80e680'}) do
                 lesson.availability=status
@@ -1813,7 +1858,7 @@ class LedgerUITests(unittest.TestCase):
             for i=1,20 do trainer[i]={name='Lesson '..i,status='available',level=i,rank='',category='',price=100} end
             fire('TRAINER_SHOW');flush();c:Select(e.id);c:Catalogue('training')
             local area=c.panels.catalogue.read;local body=area.blocks[1].parent
-            local view=area.headingViews[3];local mapZoom=m.map.zoom
+            local view=area.headingViews[2];local mapZoom=m.map.zoom
             assert(body:GetHeight()>area:GetHeight() and area.ScrollBar:IsShown() and area.mouseWheel)
             for _,surface in ipairs({area,body,view,view.hover,view.iconHover}) do
                 area:SetVerticalScroll(0);surface.scripts.OnMouseWheel(surface,-1)
@@ -1831,53 +1876,56 @@ class LedgerUITests(unittest.TestCase):
 
     def test_training_requires_personal_or_reported_lessons(self):
         self.lua.execute('''
-            assert(m.detailButtons.training.enabled==false and m.detailButtons.training:IsShown())
-            c:Catalogue('training');assert(c.panel==nil)
+            local goods,training=m.detailButtons.goods,m.detailButtons.training
+            assert(not training:IsEnabled() and training:IsShown() and m.detailButtons.cashFlow.afbSelected)
+            c:Catalogue('training');assert(m.detailButtons.cashFlow.afbSelected)
             local e=visit();flush();c:Select(e.id)
-            assert(m.detailButtons.goods.enabled==true and m.detailButtons.training.enabled==false)
-            assert(m.detailButtons.goods:IsShown() and m.detailButtons.training:IsShown())
-            assert(m.detailButtons.goods.point[2]==42 and m.detailButtons.goods:GetWidth()==122)
-            c:Catalogue('training');assert(c.panel==nil)
+            assert(goods:IsEnabled() and goods.afbSelected and not training:IsEnabled())
+            local title
+            for _,o in ipairs(objects) do if o.parent==training and o.kind=='FontString' then title=o end end
+            assert(title.textColor[1]<.5 and title.textColor[2]<.5 and title.textColor[3]<.5)
+            local left,width=training.point[2],training:GetWidth()
+            c:Catalogue('training');assert(goods.afbSelected)
             trainer={{name='Sword lesson',status='available',rank='',category='',price=10}}
             fire('TRAINER_SHOW');flush()
-            assert(m.detailButtons.training.enabled==true)
-            assert(m.detailButtons.goods:IsShown() and m.detailButtons.training:IsShown())
-            assert(m.detailButtons.goods.point[2]==42 and m.detailButtons.training.point[2]==170)
-            assert(m.detailButtons.goods:GetWidth()==122 and m.detailButtons.training:GetWidth()==122)
-            local goods=e.goods;e.goods={};j:Changed(e.id);flush();c:Refresh()
-            assert(m.detailButtons.goods:IsShown() and not m.detailButtons.goods.enabled and m.detailButtons.training:IsShown())
-            assert(m.detailButtons.training.point[2]==170 and m.detailButtons.training:GetWidth()==122)
-            e.goods=goods;j:Changed(e.id);flush();c:Refresh()
-            assert(m.detailButtons.goods:GetWidth()==122 and m.detailButtons.training:GetWidth()==122)
-            c:Catalogue('training');assert(c.panel==c.panels.catalogue and c.panel.kind=='training')
-            c:ClosePanel()
+            assert(training:IsEnabled() and title.textColor[1]>.5)
+            assert(goods:IsShown() and training:IsShown() and training.point[2]==left)
+            local stock=e.goods;e.goods={};j:Changed(e.id);flush();c:Refresh()
+            assert(goods:IsShown() and not goods:IsEnabled() and training.afbSelected)
+            assert(training.point[2]==left and training:GetWidth()==width)
+            e.goods=stock;j:Changed(e.id);flush();c:Refresh()
+            assert(goods:IsEnabled() and training.afbSelected and c.panels.catalogue.kind=='training')
             local report=reportFor(e);assert(j:Remove(e.id));flush()
             local reported=import(j,report);flush();c:Select(reported.id)
             assert(next(reported.lessons)==nil and #reported.reports>0)
             assert(m.detailButtons.training.enabled==true)
-            c:Catalogue('training');assert(c.panel==c.panels.catalogue)
-            c:ClosePanel();local empty=assert(j:Manual({name='Empty contact'}));flush();c:Select(empty.id)
+            c:Catalogue('training');assert(training.afbSelected and c.panels.catalogue:IsVisible())
+            local first=m.details.rows[1]
+            assert(first.top==0 and first.view.offering.reported and first.view.lesson.name=='Sword lesson')
+            local empty=assert(j:Manual({name='Empty contact'}));flush();c:Select(empty.id)
+            assert(m.detailButtons.notes.afbSelected)
             assert(m.detailButtons.training.enabled==false and m.detailButtons.training:IsShown())
         ''')
 
     def test_known_goods_requires_personal_or_reported_offerings(self):
         self.lua.execute('''
             assert(m.detailButtons.goods.enabled==false and m.detailButtons.goods:IsShown())
-            c:Catalogue('goods');assert(c.panel==nil)
+            c:Catalogue('goods');assert(m.detailButtons.cashFlow.afbSelected)
             local empty=assert(j:Manual({name='Empty merchant',role='merchant'}));flush();c:Select(empty.id)
             assert(m.detailButtons.goods.enabled==false and m.detailButtons.goods:IsShown())
-            c:Catalogue('goods');assert(c.panel==nil)
+            c:Catalogue('goods');assert(m.detailButtons.notes.afbSelected)
             local stocked=visit();flush();c:Select(stocked.id)
             assert(m.detailButtons.goods.enabled==true)
-            c:Catalogue('goods');assert(c.panel==c.panels.catalogue)
-            c:ClosePanel()
+            c:Catalogue('goods');assert(m.detailButtons.goods.afbSelected and m.contactList:IsVisible())
             local report=reportFor(stocked)
             assert(j:Remove(stocked.id));flush()
             local reported=import(j,report);flush();c:Select(reported.id)
             assert(next(reported.goods)==nil and #reported.reports>0)
             assert(m.detailButtons.goods.enabled==true)
-            c:Catalogue('goods');assert(c.panel==c.panels.catalogue)
-            c:ClosePanel();c:Select(empty.id)
+            c:Catalogue('goods');assert(m.detailButtons.goods.afbSelected and c.panels.catalogue:IsVisible())
+            local first=m.details.rows[1]
+            assert(first.top==0 and first.view.offering.reported)
+            c:Select(empty.id)
             assert(m.detailButtons.goods.enabled==false and m.detailButtons.goods:IsShown())
         ''')
 
@@ -1948,17 +1996,78 @@ class LedgerUITests(unittest.TestCase):
             choose(openMenu(m.filters),'Clear');assert(c.state.query=='' and #c.rows==1 and c.state.selected==e.id)
         ''')
 
-    def test_map_geometry_exact_independent_state_and_tooltip(self):
+    def test_map_fit_zoom_and_sighting_survive_expansion(self):
         self.lua.execute('''
             local e=visit();flush();c:Select(e.id)
-            assert(m.map.point[1]=='TOP' and m.map.point[2]==m and m.map.point[3]=='TOPLEFT' and m.map.point[4]==632 and m.map.point[5]==-205)
+            assert(m.map.point[1]=='TOP' and m.map.point[2]==m.mapArea and m.map.point[3]=='TOPLEFT')
+            assert(m.map.point[4]==528 and m.map.point[5]==-148 and m.side:IsVisible())
             local adapter={Get=function() end,List=function() return {} end,Layer=function() return true end,WeatherText=function() return '' end}
             local atlas=ns.CreateAtlasMap(CreateFrame('Frame'),adapter,function() end,function() end);atlas:Render(101)
-            assert(atlas:GetWidth()==m.map:GetWidth() and atlas:GetHeight()==m.map:GetHeight())
+            local width,height=m.map:GetWidth(),m.map:GetHeight()
+            eq(width,atlas:GetWidth()*.65);eq(height,atlas:GetHeight()*.65)
             local pin=m.map.pins[1];assert(pin:IsShown());pin.scripts.OnEnter(pin)
             local text=snapshot(GameTooltip.lines);assert(text:find('Bowyer',1,true) and text:find('Encountered near',1,true) and text:find('25.00',1,true))
             m.map.zoom=2;m.map.panX=20;m.map.panY=20;c:Refresh();assert(atlas.zoom==1 and m.map.zoom==2)
             assert(m.map.pins~=atlas.pins and not AzerothFieldbookAtlasDB)
+            local x,y=m.map.panX/width,m.map.panY/height
+            click(m.map.expandButton);m.mapArea.scripts.OnUpdate(m.mapArea,.24)
+            assert(m.map.expanded and m.map:GetWidth()==atlas:GetWidth() and m.map:GetHeight()==atlas:GetHeight())
+            assert(m.map.point[4]==632 and m.map.point[5]==-185)
+            assert(m.notesOverlay.point[3]==-590 and m.notesOverlay:GetHeight()==111 and m.details:GetHeight()==75)
+            assert(m.wide.point[3]+m.sightings.point[5]-m.sightings:GetHeight()>m.map.point[5]+4)
+            assert(m.sightings:GetWidth()+8+m.mapOptions:GetWidth()<m.wideDates.point[2])
+            assert(m.wideDates:GetText():find(m.first:GetText(),1,true) and m.wideDates:GetText():find(m.last:GetText(),1,true))
+            assert(not m.side:IsVisible() and m.wide:IsVisible() and m.sightings.point[2]==m.wide)
+            assert(m.mapOptions.point[2]==m.sightings and m.mapOptions.point[3]=='RIGHT')
+            assert(m.mapOptions:GetText():find('Services + trades',1,true))
+            assert(m.map.zoom==2 and math.abs(m.map.panX/m.map:GetWidth()-x)<.0001 and math.abs(m.map.panY/m.map:GetHeight()-y)<.0001)
+            assert(m.map.pins[1]==pin and pin.selected=='1' and pin:GetScale()==.5)
+            assert(math.abs(pin.point[4]-.25*m.map:GetWidth()*2)<.001)
+            click(m.map.expandButton);m.mapArea.scripts.OnUpdate(m.mapArea,.24)
+            assert(m.map:GetWidth()==width and m.map:GetHeight()==height and m.map.zoom==2)
+            assert(m.mapOptions:GetText()=='Map icons' and m.side:IsVisible())
+        ''')
+
+    def test_map_animation_and_reader_reversal_keep_tab_scroll_drafts_and_cash_page(self):
+        self.lua.execute('''
+            local stock={}
+            for i=1,28 do
+                stock[i]=item(1000+i,2,125,'Supplies '..i)
+                trainer[i]={name='Skill '..i,status='available',level=i,rank='',category='',price=100}
+            end
+            local e=visit(42,'AAA',stock);fire('TRAINER_SHOW');flush();c:Select(e.id)
+            local cash={income=60,expense=0,entries={}}
+            for i=1,60 do cash.entries[i]={at=now-i,amount=1,balance=61-i,context='Supplies'} end
+            AzerothFieldbookLedgerDB={cashFlow=cash}
+            local tabs=m.detailButtons
+            local function advance(dt) m.mapArea.scripts.OnUpdate(m.mapArea,dt) end
+            local button=m.map.expandButton
+            local p=c.panels.cashFlow
+            c.panels.catalogue.search:SetText('supplies');m.details:SetVerticalScroll(48)
+            click(tabs.training);m.details:SetVerticalScroll(90)
+            click(tabs.goods);eq(m.details:GetVerticalScroll(),48)
+            click(button);advance(.08)
+            assert(m.map:GetScale()>1 and m.details:GetHeight()<257)
+            click(tabs.cashFlow);p.search:SetText('supplies');click(p.next)
+            assert(m.details==p.read and p.read.first==26 and m.details:GetHeight()<257)
+            click(button);advance(.1)
+            assert(m.map:GetScale()==1 and m.details:GetHeight()==257 and not m.map.expanded)
+            click(button);advance(.15)
+            click(tabs.training);eq(m.details:GetVerticalScroll(),90)
+            assert(m.map.expanded and m.mapControls.alpha<1 and m.details:GetHeight()<257)
+            c:Notes();c.panels.notes.edit:SetText('Draft')
+            shell:ShowSection('other');assert(not m.mapArea.scripts.OnUpdate and not m.map.scripts.OnUpdate)
+            shell:ShowSection('merchants')
+            assert(m.map.expanded and m.map:GetScale()==1 and m.details:GetHeight()==75)
+            click(m.expand);m.notesOverlay.scripts.OnUpdate(m.notesOverlay,.09)
+            click(tabs.cashFlow);assert(m.details:GetHeight()>75 and m.details:GetHeight()<517)
+            m.notesOverlay.scripts.OnUpdate(m.notesOverlay,.1)
+            assert(not m.map:IsVisible() and m.details:GetHeight()==517 and p.read.first==26)
+            assert(p.search:GetText()=='supplies' and c.panels.notes.edit:GetText()=='Draft')
+            click(tabs.goods);eq(m.details:GetVerticalScroll(),48)
+            click(m.expand);m.notesOverlay.scripts.OnUpdate(m.notesOverlay,.19)
+            assert(m.map:IsVisible() and m.map.expanded and m.details:GetHeight()==75)
+            assert(c.state.selected==e.id and c.panels.catalogue.search:GetText()=='supplies')
         ''')
 
     def test_ledger_zoom_separates_stops_without_enlarging_icons_or_counts(self):
@@ -2003,11 +2112,14 @@ class LedgerUITests(unittest.TestCase):
 
     def test_section_switch_editor_draft_scroll_and_background_capture(self):
         self.lua.execute('''
-            local e=visit();flush();c:Select(e.id);m.search:SetText('Bowyer');c:Notes()
+            local stock={};for i=1,20 do stock[i]=item(1000+i,2,125) end
+            local e=visit(42,'AAA',stock);flush();c:Select(e.id);m.search:SetText('Bowyer');c:Notes()
             local p=c.panels.notes;p.edit:SetText('Unfinished access note');m.details:SetVerticalScroll(20)
             local width,height=shell:GetFrame():GetWidth(),shell:GetFrame():GetHeight()
             shell:ShowSection('other');items[1].numAvailable=0;fire('MERCHANT_UPDATE');flush()
-            assert(shell.active=='other' and one(e.goods).stock.state=='soldout')
+            local first
+            for _,v in pairs(e.goods) do if v.itemID==1001 then first=v end end
+            assert(shell.active=='other' and first.stock.state=='soldout')
             shell:ShowSection('merchants');assert(m.search:GetText()=='Bowyer' and p.edit:GetText()=='Unfinished access note')
             assert(c.state.selected==e.id and m.details:GetVerticalScroll()==20)
             assert(shell:GetFrame():GetWidth()==width and shell:GetFrame():GetHeight()==height)
@@ -2017,7 +2129,7 @@ class LedgerUITests(unittest.TestCase):
         self.lua.execute('''
             local e=visit();flush();c:Select(e.id);j:Annotate(e.id,'Secret access notes');flush()
             c:Reports();local p=c.panels.reports;assert(not p.notes:GetChecked())
-            assert(p:GetWidth()==260 and p:GetHeight()==615 and m.map.point[5]==-205)
+            assert(p:GetWidth()==260 and p:GetHeight()==615 and m.map.point[5]==-148)
             p.data:SetText(assert(R.Encode(reportFor(e))))
             c:ClosePanel();c:Notes();c:ClosePanel();c:Catalogue();c:ClosePanel();c:Manual();c:ClosePanel();c:Identity();c:ClosePanel()
             local count=#objects
@@ -2035,17 +2147,30 @@ class LedgerUITests(unittest.TestCase):
             assert(#c.rows==1)
         ''')
 
-    def test_runtime_loading_and_exact_map_anchor_reference(self):
+    def test_runtime_loading_and_map_reader_matches_treasure(self):
         toc = (ROOT / 'AzerothFieldbook.toc').read_text(encoding='utf-8')
         self.assertIn('AzerothFieldbookLedgerDB', toc)
         self.assertIn('LedgerTracking.lua', toc)
         self.assertLess(toc.index('LedgerJournal.lua'), toc.index('LedgerIcons.lua'))
         self.assertLess(toc.index('LedgerIcons.lua'), toc.index('LedgerMap.lua'))
-        atlas = (ROOT / 'AtlasBook.lua').read_text(encoding='utf-8')
-        ledger = (ROOT / 'LedgerBook.lua').read_text(encoding='utf-8')
-        anchor = 'm.map:SetPoint("TOP",m,"TOPLEFT",632,-205)'
-        self.assertIn(anchor, atlas)
-        self.assertIn(anchor, ledger)
+        from treasure_test_harness import new_treasure
+        treasure = new_treasure(True)
+        geometry = """function()
+            return m.map.point[4],m.map.point[5],m.map:GetWidth(),m.map:GetHeight(),m.map:GetScale(),
+                m.mapControls.alpha,m.notesOverlay.point[3],m.notesOverlay:GetWidth(),m.notesOverlay:GetHeight(),
+                m.details.point[3],m.details:GetWidth(),m.details:GetHeight(),m.mapArea:IsVisible()
+        end"""
+        for action in [
+            '', 'click(m.map.expandButton);m.mapArea.scripts.OnUpdate(m.mapArea,.08)',
+            'm.mapArea.scripts.OnUpdate(m.mapArea,.17)',
+            'click(m.expand);m.notesOverlay.scripts.OnUpdate(m.notesOverlay,.09)',
+            'm.notesOverlay.scripts.OnUpdate(m.notesOverlay,.1)',
+            'click(m.expand);m.notesOverlay.scripts.OnUpdate(m.notesOverlay,.2)',
+            'click(m.map.expandButton);m.mapArea.scripts.OnUpdate(m.mapArea,.25)',
+        ]:
+            for lua in [self.lua, treasure]:
+                lua.execute(action)
+            self.assertEqual(self.lua.eval(geometry)(), treasure.eval(geometry)())
 
     def test_report_controls_require_current_preview_and_explicit_note_choice(self):
         self.lua.execute('''
@@ -2089,7 +2214,7 @@ class LedgerUITests(unittest.TestCase):
                 for _,scale in ipairs({0.5,0.75,1,1.25,1.5}) do
                     root:SetScale(scale);c:Refresh()
                     assert(m.map:GetEffectiveScale()==root:GetEffectiveScale())
-                    assert(m.map.point[4]==632 and m.map.point[5]==-205)
+                    assert(m.map.point[4]==528 and m.map.point[5]==-148)
                     assert(root:GetWidth()==width and root:GetHeight()==height)
                 end
             end
@@ -2102,11 +2227,11 @@ class LedgerUITests(unittest.TestCase):
             now=now+1;px=0.5;visit();flush();assert(c.state.sightingKey==key and c.state.sighting==3)
             m.search:SetText('not found');assert(m.status==nil and c.state.selected==e.id);c:Reset()
             vendorNPC=50;spawn='DEF';fire('BANKFRAME_OPENED');flush();local bank=j:Get(saved.aliases[UnitGUID('npc')]);c:Select(bank.id)
-            assert(c.state.detail=='services' and not m.details.text:GetText():find('No goods',1,true))
+            assert(c.state.detail=='notes' and not m.details.text:GetText():find('No goods',1,true))
             trainer={{name='Sword lesson',status='available',rank='',category='',price=10}}
             vendorNPC=51;spawn='AAA';fire('TRAINER_SHOW');flush();c:Select(t.visits.trainer.contact)
-            assert(c.state.detail=='training' and not m.details.text:GetText():find('Observed Training',1,true))
-            c:Catalogue('training');assert(c.panels.catalogue.read.text:GetText():find('Observed Training',1,true))
+            assert(c.state.detail=='training' and m.detailButtons.training.afbSelected)
+            assert(m.details.text:GetText():find('Latest inspection:',1,true)==1)
             assert(L.Date(0)=='Not recorded')
         ''')
 

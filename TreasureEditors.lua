@@ -1,6 +1,6 @@
 local _, ns = ...
 local T,U=ns.Treasure,ns.AtlasUI
--- Page-owned left-column editors keep the Atlas-sized map and outside tabs clear.
+-- Page-owned left-column editors keep both map sizes and outside tabs clear.
 function T.ParseItems(text)
     if type(text)~="string" or #text>12000 then return nil,"Contents text is too long." end
     local rows={}

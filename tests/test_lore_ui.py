@@ -147,9 +147,79 @@ class LoreUITests(unittest.TestCase):
             assert(not e.pages[3].personallyViewed)
         ''')
 
+    def test_source_controls_and_dated_details_stay_with_the_selected_tab(self):
+        self.lua.execute('''
+            local e=writing()
+            e.pages[1].at=now-7200;e.pages[3].at=now-3600
+            local before=snapshot(e)
+            c:Select(e.id)
+            local reader=m.reader
+            local toggle,stamp=reader.sourceToggle,reader.sourceTime
+            assert(m.sourceMenu.parent==reader.text.parent and m.pagePrevious.parent==m.sourceMenu.parent)
+            assert(m.pageNext.parent==m.sourceMenu.parent and m.pageNext.point[2]+m.pageNext:GetWidth()<=reader:GetWidth())
+            assert(m.sourceMenu:GetText()=='Page 1' and not m.pagePrevious:IsEnabled() and m.pageNext:IsEnabled())
+            assert(toggle:IsVisible() and toggle.highlightTexture and toggle.caption:GetText()=='Show source details')
+            assert(not reader.header:IsShown() and stamp:IsVisible())
+            assert(stamp:GetText()=='Opened '..ns.AtlasUI.Date(e.pages[1].at))
+            local top=reader.text.point[3]
+            assert(top<toggle.point[5]-toggle:GetHeight())
+            click(toggle)
+            assert(reader.header:IsVisible() and not stamp:IsShown() and toggle.caption:GetText()=='Hide source details')
+            assert(reader.header:GetText():find(ns.AtlasUI.Date(e.pages[1].at),1,true))
+            assert(reader.text.point[3]<top-reader.header:GetStringHeight())
+            click(m.detailButtons.overview)
+            for _,b in ipairs({m.sourceMenu,m.pagePrevious,m.pageNext,toggle,stamp,reader.header}) do assert(not b:IsVisible()) end
+            click(m.detailButtons.sources);assert(reader.header:IsVisible())
+            click(toggle);assert(reader.text.point[3]==top and not reader.header:IsShown())
+            click(m.pageNext)
+            assert(m.sourceMenu:GetText():find('missing',1,true) and not toggle:IsShown() and not stamp:IsShown())
+            click(m.pageNext)
+            assert(not m.pageNext:IsEnabled() and m.pagePrevious:IsEnabled())
+            assert(stamp:GetText()=='Retrieved '..ns.AtlasUI.Date(e.pages[3].at))
+            assert(reader:GetHeight()==517 and not m.mapArea:IsShown())
+            assert(m.notesOverlay.point[3]==-148 and m.notesOverlay:GetHeight()==553)
+            assert(snapshot(e)==before,'Reading controls must not modify the preserved entry')
+        ''')
+
+    def test_source_details_follow_each_entry_and_keep_the_original_capture_time(self):
+        self.lua.execute('''
+            local e=writing()
+            e.pages[3].personallyViewed=true
+            c:Select(e.id);c:Page(0,'page:3')
+            assert(m.reader.sourceTime:GetText()=='Retrieved '..ns.AtlasUI.Date(e.pages[3].at))
+            click(m.reader.sourceToggle)
+            local manual=assert(j:Create('writing',{title='Transcription'}))
+            local passage=assert(j:AddPassage(manual.id,{raw='Handwritten words',nature='source',origin='manual',method='manual',at=now-120}))
+            c:Select(manual.id)
+            assert(m.reader.sourceTime:IsVisible() and m.reader.sourceTime:GetText()=='Recorded '..ns.AtlasUI.Date(passage.at))
+            c:Select(e.id)
+            assert(m.reader.header:IsVisible() and m.sourceMenu:GetText()=='Page 3')
+            c:Select(manual.id)
+            assert(not m.reader.header:IsShown() and m.reader.sourceToggle.caption:GetText()=='Show source details')
+        ''')
+
+    def test_long_titles_and_hover_follow_recycled_catalogue_rows(self):
+        self.lua.execute('''
+            local book=writing(string.rep('Archive ',10))
+            local person=assert(j:Create('person',{title='Guide'}))
+            flush()
+            local row=m.rows[1];local view=row.nameViewport
+            assert(row.id==book.id and row.divider and row.highlightTexture)
+            row.name.GetUnboundedStringWidth=function() return row.id==book.id and 300 or 50 end
+            row.scripts.OnEnter(row);view.scripts.OnUpdate(view,1.8)
+            assert(view:GetHorizontalScroll()==24 and GameTooltip:GetText()==book.title)
+            c:DrawIndex(50)
+            assert(row.id==person.id and not view.scripts.OnUpdate and view:GetHorizontalScroll()==0)
+            assert(GameTooltip:GetText()=='Guide' and GameTooltip.lines[1].text=='People')
+            row.scripts.OnLeave(row);assert(not GameTooltip:IsShown())
+        ''')
+
     def test_reading_position_per_entry_and_background_refresh(self):
         self.lua.execute('''
-            local a=writing('A');local b=writing('B');c:Select(a.id);c:Page(2);m.reader:SetVerticalScroll(82)
+            local a=writing('A');local b=writing('B')
+            a.pages[3].raw=string.rep('Third page of a long work. ',240)
+            b.pages[1].raw=string.rep('First page of a long work. ',240)
+            c:Select(a.id);c:Page(2);m.reader:SetVerticalScroll(82)
             c:Select(b.id);m.reader:SetVerticalScroll(25);c:Select(a.id)
             assert(m.reader:GetVerticalScroll()==82 and c.state.reading[a.id].source=='page:3')
             j:AddPassage(a.id,{raw='New background evidence',origin='captured',nature='source',method='observed'})
@@ -182,7 +252,7 @@ class LoreUITests(unittest.TestCase):
             p.raw:SetText('Preserved transcription |Hunsafe:123|hLabel|h');p.source:SetText('Monument text');click(p.save)
             assert(mystery.notes=='Private note' and #mystery.passages==1 and mystery.passages[1].origin=='manual')
             assert(mystery.passages[1].raw:find('|Hunsafe',1,true))
-            c:Page(1);assert(not m.reader.text:GetText():find('|Hunsafe',1,true))
+            click(m.detailButtons.sources);assert(not m.reader.text:GetText():find('|Hunsafe',1,true))
         ''')
 
     def test_oversized_transcription_is_refused_without_truncation(self):
@@ -228,21 +298,134 @@ class LoreUITests(unittest.TestCase):
             assert(all.selected() and not manual.selected() and not partial.selected() and not revisit.selected())
         """)
 
+    def test_reader_tabs_restore_saved_pages_and_separate_private_notes(self):
+        self.lua.execute('''
+            local tabs=m.detailButtons
+            assert(m.reader==m.details and not m.mapArea:IsShown() and m.reader:GetHeight()==517)
+            for _,tab in pairs(tabs) do assert(not tab.afbSelected and not tab:IsEnabled()) end
+            local a=writing('Old bookmark')
+            a.pages[3].raw=string.rep('Archived third page. ',210)
+            a.notes=string.rep('Private observations. ',180)
+            c.state.reading[a.id]={source='page:3',scroll=55}
+            c:Select(a.id)
+            assert(tabs.sources.afbSelected and m.reader:GetVerticalScroll()==55 and not tabs.reports:IsEnabled())
+            assert(m.reader.text:GetText():find('Archived third page',1,true) and not m.reader.text:GetText():find('Private',1,true))
+            click(tabs.overview)
+            assert(m.reader.text:GetText():find('Private observations',1,true) and m.reader.text:GetText():find('Missing pages: 2',1,true))
+            m.reader:SetVerticalScroll(70)
+            click(tabs.sources);assert(m.reader:GetVerticalScroll()==55)
+            click(m.pagePrevious);assert(m.reader.text:GetText():find('not been preserved',1,true))
+            choose(openMenu(m.sourceMenu),'Page 3');assert(c.state.reading[a.id].source=='page:3')
+            click(tabs.overview);assert(m.reader:GetVerticalScroll()==70)
+            local other=assert(j:Create('mystery',{title='Who left this?',nextStep='Check the quay'}))
+            c:Select(other.id)
+            assert(tabs.overview.afbSelected and not tabs.sources:IsEnabled() and not tabs.reports:IsEnabled())
+            assert(m.reader.text:GetText():find('Check the quay',1,true))
+            assert(j:AddPassage(other.id,{raw='Source fragment',origin='manual',nature='source',method='manual'}))
+            flush();assert(tabs.sources:IsEnabled() and tabs.overview.afbSelected)
+            click(tabs.sources);assert(m.reader.text:GetText()=='Source fragment')
+            c:Select(a.id);assert(tabs.overview.afbSelected and m.reader:GetVerticalScroll()==70)
+        ''')
+
+    def test_new_locations_update_map_without_resetting_reading_or_report_selection(self):
+        self.lua.execute('''
+            local e=writing('Archive in progress');c:Select(e.id);c:Page(2)
+            assert(not c.state.mapID and m.map.emptyShade:IsShown())
+            local function observation(x)
+                assert(j:AddLocation(e.id,{precision='player',origin='captured',mapID=102,zone='Synthetic hills',
+                    x=x,y=2500,meaning='read'}))
+                flush()
+            end
+            observation(1200)
+            assert(c.state.mapID==102 and m.map.displayedMapID==102 and not m.map.emptyShade:IsShown())
+            assert(m.detailButtons.sources.afbSelected and c.state.reading[e.id].source=='page:3')
+            e.reports={{sender='Witness',pages={},passages={},locations={{zone='Synthetic coast',mapID=101,
+                x=4000,y=2000,meaning='observation',origin='captured',note='From a report'}}}}
+            c:Refresh();click(m.detailButtons.locations);click(m.reader.overviewRows[2])
+            assert(c.state.mapID==101 and c.state.location==2)
+            observation(1800)
+            assert(c.state.location==3 and c.state.mapID==101 and m.reader.overviewRows[3].selected:IsShown())
+            assert(m.locationDescription.text:GetText():find('From a report',1,true))
+            click(m.detailButtons.sources);assert(c.state.reading[e.id].source=='page:3')
+        ''')
+
+    def test_location_tab_owns_map_controls_and_preserves_page(self):
+        self.lua.execute('''
+            local e=writing();assert(j:AddLocation(e.id,{precision='player',mapID=101,zone='Synthetic coast',x=2500,y=7500,meaning='read'}))
+            c:Select(e.id);local map=m.map
+            c:Page(2)
+            local controls={map,m.mapZone,m.locationMenu,m.locationDescription,m.addLocation,m.place}
+            for _,widget in ipairs(controls) do assert(not widget:IsVisible()) end
+            click(m.detailButtons.locations)
+            for _,widget in ipairs(controls) do assert(widget:IsVisible()) end
+            assert(map.pins[1]:IsShown() and m.reader:GetHeight()==257)
+            click(m.place);assert(map.placing)
+            click(m.detailButtons.sources)
+            assert(not map.placing and m.reader:GetHeight()==517)
+            for _,widget in ipairs(controls) do assert(not widget:IsVisible()) end
+            assert(m.reader.text:GetText():find('third page',1,true))
+            click(m.detailButtons.locations)
+            assert(m.place:GetText()=='Place landmark on map' and c.state.location==1)
+        ''')
+
+    def test_direct_location_and_related_rows_preserve_labels_and_open_evidence(self):
+        self.lua.execute('''
+            local a=writing('Secret writing');local e=assert(j:Create('mystery',{title='Lost origin'}))
+            assert(j:AddLocation(e.id,{precision='player',meaning='read',mapID=101,zone='Synthetic coast',x=2500,y=7500,note='By the water'}))
+            assert(j:AddLocation(e.id,{precision='player',meaning='observation',mapID=102,zone='Synthetic hills',x=2000,y=1500,note='On a ridge'}))
+            assert(j:AddLink(e.id,{section='lore',id=a.id,label='Inscription',explanation='Same symbol'}))
+            c:Select(e.id);click(m.detailButtons.locations)
+            local rows=m.reader.overviewRows
+            assert(rows[1].selected:IsShown() and rows[2].divider[16]:IsShown() and rows[2].highlightTexture)
+            assert(m.reader.text:GetText():find('On a ridge',1,true) and m.reader.text:GetText():find('By the water',1,true))
+            click(rows[2]);assert(m.map.displayedMapID==102 and c.state.location==2 and rows[2].selected:IsShown())
+            openMenu(m.locationMenu).children[1].action()
+            assert(m.map.displayedMapID==101 and c.state.location==1)
+            click(m.detailButtons.related);assert(m.reader.text:GetText():find('Same symbol',1,true))
+            click(rows[1]);assert(c.state.selected==a.id and m.detailButtons.sources.afbSelected)
+            c:Select(e.id);assert(m.detailButtons.related.afbSelected)
+            assert(j:Delete(a.id));flush()
+            assert(m.reader.text:GetText():find('Inscription [unavailable]',1,true))
+            click(rows[1]);assert(m.message:GetText():find('reference is retained',1,true))
+            click(m.related);assert(c.panels.links:IsShown())
+        ''')
+
     def test_exact_atlas_geometry_map_meanings_and_manual_placement(self):
         self.lua.execute('''
             local e=assert(j:Create('landmark',{title='Synthetic monument'}));c:Select(e.id)
             c:Location();local p=c.panels.location
             assert(p.meaningID=='observation');p.zone:SetText('Synthetic coast');p.mapID:SetText('101');p.x:SetText('25');p.y:SetText('75');click(p.save)
-            c:SetView('location');assert(e.locations[1].meaning=='observation' and e.locations[1].x==2500)
-            assert(m.map.point[1]=='TOP' and m.map.point[2]==m and m.map.point[3]=='TOPLEFT' and m.map.point[4]==632 and m.map.point[5]==-205)
-            local adapter={Get=function() end,List=function() return {} end,Layer=function() return true end,WeatherText=function() return '' end}
-            local atlas=ns.CreateAtlasMap(CreateFrame('Frame'),adapter,function() end,function() end);atlas:Render(101)
-            assert(atlas:GetWidth()==m.map:GetWidth() and atlas:GetHeight()==m.map:GetHeight())
+            click(m.detailButtons.locations);assert(e.locations[1].meaning=='observation' and e.locations[1].x==2500)
+            assert(m.map.point[1]=='TOP' and m.map.point[2]==m.mapArea and m.map.point[3]=='TOPLEFT')
+            assert(m.map.point[4]==186 and m.map.point[5]==0 and m.reader:GetHeight()==257)
+            assert(m.map:GetHeight()<=m.mapArea:GetHeight() and m.map:GetWidth()<=380)
             local pin=m.map.pins[1];pin.scripts.OnEnter(pin);assert(snapshot(GameTooltip.lines):find('Observation position',1,true))
-            c:Location(nil,{meaning='landmark',zone='Synthetic coast',mapID=101,x=6000,y=3000,precision='manual'})
+            click(m.place);assert(m.map.placing)
+            m.map.left,m.map.top=0,m.map:GetHeight()
+            cursorX,cursorY=m.map:GetWidth()*.6*m.map:GetEffectiveScale(),m.map:GetHeight()*.7*m.map:GetEffectiveScale()
+            m.map.scripts.OnMouseUp(m.map,'LeftButton')
+            assert(p:IsShown() and p.meaningID=='landmark' and not m.map.placing and #e.locations==1)
             click(p.save);assert(#e.locations==2 and e.locations[2].meaning=='landmark' and e.locations[2].x==6000)
             assert(not AzerothFieldbookAtlasDB)
-            c:SetView('entry');assert(not m.map:IsShown() and m.reader:IsShown())
+            c:SetView('entry');assert(not m.mapArea:IsShown() and m.reader:IsShown() and m.detailButtons.overview.afbSelected)
+        ''')
+
+    def test_dungeon_read_uses_matching_annals_entrance(self):
+        self.lua.execute('''
+            function IsInInstance() return true,'party' end
+            function GetInstanceInfo() return 'Old Vault','party',nil,nil,nil,nil,nil,42 end
+            local visit={instanceName='Old Vault',instanceID=42,mapID=102,zone='Synthetic hills',x=2700,y=6100}
+            ns.AnnalsController={tracking={instanceVisit=visit}}
+            local e=writing()
+            local p=assert(L.CurrentLocation('read-here'))
+            assert(p.instance=='Old Vault' and p.zone==visit.zone and p.x==2700 and p.y==6100)
+            assert(j:AddLocation(e.id,p));c:Select(e.id);click(m.detailButtons.locations)
+            assert(m.map.displayedMapID==102 and m.map.pins[1]:IsShown())
+            assert(m.locationMenu:GetText():find('Old Vault entrance',1,true))
+            visit.instanceID=43
+            local unknown=assert(L.CurrentLocation('read-here'))
+            assert(not unknown.mapID and not unknown.x and unknown.zone=='Old Vault')
+            assert(e.locations[1].mapID==102)
         ''')
 
     def test_empty_location_map_uses_darkened_current_map_without_saving_it(self):
@@ -254,7 +437,8 @@ class LoreUITests(unittest.TestCase):
             assert(#e.locations==0 and c.state.mapID==nil and not AzerothFieldbookAtlasDB)
             local adapter={Get=function() end,List=function() return {} end,Layer=function() return true end,WeatherText=function() return '' end}
             local atlas=ns.CreateAtlasMap(CreateFrame('Frame'),adapter,function() end,function() end);atlas:Render(101)
-            assert(atlas:GetWidth()==m.map:GetWidth() and atlas:GetHeight()==m.map:GetHeight())
+            assert(math.abs(atlas:GetWidth()*.65-m.map:GetWidth())<.001 and math.abs(atlas:GetHeight()*.65-m.map:GetHeight())<.001)
+            click(m.detailButtons.locations);assert(m.map:IsVisible() and m.map.emptyShade:IsShown())
             mapID=102;m.map:Render();assert(m.map.subzoneMapID==102 and m.map.emptyShade:IsShown())
             -- Explicit map browsing remains usable for deliberate landmark placement.
             c.state.mapID=101;m.map:Render();assert(m.map.subzoneMapID==101 and not m.map.emptyShade:IsShown())
@@ -284,12 +468,25 @@ class LoreUITests(unittest.TestCase):
                 pages={{number=1,raw='Received text',nature='source',origin='captured',method='displayed',personallyViewed=true}},
                 passages={},annotations={notes='Sender chose to share'},references={},
                 locations={{zone='Synthetic hills',mapID=102,x=3500,y=4500,meaning='read-here',origin='captured'}}}}
-            c:Select(e.id);c:Page(0,'report:1:page:1')
+            c:Select(e.id)
+            assert(#openMenu(m.sourceMenu).children==3 and not m.reportMenu:IsVisible())
+            choose(openMenu(m.sourceMenu),'Page 3')
+            assert(not m.pageNext:IsEnabled())
+            c:Page(1);assert(m.detailButtons.sources.afbSelected)
+            click(m.detailButtons.reports)
+            assert(m.reportMenu:IsVisible() and not m.sourceMenu:IsVisible() and not m.pagePrevious:IsShown() and not m.pageNext:IsShown())
+            assert(m.reader.text:GetText():find('Sender chose to share',1,true))
+            local reports=openMenu(m.reportMenu);assert(#reports.children==2)
+            choose(reports,'Report 1 • page 1');assert(c.state.reading[e.id].source=='report:1:page:1')
+            assert(m.reader.header:IsVisible() and not m.reader.sourceToggle:IsShown())
             local text=m.reader.header:GetText();assert(text:find('Recorded sender',1,true) and text:find('Claimed author',1,true))
             assert(text:find('Not personally encountered',1,true) and m.reader.text:GetText():find('Received text',1,true))
             assert(e.pages[1].raw:find('First paragraph',1,true) and e.notes=='')
-            c:SetView('location');assert(m.locationMenu:GetText():find('Reported location',1,true))
-            assert(m.locationMenu:GetText():find('Read here',1,true))
+            click(m.detailButtons.locations);click(m.map.pins[1]);assert(m.detailButtons.locations.afbSelected)
+            assert(m.locationMenu:GetText():find('Reported location',1,true) and m.locationMenu:GetText():find('Read here',1,true))
+            assert(m.reader.text:GetText():find('Recorded sender',1,true) and m.reader.text:GetText():find('Claimed author',1,true))
+            click(m.detailButtons.sources);assert(m.reader.text:GetText():find('third page',1,true))
+            click(m.detailButtons.reports);assert(m.reader.text:GetText():find('Received text',1,true))
             c:Location(1);assert(not c.panels.location.remove:IsShown())
         ''')
 
@@ -354,18 +551,16 @@ class LoreUITests(unittest.TestCase):
             assert(external.x.name=='Known geography')
         ''')
 
-    def test_widgets_reused_and_runtime_map_anchor_is_identical(self):
+    def test_widgets_reused_with_shared_reader_and_editors(self):
         self.lua.execute('''
             local e=writing();c:Select(e.id)
             for i=1,2 do
+                for _,key in ipairs({'locations','related','overview','sources'}) do click(m.detailButtons[key]) end
                 c:Edit(nil,e.id);c:ClosePanel();c:Passage();c:ClosePanel();c:Location();c:ClosePanel()
                 c:Relationships();c:ClosePanel();c:RemovePassage();c:ClosePanel()
                 if i==1 then count=#objects else assert(#objects==count) end
             end
         ''')
-        anchor = 'm.map:SetPoint("TOP",m,"TOPLEFT",632,-205)'
-        self.assertIn(anchor, (ROOT / 'LoreBook.lua').read_text(encoding='utf-8'))
-        self.assertIn(anchor, (ROOT / 'AtlasBook.lua').read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':

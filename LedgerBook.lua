@@ -2,6 +2,9 @@ local _, ns = ...
 local function textFont(base) return ns.TextSize and ns.TextSize:Font(base) or base end
 local L,U,R=ns.Ledger,ns.AtlasUI,ns.LedgerReports
 local date=L.Date
+local TABS={
+    {"goods","Goods",70},{"training","Training",84},{"notes","Notes",68},{"cashFlow","Cash flow",94},
+}
 local trainingColors={available="ff80e680",unavailable="ffff8080",used="ff999999",unknown="ffffd100"}
 local function learnedTraining(lesson)
     -- Match spellbook names and ranks, rather than resolving a name to an
@@ -118,7 +121,8 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
     state.query=L.Text(state.query,200,true) and state.query or "";state.roles=type(state.roles)=="table" and state.roles or {}
     state.currentZone=state.currentZone==true or nil
     state.offset=L.Integer(state.offset,0,L.MAX_CONTACTS) and state.offset or 0
-    state.detail=({goods=true,training=true,services=true})[state.detail] and state.detail or "services"
+    state.detail=({goods=true,training=true,notes=true,cashFlow=true})[state.detail] and state.detail or nil
+    state.detailScroll=L.Number(state.detailScroll,0,1000000) and state.detailScroll or 0
     state.trainingSort=state.trainingSort=="name" and "name" or "level"
     state.trainingHidden=type(state.trainingHidden)=="table" and state.trainingHidden or {}
     local c={journal=journal,tracking=tracking,shell=shell,state=state,panels={}}
@@ -135,23 +139,28 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
             state.selected=nil;state.sightingKey=nil;state.focus=nil;state.focusReported=nil;state.detailScroll=0
             self:ClosePanel()
             self.main.search:ClearFocus()
-        else
-            state.sort=nil;self.main.search:SetText("")
-        end
+        else state.sort=nil end
+        self.main.search:SetText("")
         self:Refresh()
     end
     function c:DefaultDetail(e)
-        local roles=journal:Roles(e)
-        if roles.merchant or next(e.goods) then return "goods" end
-        if roles.trainer or next(e.lessons) then return "training" end
-        return "services"
+        if self:HasOfferings(e,"goods") then return "goods" end
+        if self:HasOfferings(e,"training") then return "training" end
+        return e and "notes" or "cashFlow"
     end
     function c:Select(id,match)
         local e=journal:Get(id);if not e then return end
         if state.selected~=id then state.sighting=1;state.sightingKey=nil end
         state.selected=id;state.focus=match and match.key;state.focusReported=match and match.reported
-        state.detail=match and match.kind or self:DefaultDetail(e)
-        state.detailScroll=0;self.main.details:SetVerticalScroll(0);self:Refresh()
+        if match or self.main.readerContact~=id or state.detail=="cashFlow" then
+            state.detail=match and match.kind or self:DefaultDetail(e)
+        end
+        if match then
+            self.main.tabScroll[match.kind]=0
+            self.panels.catalogue.queries[match.kind]=nil
+            if self.main.currentTab==match.kind then self.main.details:SetVerticalScroll(0) end
+        end
+        self:Refresh()
     end
     function c:OpenAtUnit(unit)
         if not shell:IsSectionEnabled("merchants") then return false end
@@ -186,14 +195,15 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
     function c:Details(e,rich,detail)
         if not e then return "Select a contact to view its notes." end
         detail=detail or state.detail
-        if detail=="services" then
+        if detail=="notes" then
             local lines={}
             local roles=journal:Roles(e)
-            for _,group in ipairs({{"personal","Auto-recorded services"},{"manual","Your service labels"},{"reported","Reported services"}}) do
+            for _,group in ipairs({{"manual","Your service labels"},{"reported","Reported services"}}) do
                 local names={}
                 for _,role in ipairs(L.roleOrder) do if roles[role]==group[1] then names[#names+1]=L.roles[role] end end
                 if #names>0 then lines[#lines+1]=group[2]..": "..table.concat(names,", ") end
             end
+            if #lines==0 then lines[1]="Use Edit to add personal notes, directions or a service label." end
             if e.note~="" then lines[#lines+1]="Personal notes: "..e.note end
             if e.travelling then lines[#lines+1]="Marked as a travelling merchant in your notes." end
             local retained=journal:ImportedNotes(e);if retained~="" then lines[#lines+1]=retained end
@@ -217,9 +227,12 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
         end
         local training=detail=="training";local kind=training and "lessons" or "goods"
         local inspection=e[training and "trainerInspection" or "merchantInspection"]
-        local lines={training and "Observed Training" or "Known goods"}
-        if not training then lines[#lines+1]="Historical observations" end
-        if inspection then lines[#lines+1]="Latest inspection: "..date(inspection.at).." • "..(inspection.complete and "Readable, unfiltered" or inspection.reason) end
+        local lines={}
+        if inspection then
+            local line="Latest inspection: "..date(inspection.at)
+            if not inspection.complete then line=line.." • "..(inspection.reason or "Incomplete") end
+            lines[#lines+1]=line
+        end
         local rows={};local headings={};local trainingHeadings={};local offeringHeadings={};local muted={};local prices={};local styled={}
         for key,v in pairs(e[kind]) do rows[#rows+1]={value=v,key=key} end
         for _,report in ipairs(e.reports) do for _,v in ipairs(report[kind]) do
@@ -230,7 +243,8 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
                 rows[#rows+1]={value=v,key=v.key,reported=true,received=receipt and receipt.received or report.received}
             end
         end end
-        local query=self.panel and self.panel==self.panels.catalogue and self.panel.query or ""
+        local catalogue=self.panels.catalogue
+        local query=catalogue and catalogue.queries[detail] or ""
         if query~="" then
             local matches={}
             for _,offering in ipairs(journal:Index(e).offerings) do
@@ -278,12 +292,13 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
             local v=row.value
             local availability,availabilityLabel
             if training then availability,availabilityLabel=trainingAvailability(v,self.currentPlayerLevel) end
-            lines[#lines+1]="\n"..(row.reported and "REPORTED: " or "")..(v.name or ("Item #"..tostring(v.itemID).." — metadata pending"))..
+            local gap=#lines>0 and "\n" or ""
+            lines[#lines+1]=gap..(row.reported and "REPORTED: " or "")..(v.name or ("Item #"..tostring(v.itemID).." — metadata pending"))..
                 (training and v.rank~="" and " ("..v.rank..")" or "")..(v.recipe and " • Recipe"..(v.profession and " / "..v.profession or "") or "")
             offeringHeadings[#lines]=row
             if rich and training then
                 trainingHeadings[#lines]=v
-                headings[#lines]="\n"..(row.reported and "|cff80cfffREPORTED: |r" or "")..
+                headings[#lines]=gap..(row.reported and "|cff80cfffREPORTED: |r" or "")..
                     "|T"..trainingIcon(v)..":18:18:0:0|t |c"..(trainingColors[availability] or trainingColors.unknown)..
                     L.Safe(v.name).."|r"..(v.rank~="" and " |cffb0b0b0("..L.Safe(v.rank)..")|r" or "")
             elseif rich and L.Integer(v.itemID,1,2147483647) then
@@ -298,7 +313,7 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
                 local hex=color and color.hex
                 if L.Public(hex) and type(hex)=="string" then hex=hex:gsub("^|c","") end
                 local tint=L.Public(hex) and type(hex)=="string" and hex:match("^ff%x%x%x%x%x%x$") and hex or "ffffffff"
-                headings[#lines]="\n"..(row.reported and "REPORTED: " or "").."|Hitem:"..v.itemID.."|h"..art.."|c"..tint..
+                headings[#lines]=gap..(row.reported and "REPORTED: " or "").."|Hitem:"..v.itemID.."|h"..art.."|c"..tint..
                     L.Safe(v.name or ("Item #"..v.itemID.." — metadata pending")).."|r|h"..
                     (v.recipe and " • Recipe"..(v.profession and " / "..L.Safe(v.profession) or "") or "")
             end
@@ -356,15 +371,16 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
                 safe=safe:gsub("(%d+%.?%d*)([gsc])",function(amount,unit) return amount.."|c"..colors[unit]..unit.."|r" end)
             end
             lines[i]=headings[i] or (muted[i] and "|cff888888"..safe.."|r" or safe)
-            if i==1 then
-                flush();blocks[#blocks+1]={text=safe,catalogueTitle=true}
-            elseif headings[i] then flush();blocks[#blocks+1]={text=headings[i]:gsub("^\n",""),heading=true,lesson=trainingHeadings[i],offering=offeringHeadings[i]}
+            if headings[i] then
+                flush()
+                blocks[#blocks+1]={text=headings[i]:gsub("^\n",""),heading=true,lesson=trainingHeadings[i],offering=offeringHeadings[i]}
             else pending[#pending+1]=lines[i] end
         end;flush() end
         return table.concat(lines,'\n'),blocks
     end
-    function c:GoodsReadArea(parent,x,y,width,height)
-        local area,body=U.Scroll(parent,x,y,width,height)
+    function c:GoodsReadArea(parent)
+        local area,body=self:CreateReaderScroll(parent)
+        local width=area:GetWidth()
         local function scroll(_,delta)
             local range=math.max(0,body:GetHeight()-area:GetHeight())
             area:SetVerticalScroll(math.max(0,math.min(range,area:GetVerticalScroll()-delta*32)))
@@ -471,9 +487,9 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
         end
         function area:SetContact(e,reset,detail)
             detail=detail or state.detail
-            local rich=(detail=="goods" or detail=="training") and e~=nil
+            local rich=e~=nil
             local content,blocks=c:Details(e,rich,detail)
-            if not rich or not blocks or #blocks==0 then blocks={{text=L.Safe(content)}} end
+            if not blocks then blocks={{text=rich and content or L.Safe(content)}} end
             local y,inset=0,0
             local rowCount,currentRow=0,nil
             local function finishRow()
@@ -487,7 +503,7 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
             for i,block in ipairs(blocks) do
                 local label=self.blocks[i]
                 if not label then label=U.Label(body,"",0,0,width,"GameFontHighlightSmall");self.blocks[i]=label end
-                local fontName=block.catalogueTitle and "GameFontNormalLarge" or (block.heading and "GameFontNormal" or "GameFontHighlightSmall")
+                local fontName=block.heading and "GameFontNormal" or "GameFontHighlightSmall"
                 label:SetFontObject(textFont(fontName))
                 -- SetFont overrides survive SetFontObject. Always size from the
                 -- shared base font, never from this reused label's current size.
@@ -495,17 +511,15 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
                 if base and type(base.GetFont)=="function" then
                     local path,size,flags=base:GetFont()
                     if type(path)=="string" and type(size)=="number" then
-                        label:SetFont(path,block.catalogueTitle and 20 or (size+(block.heading and 2 or 0)+(rich and 1 or 0)),flags)
+                        label:SetFont(path,size+(block.heading and 2 or 0)+(rich and 1 or 0),flags)
                     end
                 end
-                -- Leave the header's right edge clear for the training filters.
-                label:SetWidth(i==1 and detail=="training" and width-30 or width)
+                label:SetWidth(width)
                 label:SetTextColor(1,1,1);label:SetWordWrap(not block.heading);label:SetSpacing(3)
-                if block.catalogueTitle then label:SetTextColor(1,0.82,0);label:SetWordWrap(false) end
                 label:SetText(block.text);label:Show()
                 if block.heading then
                     finishRow()
-                    y=y+8
+                    y=y+(i==1 and 4 or 8)
                     local view=self:HeadingView(i,label);view.lesson=block.lesson;view.offering=block.offering
                     rowCount=rowCount+1
                     local row=self.rows[rowCount]
@@ -567,36 +581,33 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
             finishRow()
             for i=rowCount+1,#self.rows do self.rows[i]:Hide() end
             for i=#blocks+1,#self.blocks do self.blocks[i]:Hide();if self.headingViews[i] then self.headingViews[i]:Hide() end end
-            body:SetHeight(math.max(height,y+12))
+            body:SetHeight(y+12)
             if reset then self:SetVerticalScroll(0) end
             self:UpdateScrollChildRect();self:RefreshScrollBar()
         end
         area.text=text;return area
     end
+    -- Only editors and confirmation panels replace the left directory. The
+    -- active reader stays open while a draft is being edited.
     function c:ClosePanel()
-        for _,p in pairs(self.panels) do p:Hide();for _,input in ipairs(p.inputs or {}) do input:ClearFocus() end end
-        self.main.directory:Show();self.panel=nil
-        for _,button in ipairs(self.main.catalogueHiddenButtons or {}) do button:Show() end
-        self.main.contactList:Show()
-        self.main.contactList.topFade:Show();self.main.contactList.bottomFade:Show()
-        self.switchingSearch=true;self.main.search:SetText(state.query);self.switchingSearch=nil
-        self:UpdateDetailToggles()
+        local p=self.panel
+        if p then
+            self.panel=nil;p:Hide()
+            for _,input in ipairs(p.inputs or {}) do input:ClearFocus() end
+        end
+        self.main.directory:Show()
+        self.main.edit:SetSelected(false)
     end
     function c:Panel(key,title)
         self:ClosePanel();local p=self.panels[key]
         if not p then
             p=CreateFrame("Frame",nil,self.main);p:SetPoint("TOPLEFT",38,-90);p:SetSize(260,615)
             p.title=U.Label(p,title,4,-4,245,"GameFontNormalSmall")
-            if key~="catalogue" and key~="cashFlow" then p.back=U.Button(p,"Back to contacts",4,-584,250,function() c:ClosePanel() end) end
+            p.back=U.Button(p,"Back to contacts",4,-584,250,function() c:ClosePanel() end)
             self.panels[key]=p
         end
-        if key=="catalogue" then
-            p:ClearAllPoints();p:SetPoint("TOPLEFT",42,-170);p:SetSize(250,528)
-            for _,button in ipairs(self.main.catalogueHiddenButtons or {}) do button:Hide() end
-            self.main.contactList:Hide()
-            self.main.contactList.topFade:Hide();self.main.contactList.bottomFade:Hide()
-        else self.main.directory:Hide() end
-        self.panel=p;p:Show();self:UpdateDetailToggles();return p
+        self.main.directory:Hide();self.main.edit:SetSelected(key=="notes")
+        self.panel=p;p:Show();return p
     end
     function c:RemoveContact()
         local e=journal:Get(state.selected);if not e or journal.readOnly then return end
@@ -607,12 +618,12 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
             self.panels.remove=p
             p:HookScript("OnHide",function(self)
                 if c.panel==self then
-                    c.panel=nil;c.main.directory:Show();c:UpdateDetailToggles()
+                    c.panel=nil;c.main.directory:Show()
                 end
             end)
         end
         p.contact,p.entry=e.id,e
-        self.main.directory:Hide();self.panel=p;self:UpdateDetailToggles()
+        self.main.directory:Hide();self.panel=p
         p:Open("Remove "..e.name.." from the Ledger?\n\nThis deletes this contact’s saved goods, training, locations, notes and imported reports from the active journal.\n\nFuture interactions can record this contact again. This does not blacklist the NPC.",function()
             if journal.readOnly then return nil,"Newer Ledger schema is read-only." end
             if state.selected~=p.contact or journal:Get(p.contact)~=p.entry then return nil,"Selection changed; nothing deleted." end
@@ -754,19 +765,9 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
         p.contact=e.id;p.destination=nil;p.choice:SetText("Choose the same contact")
         p.description:SetText("Choose an earlier record if you recognize this NPC. Confirming combines the two contacts’ goods, notes and locations.\n\nYou can also link a personal encounter to an imported report. The report keeps its original source.",true)
     end
-    function c:UpdateDetailToggles()
-        if self.main.cashFlowButton then self.main.cashFlowButton:SetSelected(self.panel~=nil and self.panel==self.panels.cashFlow) end
-        for key,button in pairs(self.main.detailButtons or {}) do
-            if button.SetSelected then
-                local active=self.panel~=nil and ((key=="services" and self.panel==self.panels.notes) or
-                    (self.panel==self.panels.catalogue and self.panel.kind==key))
-                button:SetSelected(active)
-            end
-        end
-    end
     function c:RefreshCashFlow()
         local p=self.panels.cashFlow
-        if not p or self.panel~=p or not self.main or not self.main:IsVisible() then return end
+        if not p or state.detail~="cashFlow" or not self.main:IsVisible() then return end
         local function money(value,amountColour)
             local text=value==0 and "0c" or goodsMoney(value)
             local colours={g="ffffd100",s="ffc7c7cf",c="ffb87333"}
@@ -778,16 +779,11 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
         local income,expense=cash.income or 0,cash.expense or 0
         local net=income-expense
         p.character:SetText(L.Safe(L.Player()))
-        local lines={
-            "|cff80e680Gold in:|r "..money(income),
-            "|cffff8080Gold out:|r "..money(expense),
-            "|cff71d5ffNet change:|r "..(net<0 and "-" or "")..money(math.abs(net)),"",
-            "All observed balance changes are recorded. Login differences from the last saved balance appear as discrepancies, including changes while this addon was disabled. Other sources remain unverified unless identified.","",
-            "|cffffd100Recent activity|r"}
-        if #(cash.entries or {})==0 then lines[#lines+1]="No gold changes recorded yet." end
-        local header=table.concat(lines,"\n")
+        p.filters:SetSelected(p.direction~=nil)
+        local totals="|cff80e680Gold in:|r "..money(income).."    |cffff8080Gold out:|r "..money(expense)..
+            "    |cff71d5ffNet change:|r "..(net<0 and "-" or "")..money(math.abs(net))
+        local header=totals.."\n\n|cffffd100Recent activity|r"
         local transactions,keys={},{}
-        local matches=0
         local query=(p.search:GetText() or ""):lower()
         for _,entry in ipairs(cash.entries or {}) do
             local stamp=L.Safe(date(entry.at))
@@ -799,21 +795,18 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
             local searchable=(stamp.." "..iso.." "..(entry.context or "").." "..party):lower()
             if (not p.direction or (p.direction=="income" and entry.amount>0) or (p.direction=="expense" and entry.amount<0))
                 and searchable:find(query,1,true) then
-                matches=matches+1
-                lines={}
-                local firstLine=1
+                local lines={}
                 lines[#lines+1]="|cffffffff"..stamp.."|r\n"..(entry.amount>0 and "|cff80e680+" or "|cffff8080-")..money(math.abs(entry.amount),entry.amount>0 and "ff80e680" or "ffff8080").."|r  •  "..(entry.amount>0 and "|cff80e680Balance:|r " or "|cffff8080Balance:|r ").."|cffffffff"..money(entry.balance,"ffffffff").."|r"
                 lines[#lines+1]="|cff71d5ff"..(entry.amount>0 and "From: " or "To: ").."|r"..L.Safe(party)
                 if entry.context and entry.source~="loot" and entry.source~="discrepancy" then lines[#lines+1]="|cff71d5ff•|r |cffffffff"..L.Safe(entry.context).."|r" end
                 if entry.source=="discrepancy" then lines[#lines+1]="|cffffd100Login balance discrepancy|r\nPreviously recorded: "..money(entry.previousBalance or 0) end
                 if entry.source=="loot" then lines[#lines+1]=L.Safe(entry.context or "Looted cash").." • "..tostring(entry.lootCount or 1).." collections" end
-                transactions[#transactions+1]=table.concat(lines,"\n",firstLine,#lines)
+                transactions[#transactions+1]=table.concat(lines,"\n")
                 keys[#keys+1]=entry
             end
         end
-        if matches==0 and #(cash.entries or {})>0 then
-            lines[#lines+1]="No activity matches your search and filter."
-            header=header.."\n"..lines[#lines]
+        if #transactions==0 then
+            header=header.."\n"..(#(cash.entries or {})==0 and "No gold changes recorded yet." or "No activity matches your search and filter.")
         end
         local function size(value,depth)
             if type(value)=="string" then return #string.format("%q",value) end
@@ -824,101 +817,100 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
         end
         local bytes=size(cash,0)
         local usage=bytes>=1048576 and string.format("%.2f MB",bytes/1048576) or string.format("%.1f KB",bytes/1024)
-        p.usage:SetText(string.format("%d rows • ~%s saved\nOngoing history • No row limit",#(cash.entries or {}),usage))
+        p.usage:SetText(string.format("%d rows • ~%s saved • No row limit",#(cash.entries or {}),usage))
         local filter=query..":"..tostring(p.direction)
         if p.read.filter~=filter then p.read.first=1;p.read.keys=nil;p.read.filter=filter end
         p.read:SetTransactions(header,transactions,keys)
     end
-    function c:CashFlow()
-        if self.panel and self.panel==self.panels.cashFlow then self:ClosePanel();return end
-        local p=self:Panel("cashFlow","Cash Flow")
-        p.title:Hide()
-        p:SetHeight(646)
-        if not p.read then
-            p.character=ns.FieldbookUI.EntryCount(p)
-            p.character:ClearAllPoints();p.character:SetPoint("TOPLEFT",self.main,"TOPLEFT",37,-88)
-            p.usage=U.Label(p,"",4,-614,250,"GameFontDisableSmall")
-            p.usage:SetWordWrap(true)
-            p.search=U.Search(p,32,-20,168,200)
-            p.search:HookScript("OnTextChanged",function() c:RefreshCashFlow();if p.read then p.read:SetVerticalScroll(0) end end)
-            p.inputs={p.search}
-            p.filters=ns.FieldbookUI.FilterButton(p,206,-20,function(button)
-                p.search:ClearFocus()
-                c:Menu(button,function(_,root)
-                    root:CreateTitle("Cash Flow")
-                    for _,choice in ipairs({{"all","All activity"},{"income","Gold in"},{"expense","Gold out"}}) do
-                        local key=choice[1]
-                        root:CreateButton(choice[2],function() p.direction=key~="all" and key or nil;c:RefreshCashFlow();p.read:SetVerticalScroll(0) end)
-                    end
-                end)
-            end,function() p.direction=nil;c:RefreshCashFlow() end)
-            local body
-            p.read,body=U.ReadArea(p,4,-65,228,506)
-            p.fadeHost=CreateFrame("Frame",nil,p);p.fadeHost:SetAllPoints(self.main)
-            U.ContactListFades(p.read,shell,p.fadeHost,42,-155)
-            -- This view assembles its own colour markup and escapes dynamic names.
-            -- The ordinary ReadArea setter escapes all pipes for untrusted prose.
-            function p.read:SetText(text,reset)
-                self.text:SetText(text)
-                body:SetHeight(math.max(506,self.text:GetStringHeight()+12))
-                if reset then self:SetVerticalScroll(0) end
-                self:UpdateScrollChildRect();self:RefreshScrollBar()
-            end
-            p.read.transactionRows={}
-            p.read.header=U.Label(body,"",0,0,228,"GameFontHighlightSmall")
-            p.read.header:SetWordWrap(true);p.read.header:SetSpacing(3)
-            local pageSize=25
-            p.page=U.Label(p,"",72,-584,100,"GameFontHighlightSmall")
-            p.page:SetWordWrap(false);p.page:SetJustifyH("CENTER")
-            p.previous=U.Button(p,"Newer",4,-579,64,function() p.read:TurnPage(-1) end)
-            p.next=U.Button(p,"Older",172,-579,64,function() p.read:TurnPage(1) end)
-            function p.read:TurnPage(direction)
-                self.first=math.max(1,math.min(math.max(1,#(self.transactions or {})),(self.first or 1)+direction*pageSize))
-                self.keys=nil
-                self:SetTransactions(self.headerText,self.transactions,self.transactionKeys)
-                self:SetVerticalScroll(0)
-            end
-            function p.read:SetTransactions(header,transactions,keys)
-                local first=self.first or 1
-                local anchor=(first>1 or self:GetVerticalScroll()>0) and self.keys and self.anchor
-                if anchor and keys then for i,key in ipairs(keys) do if key==anchor then first=i;break end end end
-                first=math.max(1,math.min(first,math.max(1,#transactions)))
-                self.first,self.keys,self.transactionKeys=first,keys,keys
-                self.anchor=keys and keys[first]
-                self.headerText,self.transactions=header,transactions
-                local last=math.min(#transactions,first+pageSize-1)
-                p.page:SetText(#transactions==0 and "0 entries" or (first.."-"..last.." / "..#transactions))
-                p.previous:SetEnabled(first>1);p.next:SetEnabled(last<#transactions)
-                self.text:Hide()
-                self.header:SetText(header)
-                local y=self.header:GetStringHeight()+12
-                for index=first,last do
-                    local i,text=index-first+1,transactions[index]
-                    local row=self.transactionRows[i]
-                    if not row then
-                        row=CreateFrame("Frame",nil,body);row:SetWidth(228)
-                        row.text=U.Label(row,"",0,0,228,"GameFontHighlightSmall")
-                        row.text:SetWordWrap(true);row.text:SetSpacing(3)
-                        row.dividerHost=CreateFrame("Frame",nil,row)
-                        row.dividerHost:SetSize(228,1)
-                        row.divider=ns.FieldbookUI.EntryDivider(row.dividerHost,0,228)
-                        self.transactionRows[i]=row
-                    end
-                    row:ClearAllPoints();row:SetPoint("TOPLEFT",0,-y)
-                    row.text:SetText(text)
-                    row.text:SetTextColor(1,1,1)
-                    local height=row.text:GetStringHeight()+16
-                    row:SetHeight(height)
-                    row.dividerHost:ClearAllPoints()
-                    row.dividerHost:SetPoint("TOPLEFT",row,"TOPLEFT",0,-height+8)
-                    row:Show();y=y+height
+    function c:BuildCashFlow()
+        local p=CreateFrame("Frame",nil,self.main.notesOverlay);p:SetAllPoints();p:Hide()
+        self.panels.cashFlow=p
+        local body
+        p.read,body=self:CreateReaderScroll(p)
+        local width=p.read:GetWidth()
+        p.character=U.Label(body,"",0,0,344,"GameFontNormal")
+        p.character:SetWordWrap(false);U.RevealClippedText(body,p.character)
+        p.usage=U.Label(body,"",0,-21,width,"GameFontDisableSmall")
+        p.page=U.Label(body,"",354,-2,width-354,"GameFontHighlightSmall")
+        p.page:SetWordWrap(false);p.page:SetJustifyH("RIGHT")
+        p.search=U.Search(p,334,-3,137,200)
+        p.search.placeholder:SetText("Search activity")
+        p.search:HookScript("OnTextChanged",function() c:RefreshCashFlow();p.read:SetVerticalScroll(0) end)
+        p.inputs={p.search}
+        p.filters=ns.FieldbookUI.FilterButton(p,477,-3,function(button)
+            p.search:ClearFocus()
+            c:Menu(button,function(_,root)
+                root:CreateTitle("Cash flow")
+                for _,choice in ipairs({{"all","All activity"},{"income","Gold in"},{"expense","Gold out"}}) do
+                    local key=choice[1]
+                    root:CreateButton(choice[2],function() p.direction=key~="all" and key or nil;c:RefreshCashFlow();p.read:SetVerticalScroll(0) end)
                 end
-                for i=math.max(0,last-first+1)+1,#self.transactionRows do self.transactionRows[i]:Hide() end
-                body:SetHeight(math.max(506,y+4))
-                self:UpdateScrollChildRect();self:RefreshScrollBar()
-            end
+            end)
+        end)
+        U.StyleSelection(p.filters)
+        p.filters.ResetFilters=function() p.direction=nil;c:RefreshCashFlow();p.read:SetVerticalScroll(0) end
+        p.read.transactionRows={}
+        p.read.header=U.Label(body,"",0,-42,width,"GameFontHighlightSmall")
+        p.read.header:SetWordWrap(true);p.read.header:SetSpacing(3)
+        local pageSize=25
+        p.previous=U.Button(p,"<",505,-3,22,function() p.read:TurnPage(-1) end)
+        p.next=U.Button(p,">",533,-3,22,function() p.read:TurnPage(1) end)
+        for _,pair in ipairs({{p.previous,"Newer activity"},{p.next,"Older activity"},{p.filters,"Filter activity"}}) do
+            local button,label=pair[1],pair[2]
+            button:SetSize(22,22)
+            button:SetScript("OnEnter",function(self)
+                if not GameTooltip then return end
+                GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText(label)
+                GameTooltip:AddLine(self==p.filters and "Gold in or gold out. Right-click to clear." or p.page:GetText(),1,1,1,true)
+                GameTooltip:Show()
+            end)
+            button:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
         end
-        self:RefreshCashFlow()
+        function p.read:TurnPage(direction)
+            self.first=math.max(1,math.min(math.max(1,#(self.transactions or {})),(self.first or 1)+direction*pageSize))
+            self.keys=nil
+            self:SetTransactions(self.headerText,self.transactions,self.transactionKeys)
+            self:SetVerticalScroll(0)
+        end
+        function p.read:SetTransactions(header,transactions,keys)
+            local first=self.first or 1
+            local anchor=(first>1 or self:GetVerticalScroll()>0) and self.keys and self.anchor
+            if anchor and keys then for i,key in ipairs(keys) do if key==anchor then first=i;break end end end
+            first=math.max(1,math.min(first,math.max(1,#transactions)))
+            self.first,self.keys,self.transactionKeys=first,keys,keys
+            self.anchor=keys and keys[first]
+            self.headerText,self.transactions=header,transactions
+            local last=math.min(#transactions,first+pageSize-1)
+            p.page:SetText(#transactions==0 and "0 entries" or (first.."-"..last.." / "..#transactions))
+            p.previous:SetEnabled(first>1);p.next:SetEnabled(last<#transactions)
+            self.header:SetText(header)
+            local y=42+self.header:GetStringHeight()+12
+            for index=first,last do
+                local i,text=index-first+1,transactions[index]
+                local row=self.transactionRows[i]
+                if not row then
+                    row=CreateFrame("Button",nil,body);row:SetWidth(width)
+                    row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+                    row.text=U.Label(row,"",0,0,width,"GameFontHighlightSmall")
+                    row.text:SetWordWrap(true);row.text:SetSpacing(3)
+                    row.dividerHost=CreateFrame("Frame",nil,row)
+                    row.dividerHost:SetSize(width,1)
+                    row.divider=ns.FieldbookUI.EntryDivider(row.dividerHost,0,width)
+                    self.transactionRows[i]=row
+                end
+                row:ClearAllPoints();row:SetPoint("TOPLEFT",0,-y)
+                row.text:SetText(text)
+                row.text:SetTextColor(1,1,1)
+                local height=row.text:GetStringHeight()+16
+                row:SetHeight(height)
+                row.dividerHost:ClearAllPoints()
+                row.dividerHost:SetPoint("TOPLEFT",row,"TOPLEFT",0,-height+8)
+                row:Show();y=y+height
+            end
+            for i=math.max(0,last-first+1)+1,#self.transactionRows do self.transactionRows[i]:Hide() end
+            body:SetHeight(y+4)
+            self:UpdateScrollChildRect();self:RefreshScrollBar()
+        end
     end
     function c:HasOfferings(e,kind)
         if not e then return false end
@@ -927,93 +919,144 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
         end
         return false
     end
+    function c:BuildCatalogue()
+        local p=CreateFrame("Frame",nil,self.main.notesOverlay);p:SetAllPoints()
+        self.panels.catalogue=p
+        p.queries={}
+        p.read=self:GoodsReadArea(p)
+        p.search=U.Search(p,334,-3,166,200)
+        p.inputs={p.search}
+        p.search:HookScript("OnTextChanged",function()
+            if p.switching then return end
+            p.queries[p.kind]=p.search:GetText()
+            p.read:SetContact(journal:Get(state.selected),true,p.kind)
+        end)
+        p.sort=U.Button(p,"",533,-3,22,function(button)
+            p.search:ClearFocus()
+            c:Menu(button,function(_,root)
+                root:CreateTitle("Sort training by")
+                for _,choice in ipairs({{"level","Level"},{"name","Name"}}) do
+                    local value,label=choice[1],choice[2]
+                    root:CreateButton(state.trainingSort==value and label.." (selected)" or label,function()
+                        state.trainingSort=value;p.read:SetContact(journal:Get(state.selected),true,"training")
+                    end)
+                end
+            end)
+        end)
+        p.sort:SetSize(22,22)
+        for row=0,4 do
+            local stroke=p.sort:CreateTexture(nil,"OVERLAY")
+            stroke:SetSize(9-row*2,1);stroke:SetPoint("CENTER",0,2-row);stroke:SetColorTexture(1,0.82,0.14,1)
+        end
+        p.sort:SetScript("OnEnter",function(button)
+            if GameTooltip then
+                GameTooltip:SetOwner(button,"ANCHOR_RIGHT");GameTooltip:SetText("Sort training")
+                GameTooltip:AddLine(state.trainingSort=="name" and "Name: A–Z" or "Required level: lowest first; unknown last",1,1,1,true)
+                GameTooltip:Show()
+            end
+        end)
+        local function hide() if GameTooltip then GameTooltip:Hide() end end
+        p.sort:SetScript("OnLeave",hide);p.sort:SetScript("OnHide",hide)
+        local function refreshTraining()
+            p.filters:SetSelected(next(state.trainingHidden)~=nil)
+            p.read:SetContact(journal:Get(state.selected),true,"training")
+        end
+        p.filters=ns.FieldbookUI.FilterButton(p,506,-3,function(button)
+            p.search:ClearFocus()
+            c:Menu(button,function(_,root)
+                root:CreateTitle("Show training")
+                for _,choice in ipairs({{"known","Known"},{"available","Available"},{"unknown","Unknown"}}) do
+                    local key,label=choice[1],choice[2]
+                    root:CreateCheckbox(label,function() return not state.trainingHidden[key] end,function()
+                        state.trainingHidden[key]=not state.trainingHidden[key] or nil
+                        refreshTraining()
+                    end)
+                end
+                root:CreateDivider()
+                root:CreateButton("Clear",function() state.trainingHidden={};refreshTraining() end)
+            end)
+        end)
+        p.filters.ResetFilters=function() state.trainingHidden={};refreshTraining() end
+        U.StyleSelection(p.filters)
+        p.filters:SetScript("OnEnter",function(button)
+            if GameTooltip then
+                GameTooltip:SetOwner(button,"ANCHOR_RIGHT");GameTooltip:SetText("Filter training")
+                GameTooltip:AddLine("Known: already learned. Available: current level eligibility met. Unknown: not learned and unavailable or eligibility uncertain.",1,1,1,true)
+                GameTooltip:AddLine("Right-click to reset filters.",1,1,1,true);GameTooltip:Show()
+            end
+        end)
+        p.filters:SetScript("OnLeave",hide);p.filters:SetScript("OnHide",hide)
+    end
+    function c:SelectTab(key)
+        local tab=self.main.detailButtons[key]
+        if not tab or not tab:IsEnabled() or key==state.detail then return end
+        state.detail=key
+        self:RefreshDetails()
+    end
     function c:Catalogue(kind)
-        kind=kind or (state.detail=="training" and "training" or "goods")
-        if self.panel and self.panel==self.panels.catalogue and self.panel.kind==kind then self:ClosePanel();return end
-        if not self:HasOfferings(journal:Get(state.selected),kind) then return end
-        local query=self.panel==self.panels.catalogue and self.panel and self.panel.query or ""
-        state.detail=kind
-        local p=self:Panel("catalogue",kind=="training" and "Observed Training" or "Known Goods")
-        p.kind=kind;p.title:Hide()
-        p.query=query
-        self.switchingSearch=true;self.main.search:SetText(query);self.switchingSearch=nil
-        if not p.read then
-            p.read=self:GoodsReadArea(p,0,-4,228,524)
-            -- Reserve the scrollbar's top corner for the training controls.
-            if p.read.ScrollBar then
-                p.read.ScrollBar:ClearAllPoints()
-                p.read.ScrollBar:SetPoint("TOPLEFT",p.read,"TOPRIGHT",4,-40)
-                p.read.ScrollBar:SetPoint("BOTTOMLEFT",p.read,"BOTTOMRIGHT",4,16)
-            end
-            -- Match the full-page parchment coordinates while inheriting the
-            -- catalogue's visibility, so its fades disappear with the panel.
-            p.fadeHost=CreateFrame("Frame",nil,p);p.fadeHost:SetAllPoints(self.main)
-            U.ContactListFades(p.read,shell,p.fadeHost,42,-174)
+        self:SelectTab(kind or (state.detail=="training" and "training" or "goods"))
+    end
+    function c:CashFlow() self:SelectTab("cashFlow") end
+
+    function c:RefreshDetails()
+        local m=self.main
+        local e=journal:Get(state.selected)
+        local catalogue,cash=self.panels.catalogue,self.panels.cashFlow
+        local tabs=m.detailButtons
+        tabs.goods:SetEnabled(self:HasOfferings(e,"goods"))
+        tabs.training:SetEnabled(self:HasOfferings(e,"training"))
+        tabs.notes:SetEnabled(e~=nil)
+        if not tabs[state.detail] or not tabs[state.detail]:IsEnabled() then state.detail=self:DefaultDetail(e) end
+        local key=state.detail
+        for name,tab in pairs(tabs) do tab:SetSelected(key==name) end
+
+        -- Contact searches and offsets belong to the selected contact. Cash
+        -- flow has its own character-wide page, filters and scroll position.
+        local changed=m.readerContact~=state.selected
+        local switching=m.currentTab~=key
+        if changed then
+            m.readerContact=state.selected;m.tabScroll={};catalogue.queries={}
+        elseif switching and m.currentTab and m.currentTab~="cashFlow" then
+            m.tabScroll[m.currentTab]=catalogue.read:GetVerticalScroll()
         end
-        if not p.sort then
-            p.title:SetWidth(218)
-            p.sort=U.Button(p,"",228,-4,22,function(button)
-                c:Menu(button,function(_,root)
-                    root:CreateTitle("Sort training by")
-                    for _,choice in ipairs({{"level","Level"},{"name","Name"}}) do
-                        local value,label=choice[1],choice[2]
-                        root:CreateButton(state.trainingSort==value and label.." (selected)" or label,function()
-                            state.trainingSort=value;p.read:SetContact(journal:Get(state.selected),true,"training")
-                        end)
-                    end
-                end)
-            end)
-            p.sort:SetSize(22,22)
-            for row=0,4 do
-                local stroke=p.sort:CreateTexture(nil,"OVERLAY")
-                stroke:SetSize(9-row*2,1);stroke:SetPoint("CENTER",0,2-row);stroke:SetColorTexture(1,0.82,0.14,1)
-            end
-            p.sort:SetScript("OnEnter",function(button)
-                if GameTooltip then
-                    GameTooltip:SetOwner(button,"ANCHOR_RIGHT");GameTooltip:SetText("Sort training")
-                    GameTooltip:AddLine(state.trainingSort=="name" and "Name: A–Z" or "Required level: lowest first; unknown last",1,1,1,true)
-                    GameTooltip:Show()
-                end
-            end)
-            local function hide() if GameTooltip then GameTooltip:Hide() end end
-            p.sort:SetScript("OnLeave",hide);p.sort:SetScript("OnHide",hide)
+        if switching then
+            catalogue.search:ClearFocus();cash.search:ClearFocus()
+            catalogue:SetShown(key~="cashFlow");cash:SetShown(key=="cashFlow")
+            self:UseReader(key=="cashFlow" and cash.read or catalogue.read)
+            m.currentTab=key
         end
-        if not p.filters then
-            local function refreshTraining()
-                p.filters:SetSelected(next(state.trainingHidden)~=nil)
-                p.read:SetContact(journal:Get(state.selected),true,"training")
-            end
-            p.filters=ns.FieldbookUI.FilterButton(p,202,-4,function(button)
-                c:Menu(button,function(_,root)
-                    root:CreateTitle("Show training")
-                    for _,choice in ipairs({{"known","Known"},{"available","Available"},{"unknown","Unknown"}}) do
-                        local key,label=choice[1],choice[2]
-                        root:CreateCheckbox(label,function() return not state.trainingHidden[key] end,function()
-                            state.trainingHidden[key]=not state.trainingHidden[key] or nil
-                            refreshTraining()
-                        end)
-                    end
-                    root:CreateDivider()
-                    root:CreateButton("Clear",function() state.trainingHidden={};refreshTraining() end)
-                end)
-            end)
-            p.filters.ResetFilters=function() state.trainingHidden={};refreshTraining() end
-            U.StyleSelection(p.filters)
-            p.filters:SetScript("OnEnter",function(button)
-                if GameTooltip then
-                    GameTooltip:SetOwner(button,"ANCHOR_RIGHT");GameTooltip:SetText("Filter training")
-                    GameTooltip:AddLine("Known: already learned. Available: current level eligibility met. Unknown: not learned and unavailable or eligibility uncertain.",1,1,1,true)
-                    GameTooltip:AddLine("Right-click to reset filters.",1,1,1,true);GameTooltip:Show()
-                end
-            end)
-            local function hide() if GameTooltip then GameTooltip:Hide() end end
-            p.filters:SetScript("OnLeave",hide);p.filters:SetScript("OnHide",hide)
+        if key=="cashFlow" then
+            if switching then self:RefreshCashFlow() end
+            return
         end
-        p.filters:SetShown(kind=="training")
-        p.filters:SetSelected(next(state.trainingHidden)~=nil)
-        p.sort:SetShown(kind=="training")
-        p.read:SetContact(journal:Get(state.selected),true,kind)
-        self:UpdateDetailToggles()
+        catalogue.kind=key
+        local training=key=="training"
+        catalogue.search:SetShown(key~="notes")
+        catalogue.search:SetWidth(training and 166 or 221)
+        catalogue.search.placeholder:SetText(training and "Search training" or "Search goods")
+        catalogue.filters:SetShown(training);catalogue.sort:SetShown(training)
+        catalogue.filters:SetSelected(next(state.trainingHidden)~=nil)
+        local query=catalogue.queries[key] or ""
+        if catalogue.search:GetText()~=query then
+            catalogue.switching=true;catalogue.search:SetText(query);catalogue.switching=nil
+        end
+        catalogue.read:SetContact(e,false,key)
+        if changed or switching then
+            catalogue.read:SetVerticalScroll(m.tabScroll[key] or 0)
+            catalogue.read:RefreshScrollBar()
+        end
+    end
+    function c:LayoutMapControls(expanded)
+        local m=self.main
+        m.sightings:ClearAllPoints();m.mapOptions:ClearAllPoints()
+        if expanded then
+            m.sightings:SetPoint("TOPLEFT",m.wide,"TOPLEFT",0,-3);m.sightings:SetWidth(165)
+            m.mapOptions:SetPoint("LEFT",m.sightings,"RIGHT",8,0);m.mapOptions:SetWidth(188)
+        else
+            m.sightings:SetPoint("TOPLEFT",m.side,"TOPLEFT",0,0);m.sightings:SetWidth(190)
+            m.mapOptions:SetPoint("TOPLEFT",m.sightings,"BOTTOMLEFT",0,-6);m.mapOptions:SetWidth(190)
+        end
+        m.mapOptions:SetText(expanded and L.StyleLabel(state,true) or "Map icons")
     end
     function c:Reports()
         local p=self:Panel("reports","Prepare / import contact report")
@@ -1157,7 +1200,7 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
         end
         return 1
     end
-    function c:Refresh(preserveTop)
+    function c:RefreshDirectory(preserveTop)
         if not self.main then return end;local m=self.main
         local top=preserveTop and self.rows and self.rows[state.offset+1];local topID=top and top.contact.id
         local rows,total=journal:List(state);self.rows=rows
@@ -1227,15 +1270,19 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
                 and not (previous and previous.contact.id==state.selected)
             for _,line in ipairs(row.divider) do line:SetShown(show) end
         end
+        return e
+    end
+    function c:Refresh(preserveTop)
+        if not self.main then return end
+        local m=self.main
+        local e=self:RefreshDirectory(preserveTop)
         m.remove:SetEnabled(e~=nil and not journal.readOnly)
+        m.edit:SetEnabled(e~=nil);m.link:SetEnabled(e~=nil)
         self:RefreshPortrait(e)
         m.name:SetText(L.Safe(e and e.name or "Merchant’s Ledger"))
         local sublabel=e and journal:Sublabel(e) or "Your directory of encountered help"
         m.sublabel:SetText(L.Safe(sublabel));m.sublabel:SetShown(sublabel~="")
-        local lineOffset=sublabel=="" and 23 or 0
-        for key,y in pairs({services=-108,location=-128,dates=-158}) do
-            m[key]:ClearAllPoints();m[key]:SetPoint("TOPLEFT",key=="services" and 392 or 342,y+(key=="location" and math.min(lineOffset,8) or lineOffset))
-        end
+        m.services:ClearAllPoints();m.services:SetPoint("TOPLEFT",392,sublabel=="" and -85 or -105)
         m.services:SetText(e and L.Safe(journal:RoleText(e)) or "")
         local sightings=e and journal:Locations(e) or {};state.sighting=1
         local explicitlySelected=false
@@ -1259,24 +1306,18 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
         end
         local p=sightings[state.sighting]
         m.location:SetText(L.Safe((p and p.reported and "REPORTED • " or "")..L.PositionLabel(p)))
-        m.dates:SetText(e and ("First encounter: "..date(e.first).." • Last: "..date(e.last).."\nShop: "..date(e.merchantInspection and e.merchantInspection.at).." • Trainer: "..date(e.trainerInspection and e.trainerInspection.at)) or "")
+        local first,last=date(e and e.first),date(e and e.last)
+        m.first:SetText(first);m.last:SetText(last)
+        m.shop:SetText(date(e and e.merchantInspection and e.merchantInspection.at))
+        m.trainer:SetText(date(e and e.trainerInspection and e.trainerInspection.at))
+        m.wideDates:SetText("First: "..first.."\nLast: "..last)
         local locationCount=0
         for _,sighting in ipairs(sightings) do if L.Position(sighting) then locationCount=locationCount+1 end end
         m.sightings:SetText((locationCount==1 and "NPC Location" or "NPC Locations").." ("..locationCount..")");m.sightings:SetEnabled(locationCount>0)
-        m.mapOptions:SetText(L.StyleLabel(state))
+        m.mapOptions:SetText(m.map.expanded and L.StyleLabel(state,true) or "Map icons")
+        m.iconStyle:SetText(L.StyleLabel(state,true))
         m.favourite:SetSaved(e and e.favourite,e~=nil);m.favourite:SetEnabled(e~=nil)
-        for key,button in pairs(m.detailButtons) do button:SetEnabled(e~=nil) end
-        local left=42
-        for _,kind in ipairs({"goods","training"}) do
-            local button=m.detailButtons[kind];local available=self:HasOfferings(e,kind)
-            button:SetEnabled(available);button:Show()
-            button:SetWidth(122)
-            button:ClearAllPoints();button:SetPoint("TOPLEFT",left,-140)
-            left=left+128
-        end
-        self:UpdateDetailToggles()
-        m.details:SetText(self:Details(e,false,"services"));m.details.text:SetText(self:Details(e,true,"services"));m.map:Render()
-        if self.panel==self.panels.catalogue and self.panel then self.panel.read:SetContact(e,false,self.panel.kind) end
+        self:RefreshDetails();m.map:Render()
     end
     local function build(content)
         c.frame=content
@@ -1322,12 +1363,8 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
         m.pageTitle=ns.FieldbookUI.SectionTitle(m,"Merchant’s Ledger")
         m.directory=CreateFrame("Frame",nil,m);m.directory:SetAllPoints();local d=m.directory
         m.search=U.Search(d,70,-110,168,200);m.search:SetText(state.query)
-        m.search:HookScript("OnTextChanged",function()
-            if c.switchingSearch then return end
-            if c.panel and c.panel==c.panels.catalogue then
-                c.panel.query=m.search:GetText()
-                c.panel.read:SetContact(journal:Get(state.selected),true,c.panel.kind)
-            else state.query=m.search:GetText();c:Filter() end
+        m.search:HookScript("OnTextChanged",function(self)
+            if state.query~=self:GetText() then state.query=self:GetText();c:Filter() end
         end)
         m.filters=ns.FieldbookUI.FilterButton(d,244,-110,function(button)
             m.search:ClearFocus()
@@ -1362,10 +1399,10 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
         end
         m.reports=U.ShareButton(d,function() c:Reports() end)
         m.count=ns.FieldbookUI.EntryCount(d);m.rows={}
-        m.contactList,m.listBody=U.Scroll(d,42,-170,228,462)
-        U.ContactListFades(m.contactList,shell,d,42,-170)
+        m.contactList,m.listBody=U.Scroll(d,42,-140,228,492)
+        U.ContactListFades(m.contactList,shell,d,42,-140)
         m.contactList:HookScript("OnVerticalScroll",function(self,value)
-            if not m.updatingList then state.contactScroll=value or self:GetVerticalScroll();c:Refresh() end
+            if not m.updatingList then state.contactScroll=value or self:GetVerticalScroll();c:RefreshDirectory() end
         end)
         for i=1,10 do
             local row=CreateFrame("Button",nil,m.listBody,"BackdropTemplate");row:SetPoint("TOPLEFT",0,-(i-1)*77);row:SetSize(228,76)
@@ -1385,25 +1422,47 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
             for _,k in ipairs({"name","sublabel","zone","roles","reason"}) do row[k]:SetWordWrap(false) end
             row:SetScript("OnClick",function(self) c:Select(self.id,self.match) end);m.rows[i]=row
         end
-        m.empty=U.Label(d,"",49,-197,235,"GameFontHighlight");m.empty:SetWordWrap(true);m.empty:SetSpacing(5)
+        m.empty=U.Label(d,"",49,-167,235,"GameFontHighlight");m.empty:SetWordWrap(true);m.empty:SetSpacing(5)
+        m.edit=U.Button(d,"Edit",42,-638,120,function() c:Notes() end)
+        U.StyleSelection(m.edit)
         m.manual=U.Button(d,"Record contact",174,-638,120,function() c:Manual() end)
         m.remove=U.Button(d,"Delete",174,-672,120,function() c:RemoveContact() end)
         m.rumourKey=U.Label(d,"|cff72d65bGreen:|r |cff888888unverified player report|r",42,-704,250,"GameFontHighlightSmall")
         m.rumourKey:SetWordWrap(true)
         createPortrait(m,m,342,-60,1)
-        m.name=U.Label(m,"",392,-60,376,"GameFontNormalLarge");m.name:SetWordWrap(false)
+        m.name=U.Label(m,"",392,-60,412,"GameFontNormalLarge");m.name:SetWordWrap(false)
         m.name:SetShadowColor(0,0,0,0.85);m.name:SetShadowOffset(1,-1)
         local titlePath,titleSize,titleFlags=m.name:GetFont()
         if titlePath and titleSize then m.name:SetFont(titlePath,titleSize+2,titleFlags) end
-        m.cashFlowButton=U.Button(m,"Cash Flow",700,-60,104,function() c:CashFlow() end)
-        U.StyleSelection(m.cashFlowButton)
         ns.RefreshLedgerCashFlow=function() c:RefreshCashFlow() end
         m.favourite=U.SavedButton(m,"Favourite",812,-60,110,function() journal:Favourite(state.selected) end)
-        m.sublabel=U.Label(m,"",392,-85,254,"GameFontHighlight");m.sublabel:SetWordWrap(false)
-        m.services=U.Label(m,"",392,-108,254,"GameFontHighlightSmall");m.services:SetWordWrap(false)
-        m.location=U.Label(m,"",342,-128,580,"GameFontHighlightSmall");m.location:SetWordWrap(true)
-        m.dates=U.Label(m,"",342,-158,580,"GameFontDisableSmall");m.dates:SetWordWrap(false)
-        m.sightings=U.MenuButton(m,"NPC Locations",342,-174,256,function(self)
+        m.sublabel=U.Label(m,"",392,-85,382,"GameFontHighlight");m.sublabel:SetWordWrap(false)
+        m.services=U.Label(m,"",392,-105,382,"GameFontHighlightSmall");m.services:SetWordWrap(false)
+        m.location=U.Label(m,"",342,-125,580,"GameFontHighlightSmall");m.location:SetWordWrap(false)
+        for _,label in ipairs({m.name,m.sublabel,m.services,m.location}) do U.RevealClippedText(m,label) end
+        m.link=U.Button(m,"Link identity",782,-89,140,function() c:Identity() end)
+        m.link:SetScript("OnEnter",function(self)
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(self,"ANCHOR_LEFT");GameTooltip:SetText("Link identity")
+            GameTooltip:AddLine("Combine two Ledger entries that you recognize as the same NPC. Choose the matching contact and confirm to merge their observations, goods, training and notes. Reported information stays marked as reported. Contacts sharing a name may be different NPCs.",1,1,1,true)
+            GameTooltip:Show()
+        end)
+        m.link:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+
+        U.InstallMapReader(c,shell,TABS,function(parent)
+            return ns.CreateLedgerMap(parent,journal,function() return state.selected,state.sighting end,function(index) c:Sighting(index) end)
+        end)
+        m.iconStyle=U.Label(m.side,"",0,-61,190,"GameFontHighlightSmall")
+        m.iconStyle:SetJustifyH("CENTER")
+        U.DetailDivider(m.side,-85,190)
+        for i,item in ipairs({{"first","First encounter"},{"last","Last encounter"},{"shop","Shop inspection"},{"trainer","Trainer inspection"}}) do
+            local y=-96-(i-1)*38
+            U.Label(m.side,item[2],0,y,190,"GameFontNormalSmall")
+            m[item[1]]=U.Label(m.side,"",0,y-17,190,"GameFontHighlightSmall")
+        end
+        m.wideDates=U.Label(m.wide,"",369,0,211,"GameFontHighlightSmall");m.wideDates:SetWordWrap(false)
+        U.RevealClippedText(m.wide,m.wideDates)
+        m.sightings=U.MenuButton(m.mapControls,"NPC Locations",0,0,190,function(self)
             local e=journal:Get(state.selected);if not e then return end
             c:Menu(self,function(_,root)
                 root:SetScrollMode(400)
@@ -1417,7 +1476,7 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
                 end
             end)
         end)
-        m.mapOptions=U.MenuButton(m,"",606,-174,316,function(button)
+        m.mapOptions=U.MenuButton(m.mapControls,"",0,0,190,function(button)
             c:Menu(button,function(_,root) L.MapOptionsMenu(root,journal) end)
         end)
         m.mapOptions:SetEnabled(not journal.readOnly)
@@ -1427,46 +1486,25 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
             GameTooltip:Show()
         end)
         m.mapOptions:SetScript("OnLeave",function() GameTooltip:Hide() end)
-        m.link=U.Button(m,"Link identity",654,-89,268,function() c:Identity() end)
-        m.link:SetScript("OnEnter",function(self)
-            if not GameTooltip then return end
-            GameTooltip:SetOwner(self,"ANCHOR_LEFT");GameTooltip:SetText("Link identity")
-            GameTooltip:AddLine("Combine two Ledger entries that you recognize as the same NPC. Choose the matching contact and confirm to merge their observations, goods, training and notes. Reported information stays marked as reported. Contacts sharing a name may be different NPCs.",1,1,1,true)
-            GameTooltip:Show()
-        end)
-        m.link:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
-        m.map=ns.CreateLedgerMap(m,journal,function() return state.selected,state.sighting end,function(index) c:Sighting(index) end)
-        m.map:SetPoint("TOP",m,"TOPLEFT",632,-205)
-        m.detailButtons={}
-        for _,v in ipairs({{"goods","Goods",654,116},{"training","Training",776,146},{"services","Edit",42,120}}) do
-            local key=v[1];local button=U.Button(m,v[2],v[3],-89,v[4],function()
-                if key=="services" then c:Notes() else c:Catalogue(key) end
+        local tabHints={
+            goods="Goods you have seen this contact offer. Shared observations are marked as reported.",
+            training="Lessons you have seen this contact offer. Shared observations are marked as reported.",
+            notes="Read access notes, specialities and reported details. Use Edit to change your own notes.",
+            cashFlow="This character’s observed balance changes. Differences from the last saved balance appear as login discrepancies, including changes while the addon was disabled. Unidentified sources remain unverified.",
+        }
+        local function hideTooltip() if GameTooltip then GameTooltip:Hide() end end
+        for kind,tab in pairs(m.detailButtons) do
+            tab:SetScript("OnEnter",function(self)
+                if not GameTooltip then return end
+                GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText(self:GetText())
+                GameTooltip:AddLine(tabHints[kind],1,1,1,true)
+                GameTooltip:Show()
             end)
-            if key=="services" then button:SetParent(d);button:ClearAllPoints();button:SetPoint("TOPLEFT",42,-638);button:SetWidth(120) end
-            if key~="services" then button:SetParent(d) end
-            m.detailButtons[key]=button
-            U.StyleSelection(button)
-            if key~="services" then
-                button:SetScript("OnEnter",function(self)
-                    if not GameTooltip then return end
-                    GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(key=="goods" and "Goods" or "Training")
-                    GameTooltip:AddLine(key=="goods"
-                        and "Goods you have personally observed being offered are listed here. Shared observations are marked as reported."
-                        or "Skills you have personally observed being offered are listed here. Shared observations are marked as reported.",1,1,1,true)
-                    GameTooltip:Show()
-                end)
-                local function hideTooltip() if GameTooltip then GameTooltip:Hide() end end
-                button:SetScript("OnLeave",hideTooltip);button:HookScript("OnHide",hideTooltip)
-            end
+            tab:SetScript("OnLeave",hideTooltip);tab:HookScript("OnHide",hideTooltip)
         end
-        m.catalogueHiddenButtons={m.detailButtons.services,m.manual,m.remove,m.reports}
-        m.name:SetWidth(0);m.name:SetPoint("TOPRIGHT",m.cashFlowButton,"TOPLEFT",-8,0)
-        m.footerBackground=U.FooterBackground(m,shell)
-        m.details=U.ReadArea(m,342,-594,555,107)
-        U.AlignFooterScrollBar(m.details,m.footerBackground,nil)
-        U.FooterFades(m.details,shell,10)
-        local path,size,flags=m.details.text:GetFont()
-        if path and type(size)=="number" then m.details.text:SetFont(path,size+2,flags) end
+        c:BuildCatalogue();c:BuildCashFlow()
+        m.details=c.panels.catalogue.read
+        c:LayoutMap(0,true)
         m.message=U.Label(m,"",342,-712,580,"GameFontHighlightSmall");m.message:SetWordWrap(false)
         for _,event in ipairs({"ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","SPELLS_CHANGED"}) do m:RegisterEvent(event) end
         m:SetScript("OnEvent",function(_,event,level)
@@ -1478,29 +1516,32 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
             if state.currentZone and m:IsVisible() then c:Filter() end
         end)
         content:SetScript("OnHide",function()
-            state.detailScroll=m.details:GetVerticalScroll();m.map:SuspendPlayer();m.search:ClearFocus()
+            c:SuspendMapReader()
+            state.detailScroll=m.details:GetVerticalScroll();m.search:ClearFocus()
             for _,p in pairs(c.panels) do for _,input in ipairs(p.inputs or {}) do input:ClearFocus() end end
             if GameTooltip then GameTooltip:Hide() end
         end)
-        c:Refresh();m.details:SetVerticalScroll(state.detailScroll or 0)
+        c:Refresh();m.details:SetVerticalScroll(state.detailScroll);m.details:RefreshScrollBar()
         if journal.readOnly then c:Message("Newer Ledger schema: read-only; saved data is untouched.") end
     end
     shell:RegisterSection("merchants",{title="Merchant’s Ledger",icon="Interface\\Icons\\INV_Misc_Coin_01",frameName="AzerothFieldbookLedgerSection",build=build,
         getFilteredZone=function() return journal:GetLocationFilter(state) end,
-        help=L.VISION.."\n\n|cffffd100Directory|r\nFind remembered merchants, trainers and services by name, goods, training, zone or notes. Use role, location and recipe filters to narrow the directory. Tick Current Zone to combine searches such as repair with sightings in your current zone; it follows zone changes. Choosing a fixed zone or Filters > Clear turns it off. Record contact adds a contact manually. Known Goods and Observed Training sit below Search, above the contact list; both always share the row equally and are greyed out when no offerings are recorded. Link identity sits in the contact header.\n\n"..
+        help=L.VISION.."\n\n|cffffd100Directory|r\nFind remembered merchants, trainers and services by name, goods, training, zone or notes. Use role, location and recipe filters to narrow the directory. Tick Current Zone to combine searches such as repair with sightings in your current zone; it follows zone changes. Choosing a fixed zone or Filters > Clear turns it off. Record contact adds a contact manually. Select a contact to see its Goods, Training and Notes while keeping your place in the directory. Grey tabs have no recorded offerings. Link identity sits in the contact header.\n\n"..
             "|cffffd100Observation|r\nOpen a merchant or trainer to record readable offerings without buying. Supported service interactions also record contacts; recognizable class-trainer titles can reveal a trainer before you open its services.\n\nGoods, prices and stock describe past inspections, not live availability. A partial or filtered view may miss offerings. Something absent from the latest inspection is not proof it is no longer sold.\n\n"..
-            "|cffffd100Locations and identity|r\nThe Ledger groups sightings of the same NPC across a zone. Select a contact to see its recorded patrol stops on the map. Encountered near marks your position during an interaction. A distant sighting can record the area without a pin.\n\nFilters > Duplicates finds remaining entries with the same NPC ID and name, including contacts from different zones. Use Link identity if you recognize two records as the same contact.\n\n"..
-            "|cffffd100Map icons|r\nUse Map icons beside NPC Locations to change the Services + trades style or world map pin size. To choose a private icon for one contact, use Edit > Map icon, then Save. Choose Automatic to follow the style again. Icons leave roles and shared reports unchanged.\n\n"..
+            "|cffffd100Locations and identity|r\nThe Ledger groups sightings of the same NPC across a zone. Select a contact to see its recorded patrol stops on the map. Use the map arrow to maximise or minimise it. Drag to pan and use the mouse wheel to zoom. The arrow beside the tabs expands the reader over the map. Encountered near marks your position during an interaction. A distant sighting can record the area without a pin.\n\nFilters > Duplicates finds remaining entries with the same NPC ID and name, including contacts from different zones. Use Link identity if you recognize two records as the same contact.\n\n"..
+            "|cffffd100Map icons|r\nUse Map icons with NPC Locations to change the Services + trades style or world map pin size. To choose a private icon for one contact, use Edit > Map icon, then Save. Choose Automatic to follow the style again. Icons leave roles and shared reports unchanged.\n\n"..
             "|cffffd100World map|r\nEnable Merchants under Filters > Azeroth Fieldbook. Open its submenu to choose service types. Left-click a numbered pin to cycle through nearby contacts. Right-click a pin to open the Ledger entry for the contact at the top of the tooltip. Select a contact in the map drawer to see all their recorded stops on this map.\n\n"..
-            "|cffffd100Access notes and details|r\nUse Edit for entrances, floors, personal notes or a manual role annotation. Known Goods and Observed Training open offering lists. Click the same button again to return to the directory.\n\n"..
-            "|cffffd100Share|r\nSelect a contact and open Share. Choose what to include, then Prepare text for copying. When preparing your own observations, the current search limits included offerings. Notes start excluded. To import, use Preview pasted data, review it, then Accept reported facts. Received facts remain Reported with their original source and observation dates; receiving them is not a personal encounter. Reports use copy and paste and cost no Knowledge.\n\n"..
+            "|cffffd100Goods and Training|r\nSearch within either tab without changing the directory search. Hover over an entry for details and observation dates. Use the Training filter for Known, Available or Unknown lessons and the sort arrow for level or name.\n\n"..
+            "|cffffd100Notes|r\nRead access notes, specialities and reported claims here. Use Edit to add directions, personal notes or a manual role annotation.\n\n"..
+            "|cffffd100Cash flow|r\nReview this character's balance changes, even with no contact selected. Search by date, name or activity, filter by Gold in or Gold out and use the arrows to page through results.\n\n"..
+            "|cffffd100Share|r\nSelect a contact and open Share. Choose what to include, then Prepare text for copying. When preparing your own observations, the directory search limits included offerings. Notes start excluded. To import, use Preview pasted data, review it, then Accept reported facts. Received facts remain Reported with their original source and observation dates; receiving them is not a personal encounter. Reports use copy and paste and cost no Knowledge.\n\n"..
             "|cffffd100Your journal|r\nContacts, notes and browsing settings follow the global Account-wide tracking option. It starts on in Options; turn it off to use this character's separate journal after /reload. Existing character records import once; later changes in the two scopes stay separate.",
         onOpen=function(context)
             if not c.main then return end
             if context and context.contactID and journal:Get(context.contactID) then c:ShowContact(context.contactID)
             elseif context and context.zone then c:Reset(context.zone)
             else c:Refresh() end
-            c:RefreshCashFlow();c.main.details:SetVerticalScroll(state.detailScroll or 0)
+            c:RefreshCashFlow()
         end})
     journal.onContactDiscovered=function(entry)
         if eventJournal and eventJournal:GetCreatureAnnouncement() and DEFAULT_CHAT_FRAME then

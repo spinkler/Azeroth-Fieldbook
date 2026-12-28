@@ -94,6 +94,7 @@ def new_ui_client(modules=()):
     function methods:SetHighlightTexture(value) self.highlightTexture=value end
     function methods:AddMaskTexture(value) self.mask=value end
     function methods:SetClampRectInsets(...) self.clampInsets={...} end
+    function methods:SetJustifyH(value) self.justifyH=value end
     function methods:SetWordWrap(value) self.wordWrap=value end
     function methods:SetNonSpaceWrap(value) self.nonSpaceWrap=value end
     function methods:SetSpacing(value) self.spacing=value end

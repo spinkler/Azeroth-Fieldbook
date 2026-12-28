@@ -1,8 +1,12 @@
 local _, ns = ...
 local T,U=ns.Treasure,ns.AtlasUI
-local ROW_HEIGHT,LIST_HEIGHT=60,462
+local ROW_HEIGHT,LIST_TOP,LIST_HEIGHT=44,140,492
 local VISIBLE_ROWS=math.ceil(LIST_HEIGHT/ROW_HEIGHT)+1
 local HISTORY_PAGE=8
+local TABS={
+    {"contents","Observed contents",148},{"summary","Summary / access",140},
+    {"history","Encounter history",142},{"notes","Personal notes",122},
+}
 local categories={world="World finds",portable="Portable",salvage="Salvage"}
 local knowledge={personal="Personal",reported="Reported only",missing="No contents",contents="Has contents"}
 local function icon(item)
@@ -18,13 +22,25 @@ local function itemTooltip(owner,item,journal)
     if not native then GameTooltip:SetText(T.Safe(journal:ItemName(item))) end
     GameTooltip:Show()
 end
+local function addCatalogueTitle(row,journal)
+    U.AddEntryTitle(row,29,192,27,4,function(owner)
+        local e=journal:Get(owner.id)
+        if not e or not GameTooltip then return end
+        GameTooltip:SetOwner(owner,"ANCHOR_LEFT");GameTooltip:SetText(T.Safe(journal:Title(e)))
+        GameTooltip:AddLine(journal:Summary(e).knowledge,1,1,1,true)
+        GameTooltip:Show()
+    end)
+end
 function ns.CreateTreasureBook(journal,tracking,shell)
     local state=journal.state
     state.query=T.Text(state.query,200,true) and state.query or ""
     state.offset=T.Integer(state.offset,0,T.MAX_KINDS) and state.offset or 0
     state.indexScroll=T.Number(state.indexScroll,0,1000000) and state.indexScroll or state.offset*ROW_HEIGHT
-    state.showContents=state.showContents==true or state.detail=="contents"
-    state.detail=({summary=true,history=true,notes=true})[state.detail] and state.detail or "summary"
+    -- Previously the contents list covered the catalogue and the saved scroll
+    -- position belonged to a different reader below the map.
+    if state.showContents==true then state.detail="contents";state.detailScroll=0 end
+    state.showContents=nil
+    state.detail=({contents=true,summary=true,history=true,notes=true})[state.detail] and state.detail or "contents"
     state.detailScroll=T.Number(state.detailScroll,0,1000000) and state.detailScroll or 0
     state.historyOffset=T.Integer(state.historyOffset,0,T.MAX_ENCOUNTERS) and state.historyOffset or 0
     state.bookmarks=state.bookmarks==true;state.allZone=state.allZone==true
@@ -42,10 +58,21 @@ function ns.CreateTreasureBook(journal,tracking,shell)
         state.category=nil;state.zone=nil;state.knowledge=nil;state.bookmarks=false;state.query="";state.sort=nil
         self.main.search:SetText("");self:Filter()
     end
+    function c:ResetReader()
+        self.main.tabScroll={}
+        state.detailScroll=0
+        self.main.details:SetVerticalScroll(0)
+    end
+    function c:RestoreScroll(offset)
+        local scroll=self.main.details
+        scroll:SetVerticalScroll(offset)
+        scroll:RefreshScrollBar()
+        state.detailScroll=scroll:GetVerticalScroll()
+    end
     function c:Select(id)
         local e=journal:Get(id);if not e then return end
         if state.selected~=id then
-            state.selected=id;state.encounter=nil;state.detailScroll=0;state.historyOffset=0;self.main.details:SetVerticalScroll(0);self.main.contents:SetVerticalScroll(0)
+            state.selected=id;state.historyOffset=0;self:ResetReader()
             local history=journal:History(id);local chosen=history[1]
             for _,v in ipairs(history) do if (v.context=="world" or v.context=="acquired") and v.location.mapID then chosen=v;break end end
             state.encounter=chosen and chosen.id;state.mapID=chosen and chosen.location.mapID
@@ -55,22 +82,38 @@ function ns.CreateTreasureBook(journal,tracking,shell)
     function c:Encounter(id)
         local v=journal.encounters[id];if not v then return end
         -- All-zone pins may focus another kind's encounter without changing the catalogue selection.
-        state.encounter=id;state.detail="history";state.detailScroll=0;state.historyOffset=0
+        local m=self.main
+        if state.historyOffset>0 then m.tabScroll={}
+        elseif state.detail~="history" then m.tabScroll[state.detail]=m.details:GetVerticalScroll() end
+        state.encounter=id;state.detail="history";state.historyOffset=0
         if v.location.mapID then state.mapID=v.location.mapID end
-        self.main.details:SetVerticalScroll(0);self:Refresh()
+        self:RestoreScroll(0);self:Refresh()
+    end
+    function c:TurnPage(direction)
+        state.historyOffset=math.max(0,state.historyOffset+direction*HISTORY_PAGE)
+        self:ResetReader();self:RefreshDetails()
+    end
+    function c:SelectTab(key)
+        if key==state.detail then return end
+        local m=self.main
+        m.tabScroll[state.detail]=m.details:GetVerticalScroll()
+        state.detail=key
+        self:RefreshDetails()
+        self:RestoreScroll(m.tabScroll[key] or 0)
     end
     function c:DetailRows(detail)
         detail=detail or state.detail
         local e=journal:Get(state.selected);local rows={}
         local function add(text,item,encounter,style,title) rows[#rows+1]={text=text,item=item,encounter=encounter,style=style,title=title} end
         if not e then
-            add("Your journal begins with finds you record or openable items observed in your bags. Use Record a find for world containers and salvage. No undiscovered finds are included.")
+            add(next(journal.kinds) and "Choose a find from the catalogue to read its entry." or
+                "Use Record a find for world containers and salvage. Openable items observed in your bags also appear here.",nil,nil,"guidance")
             return rows
         end
         local all=journal:History(e.id);local history={};local summary=journal:Summary(e)
         state.historyOffset=math.min(state.historyOffset,math.max(0,math.floor((#all-1)/HISTORY_PAGE)*HISTORY_PAGE))
         for i=state.historyOffset+1,math.min(#all,state.historyOffset+HISTORY_PAGE) do history[#history+1]=all[i] end
-        if #all>HISTORY_PAGE then add("Showing encounters "..(state.historyOffset+1).."–"..math.min(#all,state.historyOffset+HISTORY_PAGE).." of "..#all..". Use Newer / Older above the map.",nil,nil,"guidance") end
+        if #all>HISTORY_PAGE then add("Encounters "..(state.historyOffset+1).."–"..math.min(#all,state.historyOffset+HISTORY_PAGE).." of "..#all,nil,nil,"guidance") end
         if detail=="summary" then
             add((e.form=="world" and "World find" or "Portable container").." • "..e.category.."\n"..
                 (e.itemID and "Item identity: "..e.itemID or "Provisional kind: "..e.id..". Matching names do not prove matching kinds."))
@@ -90,7 +133,7 @@ function ns.CreateTreasureBook(journal,tracking,shell)
             local any=false
             for _,v in ipairs(history) do if v.facts.inspected or #v.items>0 then
                 add(T.Date(v.origin.at).." • "..(v.reported and "Reported by " or "Personal / "..v.origin.method..": ")..v.origin.source..
-                    "\n"..T.LocationText(v.location).."\n"..T.captures[v.capture],nil,v.id)
+                    "\n"..T.LocationText(v.location).."\n"..T.captures[v.capture],nil,v.id,"inspection")
                 rows[#rows].divider=any;any=true
                 for _,item in ipairs(v.items) do
                     local receipt=item.recovered and "\n"..(v.reported and "Source reports recovering " or "Personally recovered (manual): ")..item.recovered or ""
@@ -98,7 +141,8 @@ function ns.CreateTreasureBook(journal,tracking,shell)
                 end
                 if #v.items==0 then add(v.capture=="full" and "No items listed in this full manual capture." or "No item rows captured; contents are unknown.",nil,v.id) end
             end end
-            if not any then add("Contents not recorded. Record an inspection and its observed items; a sighting alone says nothing about contents.") end
+            if not any then add(summary.contents>0 and "No inspections on this page. Use Newer or Older to browse other encounters." or
+                "Contents not recorded. A sighting alone tells you nothing about the contents.",nil,nil,"guidance") end
         else
             local focus=journal.encounters[state.encounter]
             local list={};if focus and state.historyOffset==0 then list[#list+1]=focus end
@@ -116,8 +160,15 @@ function ns.CreateTreasureBook(journal,tracking,shell)
         end
         return rows
     end
-    function c:RenderDetails(scroll,body,pool,width,detail)
-        local y=0;local rows=self:DetailRows(detail)
+    function c:RefreshDetails()
+        local m=self.main
+        local scroll,body,pool,width=m.details,m.detailBody,m.detailRows,550
+        local y=0;local rows=self:DetailRows()
+        for key,button in pairs(m.detailButtons) do button:SetSelected(state.detail==key) end
+        local count=journal:Get(state.selected) and #journal:History(state.selected) or 0
+        m.newer:SetEnabled(state.historyOffset>0);m.older:SetEnabled(state.historyOffset+HISTORY_PAGE<count)
+        m.newer:SetShown(count>HISTORY_PAGE);m.older:SetShown(count>HISTORY_PAGE)
+        m.focus:SetWidth(count>HISTORY_PAGE and 332 or 490)
         for i,data in ipairs(rows) do
             local row=pool[i]
             if not row then
@@ -135,15 +186,15 @@ function ns.CreateTreasureBook(journal,tracking,shell)
                 end)
                 pool[i]=row
             end
-            local divider=detail=="contents" and data.divider or (detail~="contents" and i>1)
-            if divider and not row.divider then
-                row.divider=detail=="contents" and ns.FieldbookUI.EntryDivider(row,8) or U.DetailDivider(row,8,width)
-            end
+            -- Item rows belong together. Separate inspections, and separate
+            -- every entry on the other three tabs, using the full reader width.
+            local divider=data.divider or (state.detail~="contents" and i>1)
+            if divider and not row.divider then row.divider=U.DetailDivider(row,8,width) end
             if row.divider then for _,line in ipairs(row.divider) do line:SetShown(divider==true) end end
             if divider then y=y+14 end
             row.data=data;row.text:ClearAllPoints();row.text:SetPoint("TOPLEFT",data.item and 31 or 0,0)
             row.text:SetWidth(width-(data.item and 31 or 0));row.text:SetText(T.Safe(data.text));row.text:SetTextColor(0.75,0.8,0.8)
-            if detail~="contents" then
+            if state.detail~="contents" or data.style then
                 local formatted={}
                 for line in (data.text.."\n"):gmatch("(.-)\n") do
                     local label,value=line:match("^([^:]+:)(.*)$")
@@ -170,37 +221,37 @@ function ns.CreateTreasureBook(journal,tracking,shell)
             row:Show();y=y+height+6
         end
         for i=#rows+1,#pool do pool[i]:Hide();pool[i].data=nil end
-        body:SetHeight(math.max(scroll:GetHeight(),y));scroll:UpdateScrollChildRect();scroll:RefreshScrollBar()
+        body:SetHeight(math.max(1,y));scroll:UpdateScrollChildRect();scroll:RefreshScrollBar()
     end
-    function c:LayoutDetails(progress)
+    function c:LayoutMapControls(expanded)
         local m=self.main
-        m.notesProgress=progress
-        m.notesOverlay:ClearAllPoints();m.notesOverlay:SetPoint("TOPLEFT",342,-588+414*progress)
-        m.notesOverlay:SetHeight(113+414*progress)
-        m.details:SetHeight(80+414*progress)
-        m.notesPaper:Show()
-        m.notesOverlay:EnableMouse(progress>0)
-    end
-    function c:Expand()
-        local m=self.main
-        m.notesExpanded=not m.notesExpanded
-        m.expand:SetSelected(m.notesExpanded)
-        local from=m.notesProgress or 0
-        local target=m.notesExpanded and 1 or 0
-        for row,stroke in ipairs(m.notesArrow) do
-            stroke:ClearAllPoints();stroke:SetPoint("CENTER",0,m.notesExpanded and 3-row or row-3)
+        m.mapZone:ClearAllPoints();m.scope:ClearAllPoints()
+        m.summary:SetWidth(expanded and 304 or 532);m.availability:SetShown(expanded)
+        if expanded then
+            m.mapZone:SetPoint("TOPLEFT",m.wide,"TOPLEFT",0,-3);m.mapZone:SetWidth(202)
+            m.scope:SetPoint("LEFT",m.mapZone,"RIGHT",6,0);m.scope:SetWidth(146)
+        else
+            m.mapZone:SetPoint("TOPLEFT",m.side,"TOPLEFT",0,-56);m.mapZone:SetWidth(190)
+            m.scope:SetPoint("TOPLEFT",m.mapZone,"BOTTOMLEFT",0,-6);m.scope:SetWidth(190)
         end
-        local elapsed=0
-        m.notesOverlay:SetScript("OnUpdate",function(frame,delta)
-            elapsed=math.min(0.18,elapsed+delta)
-            local t=elapsed/0.18;local eased=1-(1-t)^3
-            c:LayoutDetails(from+(target-from)*eased)
-            if t>=1 then
-                frame:SetScript("OnUpdate",nil)
-                c:RenderDetails(m.details,m.detailBody,m.detailRows,550)
-                m.details:SetVerticalScroll(math.min(m.details:GetVerticalScroll(),math.max(0,m.detailBody:GetHeight()-m.details:GetHeight())))
-            end
-        end)
+    end
+    -- Scrolling the catalogue should never rebuild the open inspection or map.
+    function c:DrawCatalogue(scroll)
+        local m,rows=self.main,self.rows
+        state.indexScroll=scroll
+        local first=math.floor(scroll/ROW_HEIGHT)
+        for i,row in ipairs(m.rows) do
+            local found=rows[first+i];row:SetShown(found~=nil)
+            row:ClearAllPoints();row:SetPoint("TOPLEFT",0,-(first+i-1)*ROW_HEIGHT)
+            if found then
+                local e,s=found.entry,found.summary
+                row:SetEntryTitle(e.id,(e.bookmark and U.SavedIcon(true) or "")..T.Safe(found.title))
+                row.icon:SetTexture(icon(e))
+                local source=s.personal==0 and s.reported>0 and "[R] " or ""
+                row.kind:SetText(T.Safe(source..(e.form=="world" and "World" or "Portable").." / "..e.category.." • "..found.zone))
+                row:SetSelected(e.id==state.selected)
+            else row:SetEntryTitle(nil,"") end
+        end
     end
     function c:Refresh(preserveTop)
         if not self.main then return end
@@ -208,48 +259,27 @@ function ns.CreateTreasureBook(journal,tracking,shell)
         local rows,total=journal:List(state);self.rows=rows
         if top then for i,row in ipairs(rows) do if row.entry.id==top.entry.id then state.indexScroll=(i-1)*ROW_HEIGHT+state.indexScroll%ROW_HEIGHT;break end end end
         local scroll=math.max(0,math.min(state.indexScroll,math.max(0,#rows*ROW_HEIGHT-LIST_HEIGHT)))
-        state.indexScroll=scroll
         m.updatingList=true;m.listBody:SetHeight(math.max(LIST_HEIGHT,#rows*ROW_HEIGHT))
         m.list:SetVerticalScroll(scroll);m.list:UpdateScrollChildRect();m.list:RefreshScrollBar();m.updatingList=nil
-        local first=math.floor(scroll/ROW_HEIGHT)
+        self:DrawCatalogue(scroll)
         m.count:SetCounts(total,#rows)
         m.empty:SetShown(#rows==0);m.empty:SetText(total==0 and "Your Treasure Journal begins empty.\n\nRecord a find, or carry an openable container. All locations describe past encounters." or "No entries match these filters.\nUse Filters > Clear to browse all known finds.")
-        for i,row in ipairs(m.rows) do
-            local found=rows[first+i];row:SetShown(found~=nil);row.id=found and found.entry.id
-            row:ClearAllPoints();row:SetPoint("TOPLEFT",0,-(first+i-1)*ROW_HEIGHT)
-            if found then
-                local e,s=found.entry,found.summary;row.name:SetText((e.bookmark and U.SavedIcon(true) or "")..T.Safe(found.title));row.icon:SetTexture(icon(e))
-                row.kind:SetText(T.Safe((e.form=="world" and "World" or "Portable").." / "..e.category.." • "..found.zone))
-                row.knowledge:SetText((s.personal==0 and s.reported>0 and "[R] " or "")..(s.contents>0 and "Contents recorded" or "Contents not recorded"))
-                row:SetSelected(e.id==state.selected)
-            end
-        end
         m.filters:SetSelected(state.category~=nil or state.zone~=nil or state.knowledge~=nil or state.bookmarks==true)
-        m.showContents:SetSelected(state.showContents)
-        m.list:SetShown(not state.showContents);m.empty:SetShown(not state.showContents and #rows==0)
-        m.contents:SetShown(state.showContents)
-        m.contentsHeader:SetShown(state.showContents)
-        local selected=journal:Get(state.selected)
-        m.contentsHeader.name:SetText(selected and T.Safe(journal:Title(selected)) or "No container selected")
-        m.contentsHeader.icon:SetTexture(icon(selected))
-        m.contentsHeader:SetSelected(selected~=nil)
-        local headerHeight=math.ceil(math.max(36,m.contentsHeader.name:GetStringHeight()+12))
-        m.contentsHeader:SetHeight(headerHeight);m.contents:SetHeight(LIST_HEIGHT-headerHeight-8)
-        if state.showContents then self:RenderDetails(m.contents,m.contentsBody,m.contentsRows,224,"contents") end
-        for key,button in pairs(m.detailButtons) do button:SetSelected(state.detail==key) end
         local e=journal:Get(state.selected);local s=e and journal:Summary(e)
+        m.icon:SetTexture(icon(e))
         m.name:SetText(e and T.Safe(journal:Title(e)) or "Treasure Journal")
         m.summary:SetText(e and ((e.form=="world" and "World find" or "Portable container").." • "..e.category.." • "..s.knowledge) or "A personal guide to temporary discoveries")
-        m.counts:SetText(e and (s.personal.." personal encounters • "..s.reported.." reported • latest observation: "..(s.last>0 and T.Date(s.last) or "Unknown")) or "Choose a known kind or record a new find.")
+        local counts=s and (s.personal.." personal • "..s.reported.." reported") or "No find selected"
+        local latest=s and s.last>0 and T.Date(s.last) or "Unknown"
+        m.counts:SetText(counts);m.latest:SetText(latest)
+        m.wideCounts:SetText(counts.."\nLatest: "..latest)
         local v=journal.encounters[state.encounter]
         m.focus:SetText(v and T.Safe(T.Outcome(v).." • "..T.Date(v.origin.at)) or "No encounter selected")
-        local historyCount=e and #journal:History(e.id) or 0
-        m.newer:SetEnabled(state.historyOffset>0);m.older:SetEnabled(state.historyOffset+HISTORY_PAGE<historyCount)
         m.bookmark:SetEnabled(e~=nil);m.bookmark:SetSaved(e and e.bookmark,e~=nil);m.bookmark:SetText("Look for again")
         m.edit:SetEnabled(v~=nil and not v.reported);m.remove:SetEnabled(v~=nil and e~=nil and v.kindID==e.id and not journal.readOnly);m.notes:SetEnabled(e~=nil)
         local zoneName;for _,p in ipairs(journal:Zones()) do if p.mapID==state.mapID then zoneName=p.zone;break end end
         m.mapZone:SetText(zoneName or "Known maps");m.scope:SetText(state.allZone and "All finds in zone" or "Selected kind")
-        m.map:Render();self:RenderDetails(m.details,m.detailBody,m.detailRows,550)
+        m.map:Render();self:RefreshDetails()
         if journal.readOnly then self:Message("Saved schema is read-only; original data is preserved.")
         elseif journal.invalid>0 then self:Message(journal.invalid.." malformed saved records preserved but omitted from this view.") end
     end
@@ -350,26 +380,11 @@ function ns.CreateTreasureBook(journal,tracking,shell)
             end)
             item[1]:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
         end
-        m.showContents=U.Button(d,"Observed contents",42,-140,250,function()
-            state.showContents=not state.showContents;c:Refresh()
-        end)
-        U.StyleSelection(m.showContents)
         m.count=ns.FieldbookUI.EntryCount(d);m.rows={}
-        m.contentsHeader=CreateFrame("Button",nil,d,"BackdropTemplate");m.contentsHeader:SetPoint("TOPLEFT",42,-170);m.contentsHeader:SetSize(250,36)
-        ns.FieldbookUI.StyleMenuRow(m.contentsHeader);m.contentsHeader:EnableMouse(false)
-        m.contentsHeader.icon=m.contentsHeader:CreateTexture(nil,"ARTWORK")
-        m.contentsHeader.icon:SetPoint("TOPLEFT",6,-6);m.contentsHeader.icon:SetSize(24,24)
-        m.contentsHeader.name=U.Label(m.contentsHeader,"",37,-6,207,"GameFontNormal")
-        local headerNamePath,headerNameSize,headerNameFlags=m.contentsHeader.name:GetFont()
-        if headerNamePath and type(headerNameSize)=="number" then m.contentsHeader.name:SetFont(headerNamePath,headerNameSize+2,headerNameFlags) end
-        m.contentsHeader.name:SetWordWrap(true)
-        m.contents,m.contentsBody=U.Scroll(d,42,-214,228,LIST_HEIGHT-44);m.contentsRows={}
-        U.ContactListFades(m.contents,shell,d,42,function() return -170-m.contentsHeader:GetHeight()-8 end)
-        m.contents:ClearAllPoints();m.contents:SetPoint("TOPLEFT",m.contentsHeader,"BOTTOMLEFT",0,-8)
-        m.list,m.listBody=U.Scroll(d,42,-170,228,LIST_HEIGHT)
-        U.ContactListFades(m.list,shell,d,42,-170)
+        m.list,m.listBody=U.Scroll(d,42,-LIST_TOP,228,LIST_HEIGHT)
+        U.ContactListFades(m.list,shell,d,42,-LIST_TOP)
         m.list:HookScript("OnVerticalScroll",function(self,value)
-            if not m.updatingList then state.indexScroll=value or self:GetVerticalScroll();c:Refresh() end
+            if c.rows and not m.updatingList then c:DrawCatalogue(value or self:GetVerticalScroll()) end
         end)
         local function scrollList(_,delta)
             m.list:SetVerticalScroll(math.max(0,math.min(m.listBody:GetHeight()-LIST_HEIGHT,m.list:GetVerticalScroll()-delta*ROW_HEIGHT)))
@@ -382,32 +397,44 @@ function ns.CreateTreasureBook(journal,tracking,shell)
             row.divider=ns.FieldbookUI.EntryDivider(row,1,228)
             for _,line in ipairs(row.divider) do line:SetShown(i>1) end
             row.icon=row:CreateTexture(nil,"ARTWORK");row.icon:SetPoint("TOPLEFT",6,-6);row.icon:SetSize(19,19)
-            row.name=U.Label(row,"",29,-6,192,"GameFontHighlightSmall")
-            local namePath,nameSize,nameFlags=row.name:GetFont()
-            if namePath and type(nameSize)=="number" then row.name:SetFont(namePath,nameSize+4,nameFlags) end
-            row.kind=U.Label(row,"",7,-27,214,"GameFontDisableSmall");row.knowledge=U.Label(row,"",7,-41,214,"GameFontHighlightSmall")
-            row.name:SetWordWrap(false);row.kind:SetWordWrap(false);row.knowledge:SetWordWrap(false)
+            addCatalogueTitle(row,journal)
+            row.kind=U.Label(row,"",7,-27,214,"GameFontHighlightSmall")
+            row.kind:SetTextColor(1,1,1);row.kind:SetWordWrap(false)
             row:SetScript("OnClick",function(self) c:Select(self.id) end)
-            row:SetScript("OnEnter",function(self)
-                local e=journal:Get(self.id);if not e or not GameTooltip then return end
-                GameTooltip:SetOwner(self,"ANCHOR_LEFT");GameTooltip:SetText(T.Safe(journal:Title(e)))
-                GameTooltip:AddLine(journal:Summary(e).knowledge,1,1,1,true)
-                GameTooltip:Show()
-            end)
-            row:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end);m.rows[i]=row
+            m.rows[i]=row
         end
-        m.empty=U.Label(d,"",49,-203,235,"GameFontHighlight");m.empty:SetWordWrap(true);m.empty:SetSpacing(5)
+        m.empty=U.Label(d,"",49,-166,235,"GameFontHighlight");m.empty:SetWordWrap(true);m.empty:SetSpacing(5)
         m.manual=U.Button(d,"Record a find",42,-638,250,function() c:Manual() end)
-        m.name=U.Label(m,"",342,-60,426,"GameFontNormalLarge");m.name:SetWordWrap(false)
+        m.icon=m:CreateTexture(nil,"ARTWORK");m.icon:SetPoint("TOPLEFT",342,-60);m.icon:SetSize(38,38)
+        m.name=U.Label(m,"",390,-60,382,"GameFontNormalLarge");m.name:SetWordWrap(false)
         m.name:SetShadowColor(0,0,0,0.85);m.name:SetShadowOffset(1,-1)
         m.bookmark=U.SavedButton(m,"Look for again",782,-60,140,function() journal:Bookmark(state.selected) end)
-        m.summary=U.Label(m,"",342,-89,580,"GameFontHighlightSmall");m.summary:SetWordWrap(false)
-        m.counts=U.Label(m,"",342,-112,580,"GameFontDisableSmall");m.counts:SetWordWrap(false)
-        m.focus=U.Label(m,"",342,-135,420,"GameFontHighlightSmall");m.focus:SetWordWrap(false)
-        m.newer=U.Button(m,"Newer",770,-129,73,function() state.historyOffset=math.max(0,state.historyOffset-HISTORY_PAGE);m.details:SetVerticalScroll(0);c:Refresh() end)
-        m.older=U.Button(m,"Older",850,-129,72,function() state.historyOffset=state.historyOffset+HISTORY_PAGE;m.details:SetVerticalScroll(0);c:Refresh() end)
-        U.Label(m,"Past finds — current availability unknown.",342,-158,580,"GameFontNormalSmall")
-        m.mapZone=U.MenuButton(m,"Known maps",342,-174,256,function(self)
+        m.summary=U.Label(m,"",390,-86,532,"GameFontHighlightSmall");m.summary:SetWordWrap(false)
+        m.availability=U.Label(m,"Current availability unknown.",702,-86,220,"GameFontNormalSmall")
+        m.availability:SetJustifyH("RIGHT");m.availability:SetWordWrap(false)
+        m.focus=U.Label(m,"",342,-116,490,"GameFontHighlightSmall");m.focus:SetWordWrap(false)
+        m.nameHover=U.RevealClippedText(m,m.name)
+        U.RevealClippedText(m,m.summary)
+        m.focusHover=U.RevealClippedText(m,m.focus)
+        m.newer=U.Button(m,"Newer",680,-110,73,function() c:TurnPage(-1) end)
+        m.older=U.Button(m,"Older",759,-110,73,function() c:TurnPage(1) end)
+        m.edit=U.Button(m,"Correct",838,-110,84,function() c:Manual(state.encounter) end)
+        m.notes=U.Button(d,"Edit",42,-672,120,function() c:Notes() end)
+        m.remove=U.Button(d,"Delete",174,-672,118,function() c:RemoveEncounter() end)
+
+        U.InstallMapReader(c,shell,TABS,function(parent)
+            return ns.CreateTreasureMap(parent,journal,state,function(id) c:Encounter(id) end)
+        end)
+        U.Label(m.side,"Past finds",0,-1,190,"GameFontNormal")
+        U.Label(m.side,"Current availability unknown.",0,-22,190,"GameFontHighlightSmall")
+        U.DetailDivider(m.side,-126,190)
+        U.Label(m.side,"Recorded encounters",0,-143,190,"GameFontNormal")
+        m.counts=U.Label(m.side,"",0,-164,190,"GameFontHighlightSmall")
+        U.Label(m.side,"Latest observation",0,-199,190,"GameFontNormal")
+        m.latest=U.Label(m.side,"",0,-220,190,"GameFontHighlightSmall")
+        m.wideCounts=U.Label(m.wide,"",362,0,218,"GameFontHighlightSmall")
+        m.wideCounts:SetWordWrap(false);U.RevealClippedText(m.wide,m.wideCounts)
+        m.mapZone=U.MenuButton(m.mapControls,"Known maps",0,0,190,function(self)
             c:Menu(self,function(_,root)
                 root:SetScrollMode(420)
                 local selected;if not state.allZone then selected=state.selected end
@@ -416,49 +443,10 @@ function ns.CreateTreasureBook(journal,tracking,shell)
                 end end
             end)
         end)
-        m.scope=U.Button(m,"Selected kind",604,-174,146,function() state.allZone=not state.allZone;c:Refresh() end)
-        m.edit=U.Button(m,"Correct",756,-174,78,function() c:Manual(state.encounter) end)
-        m.notes=U.Button(d,"Edit",42,-672,120,function() c:Notes() end)
-        m.remove=U.Button(d,"Delete",174,-672,118,function() c:RemoveEncounter() end)
-        m.map=ns.CreateTreasureMap(m,journal,state,function(id) c:Encounter(id) end)
-        m.map:SetPoint("TOP",m,"TOPLEFT",632,-205)
-        m.notesOverlay=CreateFrame("Frame",nil,m)
-        m.notesOverlay:SetSize(580,113);m.notesOverlay:SetFrameLevel(m:GetFrameLevel()+30)
-        m.notesPaper=m.notesOverlay:CreateTexture(nil,"BACKGROUND")
-        m.notesPaper:SetPoint("TOPLEFT",m.notesOverlay,"TOPLEFT",-10,4)
-        m.notesPaper:SetPoint("BOTTOMRIGHT",m.notesOverlay,"BOTTOMRIGHT",10,-6)
-        m.notesPaper:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\ParchmentBook.png");m.notesPaper:SetDesaturated(true)
-        shell:AddBackgroundLayer(m.notesPaper,0.17,0.17,0.17,true)
-        for _,edge in ipairs({{"TOPLEFT","TOPRIGHT",true},{"BOTTOMLEFT","BOTTOMRIGHT",true},{"TOPLEFT","BOTTOMLEFT",false},{"TOPRIGHT","BOTTOMRIGHT",false}}) do
-            local border=m.notesOverlay:CreateTexture(nil,"OVERLAY")
-            border:SetColorTexture(unpack(U.DetailGold))
-            border:SetPoint(edge[1],m.notesPaper,edge[1]);border:SetPoint(edge[2],m.notesPaper,edge[2])
-            if edge[3] then border:SetHeight(1) else border:SetWidth(1) end
-        end
-        m.detailButtons={}
-        for i,v in ipairs({{"summary","Summary / access"},{"history","Encounter history"},{"notes","Personal notes"}}) do
-            local key=v[1];m.detailButtons[key]=U.Button(m.notesOverlay,v[2],(i-1)*146,0,140,function()
-                state.detail=key;state.detailScroll=0;m.details:SetVerticalScroll(0);c:Refresh()
-            end)
-            U.StyleSelection(m.detailButtons[key])
-        end
-        m.expand=U.Button(m.notesOverlay,"",438,0,22,function() c:Expand() end);m.expand:SetSize(22,22)
-        m.expand:ClearAllPoints();m.expand:SetPoint("TOPRIGHT",m.notesPaper,"TOPRIGHT",-4,-4)
-        U.StyleSelection(m.expand)
-        m.notesArrow={}
-        for row=0,4 do
-            local stroke=m.expand:CreateTexture(nil,"OVERLAY")
-            stroke:SetSize(9-row*2,1);stroke:SetPoint("CENTER",0,row-2);stroke:SetColorTexture(1,0.82,0.14,1)
-            m.notesArrow[#m.notesArrow+1]=stroke
-        end
-        m.expand:SetScript("OnEnter",function(self)
-            if GameTooltip then GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(m.notesExpanded and "Collapse notes" or "Expand notes");GameTooltip:Show() end
-        end)
-        m.expand:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
-        m.details,m.detailBody=U.Scroll(m.notesOverlay,0,-33,555,80);m.detailRows={}
-        U.AlignFooterScrollBar(m.details,m.notesPaper,m.expand)
-        U.FooterFades(m.details,shell,37)
-        c:LayoutDetails(0)
+        m.scope=U.Button(m.mapControls,"Selected kind",0,0,190,function() state.allZone=not state.allZone;c:Refresh() end)
+        m.details,m.detailBody=c:CreateReaderScroll(m.notesOverlay);m.detailRows={}
+        c:LayoutMap(0,true)
+        c:LayoutMap(0,true)
         m.message=U.Label(m,"",342,-712,580,"GameFontHighlightSmall");m.message:SetWordWrap(false)
         m.messageHover=CreateFrame("Frame",nil,m)
         m.messageHover:SetPoint("TOPLEFT",m,"TOPLEFT",342,-706);m.messageHover:SetSize(580,24)
@@ -470,21 +458,21 @@ function ns.CreateTreasureBook(journal,tracking,shell)
         end)
         m.messageHover:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
         content:SetScript("OnHide",function()
-            m.notesOverlay:SetScript("OnUpdate",nil);c:LayoutDetails(m.notesExpanded and 1 or 0)
-            state.detailScroll=m.details:GetVerticalScroll();m.map:SuspendPlayer();m.search:ClearFocus()
+            c:SuspendMapReader()
+            state.detailScroll=m.details:GetVerticalScroll();m.search:ClearFocus()
             for _,p in pairs(c.panels) do for _,input in ipairs(p.inputs or {}) do input:ClearFocus() end end
             if GameTooltip then GameTooltip:Hide() end
         end)
-        c:Message(tracking.status);c:Refresh();m.details:SetVerticalScroll(state.detailScroll)
+        c:Message(tracking.status);c:Refresh();c:RestoreScroll(state.detailScroll)
     end
     shell:RegisterSection("treasure",{title="Treasure Journal",icon=T.ICON,frameName="AzerothFieldbookTreasureSection",build=build,
-        help=T.VISION.."\n\n|cffffd100Historical knowledge|r\nEach entry groups a kind of treasure or container; History lists its past sightings, access attempts and inspections. A recorded past find is not evidence that a container is currently present. Matching names do not automatically combine different kinds.\n\n"..
-            "|cffffd100Record and correct|r\nUse Record a find to choose an existing kind or create one, then record what happened. Leave the location unknown if unsure. Use player position supplies approximate coordinates for review. Enter contents only if inspected, and distinguish what you saw from what you personally recovered.\n\nSelect an encounter in History or on the map, then use Correct or Remove. Automatic encounters allow corrections to location, access details and notes while retaining their original contents evidence. Edit changes the kind's label, category and notes; Look for again bookmarks it.\n\n"..
-            "|cffffd100Maps and browsing|r\nSearch names, locations, items and notes. Known maps chooses a recorded map; Selected kind switches to All finds in zone. Click a marker to review a past encounter, or click again to cycle overlapping finds. The arrow beside the detail tabs slides the notes over the map; use the down arrow to collapse them.\n\nMap pins come from positioned world finds and recorded acquisitions. Seeing or opening a container in your bags does not establish where you acquired it.\n\n"..
+        help=T.VISION.."\n\n|cffffd100Reading an entry|r\nSearch names, locations, items and notes in the catalogue on the left. Choose a find to browse Observed contents, Summary / access, Encounter history and Personal notes on the right. The arrow beside the tabs expands the reader over the map. Click again to restore it.\n\nUse Newer and Older to page through long histories. Click an item to see its encounter. You can also use your chat link shortcut on identified items. Matching names do not automatically combine different kinds.\n\n"..
+            "|cffffd100Record and correct|r\nUse Record a find to choose an existing kind or create one, then record what happened. Leave the location unknown if unsure. Use player position supplies approximate coordinates for review. Enter contents only if inspected, and distinguish what you saw from what you personally recovered.\n\nSelect an encounter in Encounter history or on the map, then use Correct or Delete. Automatic encounters allow corrections to location, access details and notes while retaining their original contents evidence. Edit changes the kind's label, category and notes. Look for again bookmarks it.\n\n"..
+            "|cffffd100Past finds|r\nUse the arrow in the top right of the map to maximise or minimise it. Zoom with the mouse wheel and drag to pan. Known maps lists recorded maps. Click Selected kind to show All finds in zone. Click a marker to open Encounter history, or click again to cycle overlapping finds.\n\nPins mark past world finds and recorded acquisitions. Current availability is unknown. Seeing or opening a container in your bags does not establish where you acquired it.\n\n"..
             "|cffffd100Automatic capture|r\nRecognizable openable bag items and world containers can be recorded automatically. World capture matches a recent object tooltip to the actual loot source; recognized English names include chests, crates, coffers, strongboxes, footlockers, lockboxes, caches, barrels and sacks. When the tooltip has no object ID, a recent world click or completed opening cast can establish the name; the loot window must still identify one world-object source. Locations are approximate player positions. When opened, contents are captured only if the addon can reliably identify the source. Captures are partial and do not confirm that you recovered the items. Uncertain sources are skipped; the page status explains why a recognized container could not be captured.\n\nUse Record a find for unrecognized world finds, acquisition details, access methods and recovered quantities. Seeing an item in the journal does not establish that you still own it.\n\n"..
             "|cffffd100Reports|r\nTreasure currently has no player-facing report sending, import or export. Bestiary Share does not send Treasure records.\n\n"..
             "|cffffd100Your journal|r\nTreasure follows Account-wide tracking in Options. It starts on; turn it off to use this character's separate journal after /reload. Existing character history imports once; later changes in the two scopes stay separate.",
-        onOpen=function() if c.main then c:Message(tracking.status);c:Refresh();c.main.details:SetVerticalScroll(state.detailScroll) end end})
+        onOpen=function() if c.main then c:Message(tracking.status);c:Refresh();c:RestoreScroll(state.detailScroll) end end})
     journal.onChange=function()
         if not c.main or shell.active~="treasure" or not shell:GetFrame():IsShown() or c.refreshQueued then return end
         c.refreshQueued=true

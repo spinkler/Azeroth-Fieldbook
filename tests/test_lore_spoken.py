@@ -135,7 +135,7 @@ class LoreSpokenTests(unittest.TestCase):
             assert(j:Update(e.id,{title=string.rep('Long title ',18)}));c:Refresh()
             assert(m.name:GetWidth()==430)
             assert(m.spoken.point[2]==m.name and m.spoken.point[3]=='RIGHT')
-            audio=false;tick();assert(m.name.point[2]==m.locationView)
+            audio=false;tick();assert(m.name:GetWidth()==482 and not m.spoken:IsShown())
         ''')
 
 

@@ -6,13 +6,22 @@ quest walkthrough, automatic relationship inference or rewards are added.
 
 ## Implemented interaction
 
-Open a supported readable, wait for its text, leave the source, then select the
-writing in Lorekeeper's Chronicle. The Entry reader displays saved pages, gaps,
-capture labels, passages, personal notes and received reports. It works without
-the source and saves each work's reading position. Entry is the default view.
-The Location toggle highlights while showing the map; switch it off to return
-to Entry. It uses a separate `CreateAtlasMap` instance at the exact Atlas anchor
-`(632, -205)`.
+Open a supported readable, wait for its text, then select the writing in the
+Chronicle. Sources shows stored pages, gaps, captures, manual passages and
+translations. Entry & notes contains the overview and private observations.
+Location shows local and reported evidence. Related opens saved references.
+Reports contains received material and attribution. Sources and Reports are
+grey when the selected entry lacks that material. The page selector and arrows
+at the top of Sources stay within that tab. Reports has a separate selector
+and always displays attribution. Source details start collapsed, with the
+recorded date and time beside the gold link. The label distinguishes pages
+opened in the original reader from automatic retrieval and manual recording.
+Missing pages have no timestamp or details link.
+
+Each entry remembers its active tab, source, details visibility and scroll offsets. The first
+visit to a previously saved entry restores its existing page and offset.
+The full-height reader has 517 units below the tabs. Location uses the top
+260 units for the compact map and controls, with scrollable records below.
 
 The shared Options page contains three character settings in
 `AzerothFieldbookDB`, initialized only when missing:
@@ -164,7 +173,7 @@ translations are excluded. No missing archive text is filled from Spoken.
 
 The title's Play/Stop control follows the selected page; the overview uses the
 first matching preserved page. It hides for unavailable recordings, discovery
-locks, disabled parts and Location view. Before playback it rechecks
+locks, disabled parts and the Location and Related tabs. Before playback it rechecks
 `CompendiumHas(book)` and `HasAudio(page)`, then calls
 `PlayFrom(page, true, true)` so archive playback is deliberate browsing and does
 not mark the book found/read. Spoken's whole-book option can narrate later pages,
@@ -463,8 +472,8 @@ Account imports remap alias destinations and retain their original export keys;
 whole-Fieldbook backups preserve the complete alias table. Report wire format
 and version gates are unchanged. Reloading a consolidated archive is idempotent
 and emits no new capture announcements. Delete an entry using
-**Sources / manage → Delete entry…**, then confirm. Deletion sets no blacklist;
-opening the source again can archive it normally. Reopen pages missing from old
+**Delete** beside **Share**, then confirm. Opening the source again can
+archive it normally. Reopen pages missing from old
 captures: text never received cannot be reconstructed. Live verification remains
 required: reread The Guardians of Tirisfal, open every page, reopen it, reload,
 delete it, then capture it again and confirm one ordered archive remains.
@@ -492,14 +501,14 @@ location editor can distinguish observation, landmark, reading, encounter,
 deliberately established finding, reported and merely mentioned places.
 Landmark map placement is deliberate and reviewed before saving. Text-only
 places do not create markers or Atlas discoveries.
-When no map is recorded or deliberately selected, Location shows a darkened
-copy of the player's current map with the shared Atlas dimensions, anchor and
-border. This fallback saves no location. Verify this empty state in the client
-alongside recorded locations and deliberate map selection.
+Selecting a location row focuses its map. A pin or the recorded location menu
+selects the corresponding row, including any note or reported attribution.
+With no map recorded or deliberately selected, the Chronicle shows a darkened
+copy of the player's current map. This fallback saves no location.
 
 Mysteries hold a question, description, theory, private notes, next step and
-Open / Investigating / Resolved by me status. They can reopen. Related searches
-known records through narrow read-only adapters. References keep their labels
+Open / Investigating / Resolved by me status. They can reopen. Manage links
+searches known records through read-only adapters. References keep their labels
 when the source disappears; removing a link or mystery never removes evidence.
 Bestiary, Atlas, Almanac, Ledger and Treasure use supported open/select paths;
 Gathering lacks a direct arbitrary-entry opener, so its reference shows the
@@ -612,7 +621,7 @@ Implementation ownership:
 | `LoreTracking.lua` | Guarded item-text lifecycle/traversal and deliberate NPC/quest passage capture. |
 | `LoreTooltips.lua` | Catalogue recognized items on hover and show unread or missing-page hints for eligible items and world lore. |
 | `LoreSettings.lua`, `LoreIntegration.lua` | Character option defaults, background startup and read-only references to known other-section records. |
-| `LoreBook.lua`, `LoreEditors.lua`, `LoreMap.lua`, `LoreReferences.lua` | Catalogue, stored reader, four-kind editing, relationships and independent Atlas-style location view. |
+| `LoreBook.lua`, `LoreEditors.lua`, `LoreMap.lua`, `LoreReferences.lua` | Catalogue, tabbed reader, four-kind editing, relationships and independent resizable Atlas map. |
 | `LoreReports.lua`, `LoreReportUI.lua` | Selected-source reports, exact previews, bounded literal validation and atomic import. |
 | `AzerothFieldbook.lua`, `AzerothFieldbook.toc`, `FieldbookSections.lua` | Additive loading, SavedVariables, initialization and replacement of the existing Lore placeholder. |
 | `BestiaryPages.lua`, `BestiaryJournal.lua` | Add the required shared Options group and preserve only the two new Lore preferences through Bestiary reset. Existing Bestiary behaviour/data are otherwise unchanged. |
@@ -702,8 +711,14 @@ event sequence and outcome at the inn still need live confirmation.
 9. Transcribe a source manually; include long text, Unicode, paragraph markup
    and links. Read, search and reload; verify raw preservation, safe display,
    wrapping, source labels and annotations remaining separate.
-10. Record a landmark; deliberately place it away from the player's observation
-    position. Confirm meanings and exact map alignment with Traveller's Atlas.
+10. Record a landmark and place it away from the player's observation position.
+    Read a source in a dungeon and check its pin against the Annals entrance.
+    Without an observed entrance, check that the dungeon name has no pin.
+    Check pin and row selection in Location. Confirm that returning
+    to Sources restores the selected page after viewing a report or location.
+    Check Show source details and Hide source details on a saved page. Verify
+    the date and time remain readable when collapsed, and that a missing page
+    shows no date. Check the report selector independently of the page arrows.
 11. Create a mystery, link writing/person/landmark evidence and an existing
     other-section record, set a theory/next step, resolve and reopen. Delete a
     linked source and then the mystery: surviving evidence must remain intact.

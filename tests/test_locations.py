@@ -448,7 +448,9 @@ class LocationsWindowTests(unittest.TestCase):
             j:Ensure(44,false,'Unmapped creature')
             window:SetCreature(44);eq(j:GetLocationTrackingMode(),'kills')
             assert(not f.trackingMode:IsVisible() and not f.mapBorder:IsVisible())
+            assert(not f.paper:IsVisible() and not f.status:IsVisible() and not f.legend:IsVisible())
             window:Open(42,{mapID=37,name='Test zone'})
+            assert(f.paper:IsVisible() and f.status:IsVisible() and f.legend:IsVisible())
             assert(f.trackingMode.halo[1]:IsVisible() and not f.trackingMode.sword.desaturated)
             eq(ns.CreateBestiaryJournal(db,function() end):GetLocationTrackingMode(),'kills')
             f.trackingMode.scripts.OnClick()
@@ -573,9 +575,17 @@ class LocationsWindowTests(unittest.TestCase):
             f.zoneButtons[1].scripts.OnClick(f.zoneButtons[1]);assert(f.status.text:find('1 approximate',1,true))
             eq(f.zoneScroll:GetVerticalScroll(),0)
             assert(f.activeZone==f.zoneButtons[1] and not row.selected:IsShown())
+            local getLayers=C_Map.GetMapArtLayers
             C_Map.GetMapArtLayers=function() return secret end
             window:Open(42);assert(f.empty:IsShown() and f.empty.text:find('map unavailable',1,true))
             assert(f.emptyGuide:IsShown() and not f.emptyGuide.text:find('40 yards',1,true))
+            assert(not f.paper:IsVisible() and not f.mapBorder:IsVisible())
+            assert(not f.status:IsVisible() and not f.legend:IsVisible())
+            assert(f.zoneScroll:IsVisible() and f.activeZone:IsVisible() and f.empty.point[2]==f.map)
+            C_Map.GetMapArtLayers=getLayers
+            row.scripts.OnClick(row)
+            assert(f.paper:IsVisible() and f.mapBorder:IsVisible() and not f.empty:IsVisible())
+            assert(f.status:IsVisible() and f.legend:IsVisible())
             j:DeleteEntry(42);window:Refresh()
             assert(not f.activeZone and not f.zoneScroll.ScrollBar:IsShown())
             assert(not f.currentMarker:IsShown() and not f.currentMarker.button)
@@ -594,20 +604,29 @@ class LocationsWindowTests(unittest.TestCase):
             local function checkEmpty()
                 eq(f.empty:GetText(),'No locations recorded yet.')
                 assert(f.empty:IsVisible() and f.emptyGuide:IsVisible())
+                assert(not f.paper:IsShown() and not f.map:IsVisible() and not f.zoneScroll:IsVisible())
+                assert(not f.status:IsVisible() and not f.legend:IsVisible())
                 assert(not f.expandButton:IsVisible() and not f.trackingMode:IsVisible() and not f.mapBorder:IsVisible())
                 assert(not f.brightness.panel:IsVisible() and not f.playerCoordinates:IsVisible())
                 for _,phrase in ipairs({'instances','nameplates','soft targets','target','mouse over','living','40 yards','out of combat',
                     'seen it fighting','25 map checks','42 yards','zone borders'}) do
                     assert(f.emptyGuide:GetText():find(phrase,1,true),phrase)
                 end
-                local bottom=-f.empty.point[5]+f.empty:GetStringHeight()+14+f.emptyGuide:GetStringHeight()
-                assert(bottom<=f.map:GetHeight())
+                eq(f.empty.justifyH,'CENTER');eq(f.emptyGuide.justifyH,'CENTER')
+                eq(f.empty.point[1],'TOP');eq(f.empty.point[2],f);eq(f.empty.point[3],'TOP');eq(f.empty.point[4],0)
+                eq(f.emptyGuide.point[2],f.empty);eq(f.emptyGuide.point[4],0)
+                eq(f.emptyGuide:GetWidth(),f:GetWidth()-48)
+                local top=-f.empty.point[5]
+                local bottom=top+f.empty:GetStringHeight()-f.emptyGuide.point[5]+f.emptyGuide:GetStringHeight()
+                assert(top>0 and math.abs(f:GetHeight()-bottom-top)<0.01)
             end
             checkEmpty()
             for _,dt in ipairs({0.08,0.16,0.3}) do
                 ns.CreatureLocations.RememberMap(e,{mapID=37,name='Test zone'},'observations')
                 j:Touch();book:Refresh()
                 assert(not f.empty:IsVisible() and not f.emptyGuide:IsVisible())
+                assert(f.paper:IsVisible() and f.map:IsVisible() and f.zoneScroll:IsVisible())
+                assert(f.status:IsVisible() and f.legend:IsVisible())
                 assert(f.brightness.panel:IsVisible() and f.playerCoordinates:IsVisible())
                 assert(f.expandButton:IsVisible() and f.trackingMode:IsVisible() and f.mapBorder:IsVisible())
                 f.expandButton.scripts.OnClick()

@@ -38,6 +38,7 @@ function ns.InstallAtlasEditors(c)
         end
         self.placeReturn=returnView;self.placeCallback=callback;self.main.map.placing=true
         if self.main.microMap then self.main.microMap:SetEnabled(false) end
+        if self.main.notesExpanded then self:Expand() end
         self:UpdatePositionButton();self:Show()
         self:Message("Click the displayed map to choose a position. This is not your current position.")
     end

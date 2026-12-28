@@ -219,6 +219,44 @@ local function shareButton(parent,action)
 end
 ns.FieldbookUI = {Label=label, SectionTitle=sectionTitle, EntryCount=entryCount, Button=button, ShareButton=shareButton, MenuButton=menuButton, FilterButton=filterButton, DismissOnOutsideClick=dismissOnOutsideClick, StyleMenuArrow=styleMenuArrow, Close=cornerClose, Edit=edit, Search=search, StyleMenuRow=styleMenuRow}
 ns.FieldbookUI.EntryDivider=entryDivider
+function ns.FieldbookUI.CollapseButton(parent,width,captionWidth)
+    local toggle=CreateFrame("Button",nil,parent)
+    toggle:SetSize(width,20)
+    entryDivider(toggle,-10,function() return toggle:GetWidth()-captionWidth-3 end,{0.52,0.40,0.24})
+    toggle.caption=label(toggle,"",0,0,captionWidth,"GameFontHighlightSmall")
+    toggle.caption:ClearAllPoints()
+    toggle.caption:SetPoint("TOPRIGHT",toggle,"TOPRIGHT",0,-3)
+    toggle.caption:SetJustifyH("RIGHT")
+    toggle.caption:SetTextColor(1,0.82,0.14)
+    toggle:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight","ADD")
+    return toggle
+end
+-- In-page tabs share the catalogue hover, with a gold rule under the active page.
+function ns.FieldbookUI.DataTab(parent,caption,x,y,width,action)
+    local tab=CreateFrame("Button",nil,parent,"BackdropTemplate")
+    tab:SetPoint("TOPLEFT",x,y);tab:SetSize(width,27)
+    styleMenuRow(tab)
+    local title=tab:CreateFontString(nil,"OVERLAY",textFont("GameFontHighlight"))
+    title:SetPoint("CENTER",0,1);title:SetWordWrap(false)
+    tab:SetFontString(title);tab:SetText(caption)
+    -- Leave a small gutter even at the largest Fieldbook text setting.
+    local measured=title:GetStringWidth()
+    if measured>width-8 then title:SetScale((width-8)/measured) end
+    local edge=tab:CreateTexture(nil,"ARTWORK")
+    edge:SetPoint("BOTTOMLEFT",1,2);edge:SetPoint("BOTTOMRIGHT",-1,2)
+    edge:SetHeight(2);edge:SetColorTexture(1,0.76,0.16,1)
+    local selectRow=tab.SetSelected
+    function tab:SetSelected(active)
+        self.afbSelected=active
+        selectRow(self,active)
+        edge:SetShown(active)
+        if not self:IsEnabled() then title:SetTextColor(0.45,0.47,0.47)
+        elseif active then title:SetTextColor(1,0.82,0.14) else title:SetTextColor(unpack(ink)) end
+    end
+    tab:SetSelected(false)
+    tab:SetScript("OnClick",action)
+    return tab
+end
 function ns.FieldbookUI.StylePreviewBorder(panel,background)
     panel:SetBackdrop({bgFile=background and "Interface\\Tooltips\\UI-Tooltip-Background",
         edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=8,insets={left=2,right=2,top=2,bottom=2}})

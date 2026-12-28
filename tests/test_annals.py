@@ -3,6 +3,15 @@ from annals_test_harness import client
 from test_player_names_preservation import full_client
 from atlas_test_harness import ENV
 
+SECOND_CONTINENT = '''
+    local original=C_Map.GetMapInfo
+    function C_Map.GetMapInfo(id)
+        if id==201 then return {mapID=201,mapType=3,parentMapID=200} end
+        if id==200 then return {mapID=200,mapType=2,parentMapID=0} end
+        return original(id)
+    end
+'''
+
 LOG_REWARDS = '''
     logPresent=true;logReady=false;selectedQuest=99;logReads=0;questRequests=0
     C_QuestLog.GetLogIndexForQuestID=function(id) if logPresent then return id end end
@@ -566,6 +575,45 @@ class AnnalsTests(unittest.TestCase):
             c:ResetNow();assert(c.mapID==101 and c.main.map.historicalPlayer.x==3500)
         ''')
 
+    def test_journey_aligns_playback_panel_with_atlas_tabs_and_keeps_control_spacing(self):
+        l=full_client();l.execute(ENV);l.execute('''
+            local c=ns.AnnalsController
+            local atlas
+            c.shell:ShowSection('atlas')
+            for _,child in ipairs({c.shell.sections.atlas.frame:GetChildren()}) do
+                if child.mapArea then atlas=child;break end
+            end
+            assert(atlas and atlas.map.expanded)
+            c.shell:ShowSection('annals')
+            local m=c.main
+            c:ResetNow()
+            assert(m.zoneMenu.point[2]==atlas.zone.point[2] and m.zoneMenu.point[3]==atlas.zone.point[3])
+            assert(m.map.point[4]==atlas.map.point[4] and m.map.point[5]==atlas.map.point[5])
+            assert(m.map:GetWidth()==atlas.map:GetWidth() and m.map:GetHeight()==atlas.map:GetHeight())
+            local function gap(above,below)
+                return above.point[3]-above:GetHeight()-below.point[3]
+            end
+            assert(gap(m.from,m.now)>=7 and gap(m.record,m.around)>=7 and gap(m.now,m.zoneMenu)>=7)
+            assert(m.zoneMenu.point[3]-m.zoneMenu:GetHeight()-m.map.point[5]>=14)
+            local panel=m.footerBackground
+            local top=panel.point[3]
+            assert(panel.point[2]==332 and top==-572 and panel:GetWidth()==600 and panel:GetHeight()==123)
+            for _,tab in pairs(atlas.detailButtons) do
+                assert(tab.parent==atlas.notesOverlay and atlas.notesOverlay.point[3]+tab.point[3]==top)
+            end
+            local mapBottom=-m.map.point[5]+m.map:GetHeight()+4
+            assert(-top-mapBottom>=9,'Keep the map border clear of the playback panel')
+            assert(m.contrast.point[3]==top-7 and m.iconSize.point[3]==top-7)
+            assert(m.contrastValue.point[3]==top-10 and m.iconSizeValue.point[3]==top-10)
+            assert(m.slider.point[3]==top-34 and m.clock.point[3]==top-57 and m.clock:GetWidth()==545)
+            assert(m.sampleStatus.point[3]==top-72 and m.play.point[3]==top-87)
+            for _,speed in pairs(m.speeds) do assert(speed.point[3]==m.play.point[3]) end
+            assert(m.customSpeed.point[3]==top-87 and m.customSpeedUnit.point[3]==top-93)
+            assert(m.timeZoom.point[3]==top-87)
+            local duration=m.rangeDuration
+            assert(duration:GetWidth()==260 and duration.point[2]==m.slider and duration.point[3]=='BOTTOMRIGHT' and duration.point[5]==-5)
+        ''')
+
     def test_recording_confirmation_and_journey_controls(self):
         l=full_client();l.execute(ENV);l.execute('''
             local c=ns.AnnalsController;local j=c.journal;c.shell:ShowSection('annals')
@@ -579,11 +627,11 @@ class AnnalsTests(unittest.TestCase):
             assert(j.db.settings.trail==true and not m.recordConfirm:IsShown())
             m.record:SetChecked(false);m.record.scripts.OnClick(m.record);m.scripts.OnHide(m)
             assert(not m.recordConfirm:IsShown() and j.db.settings.trail)
-            local _,relative,anchor,x,y=m.zoneMenu:GetPoint();assert(relative==m.journey and anchor=='TOPLEFT' and x==342 and y==-174)
-            assert(m.zoneMenu:GetWidth()==256 and m.legendButton.point[4]==857 and m.legendButton.point[5]==-174)
+            local anchor,x,y=m.zoneMenu:GetPoint();assert(m.zoneMenu.parent==m.journey and anchor=='TOPLEFT' and x==342 and y==-143)
+            assert(m.zoneMenu:GetWidth()==256 and m.legendButton.point[2]==857 and m.legendButton.point[3]==y)
             assert(m.legendButton:GetWidth()==65 and m.followPlayer:GetWidth()==110 and m.findPlayer:GetWidth()==100)
-            assert(m.around.point[3]==-143 and m.now.point[3]==-143)
-            local _,_,_,mx,my=m.map:GetPoint();assert(mx==632 and my==-205)
+            assert(m.around.point[3]==-112 and m.now.point[3]==-112)
+            local _,_,_,mx,my=m.map:GetPoint();assert(mx==632 and my==-185)
             assert(-my+m.map:GetHeight()<-m.contrast.point[3],'map overlaps display settings')
             m.legendButton.scripts.OnClick();assert(m.legend:IsShown() and m.legendButton.afbSelected)
             for kind,icon in pairs(m.legend.icons) do assert(icon.texture==ns.Annals.icons[(kind=='enter' or kind=='exit') and 'instance' or kind]) end
@@ -1156,16 +1204,79 @@ class AnnalsTests(unittest.TestCase):
             assert(#ns.CreateAnnalsJournal(db).events==3)
         ''')
 
-    def test_cross_continent_and_battleground_transfers_without_false_logins(self):
+    def test_liminal_passage_crossing_keeps_one_scroll_trip_after_reload(self):
+        l=client();l.execute(SECOND_CONTINENT);l.execute('''
+            function IsInInstance() return false,'none' end
+            t:Event('UNIT_SPELLCAST_START','player','cancel',434752)
+            t:Event('UNIT_SPELLCAST_INTERRUPTED','player','cancel',434752)
+            t:Event('UNIT_SPELLCAST_SUCCEEDED','party1','other',434752)
+            assert(#db.events==0)
+            t:Event('UNIT_SPELLCAST_START','player','scroll',434752)
+            px=0.6
+            t:Event('UNIT_SPELLCAST_SUCCEEDED','player','scroll',434752)
+            t:Event('UNIT_SPELLCAST_SUCCEEDED','player','scroll',434752)
+            t:Event('UNIT_SPELLCAST_SUCCEEDED','player','effect',436751)
+            t:Event('PLAYER_LEAVING_WORLD');mapID=201;advance(60)
+            t:Event('PLAYER_ENTERING_WORLD',false,false);advance(1);t:Poll()
+            reset(db)
+            assert(#j.events==2)
+            for i,action in ipairs({'departure','arrival'}) do
+                local e=j.events[i].event
+                assert(e.kind=='teleport' and e.spellID==434752)
+                assert(e.title=='Scroll of Liminal Passage — '..action)
+                assert(ns.Annals.EventIcon(e)==4549171)
+            end
+            assert(db.events[1].mapID==101 and db.events[1].x==2500)
+            assert(db.events[2].mapID==201 and db.events[2].x==6000)
+        ''')
+
+    def test_liminal_passage_item_name_and_icon_in_timeline_and_journey(self):
+        l=full_client();l.execute(ENV);l.execute('''
+            local c=ns.AnnalsController;local t=c.tracking
+            C_Item=C_Item or {}
+            C_Item.GetItemNameByID=function(id) if id==213548 then return 'Localised scroll' end end
+            C_Item.GetItemIconByID=function(id) if id==213548 then return 123456 end end
+            function IsInInstance() return false,'none' end
+            local start=time()
+            t:Event('UNIT_SPELLCAST_START','player','scroll',434752)
+            t:Event('UNIT_SPELLCAST_SUCCEEDED','player','effect',436751)
+            t:Event('PLAYER_LEAVING_WORLD');px=0.75;now=start+2
+            t:Event('PLAYER_ENTERING_WORLD',false,false);t:CheckWorldTransfer()
+            c.shell:ShowSection('annals');c:SetRange(start,start+2);c.mapID=101;c.at=start+2;c:Refresh()
+            assert(#c.rows==2 and #c.main.map.pins==2)
+            for i,action in ipairs({'arrival','departure'}) do
+                local row=c.main.rows[i]
+                assert(row.record.event.title=='Localised scroll — '..action)
+                assert(row.icon.texture==123456 and row.iconShadow.texture==123456)
+                assert(c.main.map.pins[i].icon.texture==123456)
+            end
+            c:SetEventFilter('teleport',false);assert(#c.rows==0)
+        ''')
+
+    def test_liminal_passage_late_effect_does_not_start_another_trip(self):
         l=client();l.execute('''
+            function IsInInstance() return false,'none' end
+            for _,phase in ipairs({'loading','entering','arrived'}) do
+                reset();mapID=101
+                local function effect(at)
+                    if phase==at then t:Event('UNIT_SPELLCAST_SUCCEEDED','player','effect',436751) end
+                end
+                t:Event('UNIT_SPELLCAST_START','player','scroll',434752)
+                t:Event('UNIT_SPELLCAST_SUCCEEDED','player','scroll',434752)
+                t:Event('PLAYER_LEAVING_WORLD');advance(60);effect('loading')
+                mapID=102;t:Event('PLAYER_ENTERING_WORLD',false,false);effect('entering')
+                advance(1);effect('arrived')
+                assert(#db.events==2 and db.events[2].title=='Scroll of Liminal Passage — arrival',phase)
+                t:Event('UNIT_SPELLCAST_START','player','next-scroll',434752)
+                t:Event('UNIT_SPELLCAST_SUCCEEDED','player','next-effect',436751)
+                assert(#db.events==3 and db.events[3].mapID==102)
+            end
+        ''')
+
+    def test_cross_continent_and_battleground_transfers_without_false_logins(self):
+        l=client();l.execute(SECOND_CONTINENT);l.execute('''
             local instance='none'
             function IsInInstance() return instance~='none',instance end
-            local original=C_Map.GetMapInfo
-            function C_Map.GetMapInfo(id)
-                if id==201 then return {mapID=201,mapType=3,parentMapID=200} end
-                if id==200 then return {mapID=200,mapType=2,parentMapID=0} end
-                return original(id)
-            end
             t:Event('PLAYER_ENTERING_WORLD',false,true);advance(1);assert(#db.events==0)
             db.settings.trail=false
             t:Event('PLAYER_LEAVING_WORLD');mapID=201;px=0.6

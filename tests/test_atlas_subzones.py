@@ -922,6 +922,34 @@ class SubzoneTests(unittest.TestCase):
             end
         ''')
 
+    def test_map_resize_keeps_survey_points_aligned_while_repainting(self):
+        self.lua.execute('''
+            s.store[101]=ring();s:Changed(101)
+            j.state.showSubzones=true;j.state.showSubzoneLabels=true;j.state.showSubzonePoints=true
+            c:Refresh()
+            local map=m.map;local initial=map.subzoneModel
+            local evidence=snapshot(s.store);map.left,map.top=100,700
+            local function check()
+                local dot=map.subzoneDots[1]
+                assert(dot:IsVisible() and map.subzoneTextures[1]:IsVisible() and map.subzoneLabels[1]:IsVisible())
+                assert(map.subzoneModel==initial and dot.point[2]==dot.parent)
+                local x,y=map:GetWidth()*.3,map:GetHeight()*.3
+                assert(math.abs(dot.point[4]*dot.parent:GetScale()-x)<.001)
+                assert(math.abs(dot.point[5]*dot.parent:GetScale()+y)<.001)
+                cursorX=(100+x)*map:GetEffectiveScale();cursorY=(700-y)*map:GetEffectiveScale()
+                local hit=map:NearestSubzoneSample()
+                assert(hit and hit.x==3000 and hit.y==3000)
+            end
+            local function resize()
+                click(map.expandButton);m.mapArea.scripts.OnUpdate(m.mapArea,.24);check()
+            end
+            check();resize();assert(map.subzonePending)
+            resize();assert(not map.subzonePending,'Returning to the previous fit cancels the pending paint')
+            resize();settle();check()
+            resize();settle();check()
+            assert(snapshot(s.store)==evidence)
+        ''')
+
     def test_checkbox_render_pool_hover_and_map_isolation(self):
         self.lua.execute('''
             s.store[101]=ring();s:Changed(101)

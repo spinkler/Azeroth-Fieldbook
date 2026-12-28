@@ -833,7 +833,7 @@ function ns.CreateBestiaryBook(journal,shell)
         for _,enabled in pairs(effects or {}) do if enabled then count=count+1 end end
         return count>0 and ("Effects ("..count..")") or "Choose effects"
     end
-    local function choose(id,clearBlockingFilters,initialTab)
+    local function setSelection(id,initialTab)
         if journal:IsFactionAffiliated(id) then id=nil end
         if id~=selected then
             hideLootMenus()
@@ -858,6 +858,9 @@ function ns.CreateBestiaryBook(journal,shell)
         book.manualEffects={}; if book.effectButton then book.effectButton:SetText("Choose effects") end
         book.ShowDamageView()
         message("")
+    end
+    local function choose(id,clearBlockingFilters,initialTab)
+        setSelection(id,initialTab)
         refresh(true,clearBlockingFilters)
     end
     local function openAbilityEditor(id,reveal)
@@ -959,13 +962,18 @@ function ns.CreateBestiaryBook(journal,shell)
         offset = nextOffset
         renderCreatureRows()
     end
-    local function refreshCreatureIndex(revealSelected,clearBlockingFilters)
+    local function refreshCreatureIndex(revealSelected,clearBlockingFilters,randomOnOpen)
         if lootSearch.entries ~= journal.entries then
             lootSearch.entries = journal.entries
             lootSearch.names, lootSearch.queue, lootSearch.head = {}, {}, 1
         end
         lootSearch.query, lootSearch.dirty = book.search:GetText():lower(), false
         local rows = journal:List(category,lootSearch.query,reviewOnly,nil,locationFilters,rankFilters,cachedLootSearchName)
+        -- Pick from the same eligible entries we are about to display, before paging.
+        if randomOnOpen and #rows>0 then
+            setSelection(rows[math.random(#rows)].id)
+            revealSelected=true
+        end
         local availableLetters = {}
         for _,row in ipairs(rows) do availableLetters[row.name:sub(1,1):upper()] = true end
         if initial and not availableLetters[initial] then initial=nil; offset=0 end
@@ -1002,17 +1010,10 @@ function ns.CreateBestiaryBook(journal,shell)
             refreshCreatureIndex(revealSelected)
         end
     end
-    local function refreshLootControls(e)
-        local hasPockets=e and e.pickpocketLoot and ((e.pickpocketLoot.samples or 0)>0 or next(e.pickpocketLoot.items or {})~=nil)
-        if book.pocketEntry~=selected or not hasPockets then book.pickpocketMode=false end
-        book.pocketEntry=selected
-        local showControls=not (rumoursWindow and rumoursWindow:IsShown())
-        local showPockets=hasPockets==true and showControls
-        book.pickpocketButton:SetShown(showPockets)
-        book.pickpocketButton:SetSelected(book.pickpocketMode==true)
-        -- The kill counter and name follow Notes. Pack it against the visible
-        -- actions so each absent button gives its full width back to the name.
-        local inset=24
+    local function layoutHeader()
+        book.creatureNotesButton:SetShown(not journal:GetHideBestiaryNotesButton())
+        -- Pack actions from the right so the name gets each unused slot back.
+        local inset,action=24,nil
         for _,control in ipairs({book.pickpocketButton,book.beastLoreButton,book.rumoursButton,book.creatureNotesButton}) do
             if control:IsShown() then
                 if control.headerInset~=inset then
@@ -1021,8 +1022,34 @@ function ns.CreateBestiaryBook(journal,shell)
                     control.headerInset=inset
                 end
                 inset=inset+control:GetWidth()+6
+                action=control
             end
         end
+        local hasEntry=journal.entries[selected]~=nil
+        if book.headerHasEntry==hasEntry and book.headerAction==action then return end
+        book.headerHasEntry,book.headerAction=hasEntry,action
+        book.killCount:ClearAllPoints()
+        if action then book.killCount:SetPoint("RIGHT",action,"LEFT",-8,0)
+        else book.killCount:SetPoint("RIGHT",book,"TOPRIGHT",-24,-72) end
+        -- The intro can use the portrait and kill counter space too.
+        local x=hasEntry and 406 or 342
+        local limit=hasEntry and book.killStar or action
+        book.title:ClearAllPoints()
+        book.title:SetPoint("TOPLEFT",x+1/book:GetEffectiveScale(),-60)
+        if limit then book.title:SetPoint("TOPRIGHT",limit,"LEFT",-8,12)
+        else book.title:SetPoint("TOPRIGHT",book,"TOPRIGHT",-24,-60) end
+        book.summaryArea:ClearAllPoints()
+        book.summaryArea:SetPoint("TOPLEFT",x,-92)
+    end
+    local function refreshLootControls(e)
+        local hasPockets=e and e.pickpocketLoot and ((e.pickpocketLoot.samples or 0)>0 or next(e.pickpocketLoot.items or {})~=nil)
+        if book.pocketEntry~=selected or not hasPockets then book.pickpocketMode=false end
+        book.pocketEntry=selected
+        local showControls=not (rumoursWindow and rumoursWindow:IsShown())
+        local showPockets=hasPockets==true and showControls
+        book.pickpocketButton:SetShown(showPockets)
+        book.pickpocketButton:SetSelected(book.pickpocketMode==true)
+        layoutHeader()
         local loot=e and (book.pickpocketMode and e.pickpocketLoot or e.loot)
         local hasLoot=loot and next(loot.items or {})~=nil and showControls
         book.lootFilter:SetShown(hasLoot==true)
@@ -1036,7 +1063,7 @@ function ns.CreateBestiaryBook(journal,shell)
         scroll:RefreshScrollBar()
     end
     local refreshLootPanel,refreshDamagePanel
-    refresh = function(revealSelected,clearBlockingFilters)
+    refresh = function(revealSelected,clearBlockingFilters,randomOnOpen)
         if not book then return end
         if selected and journal:IsFactionAffiliated(selected) then choose(nil); return end
         lootPanel.dirty,lootPanel.layoutDirty,lootPanel.items=false,false,{}
@@ -1075,7 +1102,7 @@ function ns.CreateBestiaryBook(journal,shell)
         if book.RefreshFilters then book.RefreshFilters() end
         local entryCount, points = journal:GetTotals()
         creatureCount = entryCount
-        if not refreshCreatureIndex(revealSelected,clearBlockingFilters) then return end
+        if not refreshCreatureIndex(revealSelected,clearBlockingFilters,randomOnOpen) then return end
         book.pointsCount:SetText(points .. " knowledge")
         local e = selected and journal.entries[selected]
         local basic=e and basicInfo(selected)
@@ -1158,25 +1185,15 @@ function ns.CreateBestiaryBook(journal,shell)
         if hasLore and book.dataTab=="lore" then tab="lore" end
         book.RefreshDataTab(e,tab)
         book.empty:SetShown(e == nil)
+        book.randomBestiaryEntryOnOpen:SetShown(not e and not browsedZone)
         local editorOpen=e~=nil and not e.confirmed and not journal:IsAbilityEditorCollapsed()
         local abilityHeight=book.abilityPanel.ListHeight(editorOpen)
         book.abilityEditorToggle:SetShown(e~=nil and not e.confirmed)
         book.abilityEditorToggle.caption:SetText(editorOpen and "Hide ability editor" or "Show ability editor")
         book.abilityEditor:SetShown(editorOpen)
         book.abilityEditorToggle:UpdatePlacement()
-        -- The welcome heading can use the space normally occupied by the
-        -- portrait and kill counter. Keep its instruction aligned beneath it.
-        local hasEntry=e~=nil
-        if book.headerHasEntry~=hasEntry then
-            book.headerHasEntry=hasEntry
-            local x=e and 406 or 342
-            book.title:ClearAllPoints()
-            book.title:SetPoint("TOPLEFT",x+1/book:GetEffectiveScale(),-60)
-            book.title:SetPoint("TOPRIGHT",e and book.killStar or book.creatureNotesButton,"LEFT",-8,12)
-            book.summaryArea:ClearAllPoints()
-            book.summaryArea:SetPoint("TOPLEFT",x,-92)
-        end
         if not e then
+            book.randomBestiaryEntryOnOpen:SetChecked(journal:GetRandomBestiaryEntryOnOpen())
             book.empty:SetText(browsedZone and #creatureRows==0 and ("No matching creatures recorded in "..browsedZone..".")
                 or "Every page begins with an encounter or an accepted report.\n\nSelect an entry from the index to review your notes.")
             safeModel(nil)
@@ -1969,8 +1986,8 @@ function ns.CreateBestiaryBook(journal,shell)
             hiddenForDelete=nil;refresh()
         end)
         local refreshWithList=refresh
-        refresh=function(revealSelected,clearBlockingFilters)
-            refreshWithList(revealSelected,clearBlockingFilters)
+        refresh=function(...)
+            refreshWithList(...)
             if hiddenForDelete and deleteForm:IsShown() then hideDeleteControls() end
         end
         book.indexCount = label(book, "* Unlocked", 42, -628, 250, "GameFontHighlightSmall")
@@ -2076,8 +2093,6 @@ function ns.CreateBestiaryBook(journal,shell)
         end)
         book.rumoursButton:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
         book.killCount=label(page,"",720,-57,78,"GameFontHighlightSmall")
-        book.killCount:ClearAllPoints()
-        book.killCount:SetPoint("RIGHT",book.creatureNotesButton,"LEFT",-8,0)
         book.killCount:SetJustifyH("RIGHT")
         book.killCount:SetWidth(0) -- Fit the text so the adjacent reward keeps a 3px gap.
         book.killStar=createKillReward(page)
@@ -2115,6 +2130,17 @@ function ns.CreateBestiaryBook(journal,shell)
         book.summaryMeasure:SetWordWrap(false); book.summaryMeasure:Hide()
         book.summaryBasicRows,book.summaryCombatRows={},{}
         book.empty = label(book, "", 342, -210, 518)
+        local randomEntry=CreateFrame("CheckButton",nil,book,"UICheckButtonTemplate")
+        book.randomBestiaryEntryOnOpen=randomEntry
+        randomEntry:SetSize(24,24)
+        randomEntry:SetPoint("TOPLEFT",book.empty,"BOTTOMLEFT",-3,-16)
+        randomEntry.label=label(randomEntry,"Skip this intro and open a random creature each session",28,-5,490)
+        randomEntry:SetHitRectInsets(0,-randomEntry.label:GetStringWidth()-4,0,0)
+        randomEntry:SetScript("OnClick",function(self)
+            if ns.InitializationBlocked then return end
+            journal:SetRandomBestiaryEntryOnOpen(self:GetChecked())
+            shell.options:Refresh("randomBestiaryEntryOnOpen")
+        end)
         book.detail = CreateFrame("Frame", nil, page)
         book.detail:SetPoint("TOPLEFT",0,0); book.detail:SetSize(960,740)
         local detail = book.detail
@@ -2633,16 +2659,8 @@ function ns.CreateBestiaryBook(journal,shell)
         local abilityEditor=CreateFrame("Frame",nil,abilityPanel)
         abilityEditor:SetAllPoints(abilityPanel)
         book.abilityEditor=abilityEditor
-        local editorToggle=CreateFrame("Button",nil,abilityPanel)
+        local editorToggle=ui.CollapseButton(abilityPanel,593,142)
         book.abilityEditorToggle=editorToggle
-        editorToggle:SetSize(593,20)
-        ui.EntryDivider(editorToggle,-10,function() return editorToggle:GetWidth()-145 end,{0.52,0.40,0.24})
-        editorToggle.caption=label(editorToggle,"",0,0,142,"GameFontHighlightSmall")
-        editorToggle.caption:ClearAllPoints()
-        editorToggle.caption:SetPoint("TOPRIGHT",editorToggle,"TOPRIGHT",0,-3)
-        editorToggle.caption:SetJustifyH("RIGHT")
-        editorToggle.caption:SetTextColor(1,0.82,0.14)
-        editorToggle:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight","ADD")
         editorToggle:SetScript("OnClick",function()
             journal:SetAbilityEditorCollapsed(not journal:IsAbilityEditorCollapsed())
             refresh()
@@ -2725,25 +2743,9 @@ function ns.CreateBestiaryBook(journal,shell)
             {"behaviour","Behaviour",97},{"damage","Damage",79},
         }) do
             local key,caption,width=unpack(spec)
-            local tab=CreateFrame("Button",nil,detail,"BackdropTemplate")
-            tab:SetPoint("TOPLEFT",tabX,-tabTop);tab:SetSize(width,27)
+            local tab=ui.DataTab(detail,caption,tabX,-tabTop,width,function() book.SelectDataTab(key) end)
             tabX=tabX+width+1
-            ui.StyleMenuRow(tab)
-            local title=tab:CreateFontString(nil,"OVERLAY",textFont("GameFontHighlight"))
-            title:SetPoint("CENTER",0,1);title:SetWordWrap(false)
-            tab:SetFontString(title);tab:SetText(caption)
-            local edge=tab:CreateTexture(nil,"ARTWORK")
-            edge:SetPoint("BOTTOMLEFT",1,2);edge:SetPoint("BOTTOMRIGHT",-1,2)
-            edge:SetHeight(2);edge:SetColorTexture(1,0.76,0.16,1)
-            local selectRow=tab.SetSelected
-            function tab:SetSelected(active)
-                self.afbSelected=active
-                selectRow(self,active)
-                edge:SetShown(active)
-                if active then title:SetTextColor(1,0.82,0.14) else title:SetTextColor(unpack(ink)) end
-            end
             tab:SetSelected(key==book.dataTab)
-            tab:SetScript("OnClick",function() book.SelectDataTab(key) end)
             book.dataTabs[key]=tab
         end
         book.creatureLocationsButton=book.dataTabs.locations
@@ -3290,6 +3292,11 @@ function ns.CreateBestiaryBook(journal,shell)
     end
     shell.options=ns.CreateFieldbookOptions(journal,shell,{
         followNotesTarget=function() if creatureNotes then creatureNotes:FollowTarget() end end,
+        refreshBestiaryDisplay=function()
+            if not book then return end
+            book.randomBestiaryEntryOnOpen:SetChecked(journal:GetRandomBestiaryEntryOnOpen())
+            layoutHeader()
+        end,
         onReset=function()
             if book then
                 for location in pairs(locationFilters) do locationFilters[location]=nil end
@@ -3318,6 +3325,9 @@ function ns.CreateBestiaryBook(journal,shell)
         getFilteredZone=getFilteredZone,
         title="Bestiary",icon="Interface\\Icons\\Ability_Tracking",frameName="AzerothFieldbookBestiarySection",build=build,
         onOpen=function(context)
+            -- Opening shared Options from another journal can build this section early.
+            local firstOpen=not book.hasOpened
+            book.hasOpened=true
             book.entryTab=nil
             if context and context.zone then book.listFilterButton.ResetFilters(context.zone);return end
             if context and context.creatureID then
@@ -3332,14 +3342,16 @@ function ns.CreateBestiaryBook(journal,shell)
                 return
             end
             if browsedZone and not selected then refresh();return end
-            -- Previous browsing selection wins; only fall back to a known target.
+            -- Only replace the intro. Keep explicit navigation, selections and known targets.
+            local randomOnOpen=false
             if selected and journal.entries[selected] then
                 safeModel(selected)
             else
                 local target=journal:ExistingUnitEntry("target")
                 if target then choose(target,true);return end
+                randomOnOpen=firstOpen and journal:GetRandomBestiaryEntryOnOpen()
             end
-            refresh()
+            refresh(nil,nil,randomOnOpen)
         end,
         onLeave=function()
             if creatureNotes then creatureNotes:Hide() end

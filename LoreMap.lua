@@ -17,6 +17,7 @@ function L.LocationLabel(p)
     local meaning=L.locationLabels[p.meaning] or p.meaning or "Location"
     local text=meaning..": "..((p.zone and p.zone~="") and p.zone or "Unknown zone")
     if p.subzone and p.subzone~="" then text=text.." / "..p.subzone end
+    if p.instance and p.instance~="" and p.source=="Adventurer’s Annals entrance" then text=text.." / "..p.instance.." entrance" end
     if p.x and p.y then text=text..string.format(" • %.2f, %.2f",p.x/100,p.y/100)
     else text=text.." • coordinates unknown" end
     if p.origin=="reported" then text=text.." • received report" end

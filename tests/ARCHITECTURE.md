@@ -169,7 +169,13 @@ Angling, Ledger, Treasure and Lore without resizing the shell.
 
 Atlas controls, editors, pickers and report previews are children of the section.
 Leaving the page hides them by ancestry and clears focus/tooltips, while retaining
-browsing/editor state. `AtlasUI.lua` uses shared primitives without altering them.
+browsing/editor state. `AtlasUI.InstallMapReader` shares tabs and resize animations
+across journals. Atlas and Annals share the zone row and map top through
+`AtlasUI.AtlasLayout`. The Almanac, Ledger, Treasure and Chronicle use the
+same map top when maximised. Their lower panels keep their existing positions.
+The Atlas supplies a custom redraw
+for the displayed map and selected discovery. Tab scroll offsets belong
+to the current selection and stay out of SavedVariables.
 `AtlasMap.lua` owns tile/pin pools and never accesses the live World Map frame.
 `AtlasReferences.lua` reads source identities; only the existing Bestiary open
 context is used for navigation. `AtlasReports.lua` has its own bounded literal
@@ -190,7 +196,10 @@ sightings. Native tooltips that bypass callbacks are checked only while visible,
 at most five times per second; there is no hidden world or bag scan.
 Confirmed fishing loot can use local event identities
 when cast GUIDs are unavailable. Zone sightings never assign catch sources.
-The UI is lazy and uses section-owned state and left-pane editors.
+The UI builds on first open. Each sidebar tab owns its filters, selection and
+reader state. Source and catch rows link directly to records. Editors and merge
+choices remain in the left pane. `AtlasUI.InstallMapReader` provides the shared
+compact map, resizing, tabs and reader used by Treasure and the Ledger.
 
 `AnglingEventLog.lua` registers the Almanac's own Event Log page with the shell,
 using its existing title-bar button. The journal persists an ongoing history per
@@ -198,7 +207,8 @@ character; log callbacks update only the visible log page. Clearing that log has
 no effect on observations or other sections' data.
 
 `AnglingMap.lua` adapts fishing records to the already exposed `CreateAtlasMap`
-factory. Each invocation owns separate rendering/cache state; no Atlas journal
+factory. An animation refit reuses the displayed map and selected record to
+redraw pins and catch dots. Each instance has its own rendering cache. No Atlas journal
 or opened Atlas page is needed. `AnglingReports.lua` implements a fishing-only
 report boundary and reported storage. It does not change Bestiary transport,
 permissions, costs or rewards. See `tests/ANGLING.md` for the full contract,
@@ -210,7 +220,9 @@ Forever API evidence, limits and remaining live checks.
 Five Ledger-owned modules register the existing `merchants` slot after Angling,
 before Treasure and Lore. `LedgerTracking.lua` starts
 before the page is built. `LedgerMap.lua` adapts observations to the existing
-`CreateAtlasMap` factory with an independent instance and exact Atlas anchor.
+`CreateAtlasMap` factory with an independent instance. `AtlasUI.InstallMapReader`
+supplies the shared tab strip, compact and full map geometry and animations.
+The Ledger owns the contact and cash flow readers and the map menus.
 `LedgerReports.lua` follows the existing literal, versioned section report and
 preview/accept conventions. Bestiary's fixed-schema transport and rewards have
 no generic contact hook, so the Ledger boundary explicitly stops at copy/paste.
@@ -228,9 +240,11 @@ Six Treasure-owned modules initialize immediately after Ledger and before Lore.
 per-character `AzerothFieldbookTreasureDB` or `.sections.treasure` in the account
 root. `InitializeTreasure` selects the active store through `AccountSections.lua`;
 the journal writes only that selected store. `TreasureTracking.lua` starts before lazy UI construction.
-The manual editors, item rows, details and controls belong to the Treasure page.
-`TreasureMap.lua` uses the exposed independent Atlas map factory and exact Atlas
-anchor. `TreasureReports.lua` provides data-only builder/validation/preview/merge
+The four detail tabs share one scrollable reader and use the same tab control
+as the Bestiary. Manual editors replace only the catalogue. `TreasureMap.lua`
+uses a separate instance of the Atlas map. `AtlasUI.InstallMapReader` switches
+that instance between compact and full Atlas dimensions without changing other maps.
+`TreasureReports.lua` provides data-only builder/validation/preview/merge
 hooks: the existing fixed Bestiary transport/cost policy cannot dispatch them.
 There is no alternate export protocol or inert sharing control. See
 [Treasure boundaries and validation](TREASURE.md).
@@ -252,10 +266,14 @@ navigation for opt-in whole-book capture. Native API availability and mocked
 lifecycle checks do not establish Forever compatibility; see [LORE.md](LORE.md).
 NPC and supported quest passages require deliberate capture actions.
 
-`LoreBook.lua` and `LoreEditors.lua` own the catalogue, source reader, private
-drafts, entry editors and location/relationship controls. `LoreMap.lua` creates
-an independent instance of the existing Atlas map factory at the exact Atlas
-anchor. It never writes Atlas discoveries. `LoreReferences.lua` and the narrow
+`LoreBook.lua` and `LoreEditors.lua` own the catalogue, tabbed reader, private
+drafts, editors and location and relationship controls. `AtlasUI.InstallMapReader`
+provides the same layout and animations as Treasure, the Ledger and Almanac.
+The reader retains the previous per-entry source ID and offset, plus a separate
+position for each tab. Sources stores the entry's details visibility with its
+position. Reports selects received material separately. `LoreMap.lua` uses an independent Atlas renderer. Selecting
+a pin opens its location row without creating an Atlas discovery.
+`LoreReferences.lua` and the narrow
 read-only adapters in `LoreIntegration.lua` enumerate already-known entries and
 use existing supported navigation; missing references retain their labels.
 

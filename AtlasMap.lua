@@ -215,7 +215,7 @@ function ns.CreateAtlasMap(parent,journal,onSelect,onPlace,onNavigate)
         if GameTooltip then GameTooltip:Hide() end
         return true
     end
-    -- Both journals use the shell's native frame art, scaled down to a thin
+    -- Journal maps use the shell's native frame art, scaled down to a thin
     -- click-through trim outside the existing artwork bounds.
     local border=CreateFrame("Frame",nil,map,"BackdropTemplate")
     border:SetPoint("TOPLEFT",map,"TOPLEFT",-4,4)
@@ -238,18 +238,23 @@ function ns.CreateAtlasMap(parent,journal,onSelect,onPlace,onNavigate)
             if rotation then t:SetRotation(rotation) end
             return t
         end
+        -- BotCornerRight needs the shell's one-unit inset at half size.
+        -- The same piece is rotated at the top left, reversing the inset.
+        local inset=0.5
         local bl=edge(atlases[4],7,7);bl:SetPoint("BOTTOMLEFT")
-        local br=edge(atlases[5],5.5,5.5);br:SetPoint("BOTTOMRIGHT")
-        local tl=edge(atlases[5],5.5,5.5,false,false,math.pi);tl:SetPoint("TOPLEFT")
-        local tr=edge(atlases[4],7,7,false,false,math.pi);tr:SetPoint("TOPRIGHT")
+        local br=edge(atlases[5],5.5,5.5);br:SetPoint("BOTTOMRIGHT",-inset,0)
+        local shift=bl:GetWidth()-br:GetWidth()
+        local tl=edge(atlases[5],5.5,5.5,false,false,math.pi);tl:SetPoint("TOPLEFT",shift+inset,0)
+        local tr=edge(atlases[4],7,7,false,false,math.pi);tr:SetPoint("TOPRIGHT",shift,0)
         local bottom=edge(atlases[1],128,4.5,true)
         bottom:SetPoint("BOTTOMLEFT",bl,"BOTTOMRIGHT");bottom:SetPoint("BOTTOMRIGHT",br,"BOTTOMLEFT")
         local top=edge(atlases[1],128,4.5,true,false,math.pi)
         top:SetPoint("TOPLEFT",tl,"TOPRIGHT");top:SetPoint("TOPRIGHT",tr,"TOPLEFT")
+        -- Keep the sides fixed as the horizontal strips follow their corners.
         local left=edge(atlases[2],8,128,false,true)
-        left:SetPoint("TOPLEFT",tl,"BOTTOMLEFT");left:SetPoint("BOTTOMLEFT",bl,"TOPLEFT")
+        left:SetPoint("TOPLEFT",tl,"BOTTOMLEFT",-shift-inset,0);left:SetPoint("BOTTOMLEFT",bl,"TOPLEFT")
         local right=edge(atlases[3],5,128,false,true)
-        right:SetPoint("TOPRIGHT",tr,"BOTTOMRIGHT");right:SetPoint("BOTTOMRIGHT",br,"TOPRIGHT")
+        right:SetPoint("TOPRIGHT",tr,"BOTTOMRIGHT",-shift,0);right:SetPoint("BOTTOMRIGHT",br,"TOPRIGHT",inset,0)
     else
         border:SetBackdrop({edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=8})
     end
@@ -325,12 +330,14 @@ function ns.CreateAtlasMap(parent,journal,onSelect,onPlace,onNavigate)
     function map:UpdateWeather()
         if not self.observationText then return end
         local hover=self.levelHover
-        local showing=hover.chart and hover.chart:IsShown()
-        local low,high,chart=self.observedLevelRange(displayedMapID,showing)
+        local panel
+        if not self.expanded then panel=self.inlineLevels
+        elseif hover.chart and hover.chart:IsShown() then panel=hover end
+        local low,high,chart=self.observedLevelRange(displayedMapID,panel~=nil)
         local levels=low and (low==high and string.format("%d",low) or string.format("%d–%d",low,high)) or "Unknown"
         self.observationText:SetText("|cffffd100Observed Weather:|r "..journal:WeatherText(displayedMapID))
         self.levelsText:SetText("|cffffd100Observed levels:|r "..levels)
-        if showing then hover:ShowLevels(chart) end
+        if panel then panel:ShowLevels(chart) end
     end
     local player=CreateFrame("Frame",nil,canvas)
     player:SetAllPoints();player:SetFrameLevel(map:GetFrameLevel()+5);player:EnableMouse(false)
@@ -372,6 +379,17 @@ function ns.CreateAtlasMap(parent,journal,onSelect,onPlace,onNavigate)
         end)
     end
     function map:Invalidate() cachedMap=nil end
+    -- A journal may change its own fit rectangle between renders. Refit the
+    -- terrain once, keeping the same point under the centre of a zoomed map.
+    local fitScale=1
+    function map:SetFitScale(scale)
+        if scale==fitScale then return end
+        self:CancelPan()
+        local ratio=scale/fitScale
+        self.panX,self.panY=self.panX*ratio,self.panY*ratio
+        fitScale=scale
+        self:Invalidate()
+    end
     local function hide(pool) for _,f in ipairs(pool) do f:Hide() end end
     local function leave()
         if GameTooltip then GameTooltip:Hide() end
@@ -379,7 +397,8 @@ function ns.CreateAtlasMap(parent,journal,onSelect,onPlace,onNavigate)
     map.empty=ns.FieldbookUI.Label(map,"",12,-110,554,"GameFontHighlight")
     map.empty:SetJustifyH("CENTER");map.empty:SetWordWrap(true)
     local function drawArt(id)
-        hide(tiles);hide(overlays);map:SetSize(WIDTH,HEIGHT);map.available=false
+        local fitWidth,fitHeight=WIDTH*fitScale,HEIGHT*fitScale
+        hide(tiles);hide(overlays);map:SetSize(fitWidth,fitHeight);map.available=false
         if not id then return end
         local layers=A.Read(C_Map and C_Map.GetMapArtLayers,id)
         local l=type(layers)=="table" and layers[1]
@@ -390,7 +409,7 @@ function ns.CreateAtlasMap(parent,journal,onSelect,onPlace,onNavigate)
         local textures=A.Read(C_Map.GetMapArtLayerTextures,id,1)
         if type(textures)~="table" then return end
         for i=1,cols*rows do if not A.Integer(textures[i],1,2147483647) then return end end
-        local scale=math.min(WIDTH/l.layerWidth,HEIGHT/l.layerHeight)
+        local scale=math.min(fitWidth/l.layerWidth,fitHeight/l.layerHeight)
         map:SetSize(l.layerWidth*scale,l.layerHeight*scale)
         for row=0,rows-1 do for col=0,cols-1 do
             local i=row*cols+col+1;local t=tiles[i] or canvas:CreateTexture(nil,"BACKGROUND");tiles[i]=t

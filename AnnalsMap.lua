@@ -7,6 +7,14 @@ A.icons={accepted='Interface\\GossipFrame\\AvailableQuestIcon',removed='Interfac
     hearth='Interface\\Icons\\INV_Misc_Rune_01',teleport='Interface\\Icons\\Spell_Arcane_TeleportStormWind',
     crossing='Interface\\Icons\\Creatureportrait_Darkshoreboat',battleground='Interface\\Icons\\Achievement_BG_winWSG',instance='Interface\\Icons\\INV_Misc_Key_10',login='Interface\\Icons\\Spell_Holy_Resurrection',logout='Interface\\Icons\\INV_Misc_PocketWatch_01',gap='Interface\\RaidFrame\\ReadyCheck-NotReady'}
 A.eventColours={discovery='55ddee',accepted='55ddee',completed='77dd88',removed='eeaa66',flight='77dd88',death='ee7777',levelup='ffd100',hearth='bb99ff',teleport='bb99ff',crossing='55ddee',battleground='eeaa66',instance='bb99ff',login='77dd88',logout='eeaa66',gap='ff5555'}
+function A.EventIcon(e)
+    local item=e.kind=='teleport' and A.teleportItems[e.spellID]
+    if item then
+        local icon=A.Read(C_Item and C_Item.GetItemIconByID or GetItemIcon,item.itemID)
+        return A.Int(icon,1,2147483647) and icon or item.icon
+    end
+    return A.icons[e.kind]
+end
 function A.InstanceDirection(parent,icon,e,shadowAlpha,scale)
     scale=scale or 1
     local action=e.kind=='instance' and e.instanceAction
@@ -719,7 +727,7 @@ function ns.CreateAnnalsMap(parent,j,onSelect,onNavigate)
             local alpha=0
             for _,member in ipairs(pin.group) do alpha=math.max(alpha,member.point.alpha or 1) end
             pin:SetAlpha(alpha*0.6)
-            self:SetPinIcon(pin,A.icons[event.kind]);pin.icon:SetVertexColor(1,1,1)
+            self:SetPinIcon(pin,A.EventIcon(event));pin.icon:SetVertexColor(1,1,1)
             A.InstanceDirection(pin,pin.icon,event,nil,pin:GetWidth()/20)
             pin:SetScript('OnClick',function(p,button)
                 if map:FinishPan() then return end

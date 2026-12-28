@@ -9,6 +9,56 @@ U.DetailGold={0.46,0.36,0.13}
 function U.DetailDivider(parent,y,width)
     return ui.EntryDivider(parent,y,width)
 end
+function U.AddEntryTitle(row,x,width,height,fontIncrease,tooltip)
+    -- Keep the row's mouse handling and divider update independent of the title.
+    local view=CreateFrame("ScrollFrame",nil,row)
+    view:SetPoint("TOPLEFT",x,0);view:SetSize(width,height);view:EnableMouse(false)
+    local body=CreateFrame("Frame",nil,view)
+    body:SetSize(view:GetWidth(),view:GetHeight());body:EnableMouse(false);view:SetScrollChild(body)
+    local name=U.Label(body,"",0,-6,view:GetWidth(),"GameFontHighlightSmall")
+    local path,size,flags=name:GetFont()
+    if path and type(size)=="number" then name:SetFont(path,size+fontIncrease,flags) end
+    name:SetTextColor(1,0.82,0);name:SetWordWrap(false)
+    row.name,row.nameViewport=name,view
+
+    local hovered=false
+    local function stop()
+        hovered=false
+        view:SetScript("OnUpdate",nil);view:SetHorizontalScroll(0)
+        body:SetWidth(view:GetWidth());name:SetWidth(view:GetWidth())
+        if GameTooltip and GameTooltip:IsOwned(row) then GameTooltip:Hide() end
+    end
+    local function enter()
+        if not row.id then return end
+        hovered=true
+        tooltip(row)
+        local width=name:GetUnboundedStringWidth() or name:GetStringWidth()
+        if width<=view:GetWidth() then return end
+        width=math.ceil(width)+1
+        body:SetWidth(width);name:SetWidth(width);view:UpdateScrollChildRect()
+        -- Match the Bestiary's pause at each end and gentle return trip.
+        local elapsed,distance=0,width-view:GetWidth()
+        local travel=distance/24
+        view:SetScript("OnUpdate",function(self,dt)
+            elapsed=(elapsed+dt)%(2*travel+2)
+            local position
+            if elapsed<0.8 then position=0
+            elseif elapsed<0.8+travel then position=(elapsed-0.8)*24
+            elseif elapsed<2+travel then position=distance
+            else position=distance-(elapsed-2-travel)*24 end
+            self:SetHorizontalScroll(position)
+        end)
+    end
+    row:SetScript("OnEnter",enter);row:SetScript("OnLeave",stop);row:SetScript("OnHide",stop)
+    function row:SetEntryTitle(id,title)
+        if self.id==id and self.name:GetText()==title then return end
+        -- A recycled row can change under a stationary pointer while scrolling.
+        local restart=hovered and id~=nil
+        if hovered then stop() end
+        self.id=id;name:SetText(title)
+        if restart then enter() end
+    end
+end
 function U.DetailPaint(text,colour)
     return "|cff"..colour..ns.Atlas.Safe(text).."|r"
 end
@@ -45,6 +95,23 @@ function U.Label(parent,text,x,y,width,font)
     elseif font and font:find("Disable",1,true) then label:SetTextColor(0.55,0.57,0.57) end
     return label
 end
+function U.RevealClippedText(parent,label)
+    local hover=CreateFrame("Frame",nil,parent)
+    hover:SetAllPoints(label)
+    hover:SetScript("OnEnter",function(self)
+        if not GameTooltip then return end
+        local width=label:GetUnboundedStringWidth() or label:GetStringWidth()
+        if width<=label:GetWidth() then return end
+        GameTooltip:SetOwner(self,"ANCHOR_TOP")
+        GameTooltip:SetText(label:GetText(),1,1,1,1,true)
+        GameTooltip:Show()
+    end)
+    hover:SetScript("OnLeave",function(self)
+        if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
+    hover:SetMouseClickEnabled(false)
+    return hover
+end
 local function creatureLink(item)
     return item.name and ("|cffffd100|Hafblevel:"..item.id.."|h"..item.name.."|h|r") or "Unknown creature"
 end
@@ -57,6 +124,7 @@ local function levelLinks(frame,panel,openCreature)
         local item=panel.data and panel.data.byID[id]
         if item and item.name then return item end
     end
+    if panel.viewport then frame:EnableMouse(true) end
     frame:SetHyperlinksEnabled(true)
     frame:SetScript("OnHyperlinkEnter",function(_,link)
         local item=resolve(link)
@@ -71,14 +139,25 @@ local function levelLinks(frame,panel,openCreature)
         if button~="LeftButton" then return end
         local chart,item=panel.data,resolve(link)
         if not item then return end
-        panel:Hide()
+        hideCreatureHint(panel)
+        if not panel.viewport then panel:Hide() end
         openCreature(chart,item)
     end)
 end
 local function levelList(panel,openCreature)
     local list=CreateFrame("Frame",nil,panel)
-    list:SetPoint("TOPLEFT",panel.high,"BOTTOMLEFT",0,-10);list:SetWidth(280)
-    list.heading=U.Label(list,"",0,0,280,"GameFontNormal")
+    local width=panel.plot:GetWidth()
+    list:SetPoint("TOPLEFT",panel.high,"BOTTOMLEFT",0,-10);list:SetWidth(width)
+    list.heading=U.Label(list,"",0,0,width,panel.viewport and "GameFontNormalSmall" or "GameFontNormal")
+    if panel.viewport then
+        -- The side panel scrolls as one page, including links and weather.
+        list.names=U.Label(list,"",0,0,width,"GameFontHighlightSmall")
+        list.names:ClearAllPoints();list.names:SetPoint("TOPLEFT",list.heading,"BOTTOMLEFT",0,-6)
+        list.names:SetWordWrap(true);list.names:SetNonSpaceWrap(true);list.names:SetSpacing(4)
+        levelLinks(list,panel,openCreature)
+        list:Hide()
+        return list
+    end
     local scroll,body=U.Scroll(list,0,0,256,144)
     scroll:ClearAllPoints();scroll:SetPoint("TOPLEFT",list.heading,"BOTTOMLEFT",0,-6)
     list.scroll,list.body=scroll,body
@@ -94,6 +173,20 @@ local function levelList(panel,openCreature)
     body:EnableMouseWheel(true);body:SetScript("OnMouseWheel",wheel)
     list:Hide()
     return list
+end
+local function closeInlineList(panel)
+    panel:SetScript("OnUpdate",nil)
+    hideCreatureHint(panel)
+    if not panel.selected then return end
+    panel.selected.fill:SetColorTexture(128/255,208/255,1,1)
+    panel.selected=nil;panel.list:Hide();panel:SetHeight(panel.baseHeight)
+    panel.viewport:SetVerticalScroll(0)
+    panel.resize()
+end
+local function checkInlineList(panel,dt)
+    if panel.viewport:GetParent():IsMouseOver() then panel.away=0;return end
+    panel.away=panel.away+dt
+    if panel.away>=0.18 then closeInlineList(panel) end
 end
 -- Keep the last bar selected so the cursor can travel down to its links.
 local function showLevelList(panel,bar,offset)
@@ -121,6 +214,13 @@ local function showLevelList(panel,bar,offset)
     list.heading:SetText(range.."   •   "..#lines..(#lines==1 and " entry" or " entries"))
     list.names:SetText(table.concat(lines,"\n"))
     local height=list.names:GetStringHeight()+4
+    if panel.viewport then
+        list:SetHeight(list.heading:GetStringHeight()+6+height);list:Show()
+        panel:SetHeight(panel.baseHeight+10+list:GetHeight())
+        panel.resize()
+        panel.away=0;panel:SetScript("OnUpdate",checkInlineList)
+        return
+    end
     list.body:SetHeight(height);list.scroll:SetHeight(math.min(144,height))
     list:SetHeight(list.heading:GetStringHeight()+6+list.scroll:GetHeight())
     panel:SetHeight(panel.baseHeight+10+list:GetHeight())
@@ -141,15 +241,15 @@ local function levelBar(panel)
         showLevelList(panel,self)
     end
     bar:SetScript("OnEnter",function(self)
-        if not panel.selected then showLevelList(panel,self)
+        -- In the right panel the pointer also crosses the graph to reach
+        -- weather and the linked names. Wait before moving either down.
+        if not panel.viewport and not panel.selected then showLevelList(panel,self)
         elseif panel.selected~=self then elapsed=0;self:SetScript("OnUpdate",dwell) end
     end)
     bar:SetScript("OnLeave",cancel);bar:SetScript("OnHide",cancel)
     return bar
 end
--- Allocate the chart on first hover and reuse its bars and tick labels.
-local function levelChart(owner,openCreature)
-    local panel=CreateFrame("Frame",nil,owner,"BackdropTemplate")
+local function setupLevelTooltip(panel,owner)
     panel:SetFrameStrata("TOOLTIP");panel:SetClampedToScreen(true);panel:EnableMouse(true)
     panel:SetPoint("TOPRIGHT",owner,"BOTTOMRIGHT",0,0)
     -- Child bars and the scroll frame can take mouse focus from the chart.
@@ -173,27 +273,48 @@ local function levelChart(owner,openCreature)
         hideCreatureHint(self)
         self.list:Hide()
     end)
-    levelLinks(panel,panel,openCreature)
     panel:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",
         edgeSize=12,insets={left=2,right=2,top=2,bottom=2}})
     panel:SetBackdropColor(0.04,0.035,0.025,0.98);panel:SetBackdropBorderColor(0.55,0.42,0.21,1)
     panel:SetWidth(308)
-    panel.title=U.Label(panel,"",14,-12,280,"GameFontNormal")
+end
+-- The large map opens a floating chart. The small map keeps a narrower
+-- chart in the right column, with the same level data and Bestiary links.
+local function levelChart(owner,openCreature,viewport)
+    local panel=CreateFrame("Frame",nil,owner,"BackdropTemplate")
+    panel.viewport=viewport
+    local width=viewport and owner:GetWidth() or 280
+    if viewport then
+        panel:SetPoint("TOPLEFT",0,0);panel:SetWidth(width)
+        panel:SetScript("OnHide",closeInlineList)
+    else
+        setupLevelTooltip(panel,owner)
+    end
+    levelLinks(panel,panel,openCreature)
+    panel.title=U.Label(panel,"",viewport and 0 or 14,viewport and 0 or -12,width,viewport and "GameFontNormalSmall" or "GameFontNormal")
+    panel.title:SetWordWrap(true)
     panel.plot=CreateFrame("Frame",nil,panel)
     local plot=panel.plot
-    plot:SetPoint("TOPLEFT",panel.title,"BOTTOMLEFT",0,-9);plot:SetSize(280,80)
+    plot.axis=viewport and 26 or 32
+    plot.span=width-plot.axis-(viewport and 9 or 0)
+    plot.barHeight=viewport and 44 or 60
+    plot:SetPoint("TOPLEFT",panel.title,"BOTTOMLEFT",0,viewport and -6 or -9)
+    plot:SetSize(width,plot.barHeight+20)
     plot.bars={};plot.ticks={}
-    plot.peak=U.Label(plot,"",0,4,28,"GameFontHighlightSmall")
+    plot.peak=U.Label(plot,"",0,4,plot.axis-4,"GameFontHighlightSmall")
     plot.peak:SetJustifyH("RIGHT")
-    U.Label(plot,"0",0,-54,28,"GameFontHighlightSmall"):SetJustifyH("RIGHT")
-    for _,y in ipairs({0,30,60}) do
+    U.Label(plot,"0",0,6-plot.barHeight,plot.axis-4,"GameFontHighlightSmall"):SetJustifyH("RIGHT")
+    for _,y in ipairs({0,plot.barHeight/2,plot.barHeight}) do
         local rule=plot:CreateTexture(nil,"BACKGROUND")
-        rule:SetPoint("TOPLEFT",32,-y);rule:SetSize(248,1)
-        rule:SetColorTexture(1,0.9,0.7,y==60 and 0.45 or 0.15)
+        rule:SetPoint("TOPLEFT",plot.axis,-y);rule:SetSize(plot.span,1)
+        rule:SetColorTexture(1,0.9,0.7,y==plot.barHeight and 0.45 or 0.15)
     end
-    panel.low=U.Label(panel,"",0,0,280,"GameFontHighlight")
-    panel.high=U.Label(panel,"",0,0,280,"GameFontHighlight")
-    panel.low:ClearAllPoints();panel.low:SetPoint("TOPLEFT",plot,"BOTTOMLEFT",0,-6)
+    local font=viewport and "GameFontHighlightSmall" or "GameFontHighlight"
+    panel.low=U.Label(panel,"",0,0,width,font)
+    panel.high=U.Label(panel,"",0,0,width,font)
+    panel.low:SetWordWrap(true);panel.high:SetWordWrap(true)
+    panel.low:SetNonSpaceWrap(true);panel.high:SetNonSpaceWrap(true)
+    panel.low:ClearAllPoints();panel.low:SetPoint("TOPLEFT",plot,"BOTTOMLEFT",0,viewport and -3 or -6)
     panel.high:ClearAllPoints();panel.high:SetPoint("TOPLEFT",panel.low,"BOTTOMLEFT",0,-4)
     panel.list=levelList(panel,openCreature)
     return panel
@@ -206,7 +327,11 @@ local function drawLevels(panel,chart)
     local selected=panel.selected
     local keep=selected and chart and panel.data.mapID==chart.mapID
     local from,to=keep and selected.first,keep and selected.last
-    local offset=keep and panel.list.scroll:GetVerticalScroll()
+    local offset=keep and panel.list.scroll and panel.list.scroll:GetVerticalScroll()
+    if panel.viewport then
+        panel:SetScript("OnUpdate",nil)
+        if not chart or not panel.data or panel.data.mapID~=chart.mapID then panel.viewport:SetVerticalScroll(0) end
+    end
     hideCreatureHint(panel)
     panel.list:Hide();panel.selected=nil
     panel.data=chart
@@ -214,12 +339,13 @@ local function drawLevels(panel,chart)
     plot:SetShown(chart~=nil);panel.low:SetShown(chart~=nil);panel.high:SetShown(chart~=nil)
     if not chart then
         panel.title:SetText("No creature levels observed here yet.")
-        panel:SetHeight(24+panel.title:GetStringHeight())
+        panel:SetHeight((panel.viewport and 0 or 24)+panel.title:GetStringHeight())
         return
     end
     local first,last=chart.lowest.level,chart.highest.level
     local span=last-first+1
-    local step=math.ceil(span/60)
+    -- Leave room for a visible bar and its two-pixel gutter at either width.
+    local step=math.ceil(span/math.min(60,math.floor(plot.span/4)))
     local bins,peak={},0
     for level,count in pairs(chart.counts) do
         local i=math.floor((level-first)/step)+1
@@ -229,8 +355,8 @@ local function drawLevels(panel,chart)
     panel.title:SetText(step==1 and "Bestiary entries by level" or ("Recorded levels  •  "..step.." levels per bar"))
     plot.peak:SetText(peak)
     local n=math.ceil(span/step)
-    local pitch=248/n
-    local stride=math.ceil((last>=100 and 38 or 24)/pitch)
+    local pitch=plot.span/n
+    local stride=math.ceil((last>=100 and 38 or panel.viewport and 16 or 24)/pitch)
     local restore
     for i=1,math.max(n,#plot.bars) do
         local bar,tick=plot.bars[i],plot.ticks[i]
@@ -239,27 +365,43 @@ local function drawLevels(panel,chart)
             tick=U.Label(plot,"",0,0,40,"GameFontHighlightSmall");tick:SetJustifyH("CENTER")
             plot.bars[i],plot.ticks[i]=bar,tick
         end
-        local x=32+(i-0.5)*pitch
+        local x=plot.axis+(i-0.5)*pitch
         bar:Hide();tick:Hide()
         if bins[i] then
             bar.first=first+(i-1)*step;bar.last=math.min(last,bar.first+step-1)
             if bar.first==from and bar.last==to then restore=bar end
             bar.fill:SetColorTexture(128/255,208/255,1,1)
-            bar:ClearAllPoints();bar:SetPoint("BOTTOM",plot,"TOPLEFT",x,-60)
-            local height=math.max(2,60*bins[i]/peak)
+            bar:ClearAllPoints();bar:SetPoint("BOTTOM",plot,"TOPLEFT",x,-plot.barHeight)
+            local height=math.max(2,plot.barHeight*bins[i]/peak)
             bar:SetSize(math.min(24,pitch-2),height)
             bar:SetHitRectInsets(-1,-1,math.min(0,height-10),0);bar:Show()
         end
         if i==n or ((i-1)%stride==0 and n-i>=stride) then
-            tick:ClearAllPoints();tick:SetPoint("TOP",plot,"TOPLEFT",x,-63)
-            tick:SetText(i==n and last or first+(i-1)*step);tick:Show()
+            tick:SetText(i==n and last or first+(i-1)*step)
+            local centre=panel.viewport and math.min(x,plot:GetWidth()-tick:GetStringWidth()/2) or x
+            tick:ClearAllPoints();tick:SetPoint("TOP",plot,"TOPLEFT",centre,-plot.barHeight-3);tick:Show()
         end
     end
     panel.low:SetText(levelName("Lowest",chart.lowest))
     panel.high:SetText(levelName("Highest",chart.highest))
-    panel.baseHeight=123+panel.title:GetStringHeight()+panel.low:GetStringHeight()+panel.high:GetStringHeight()
+    panel.baseHeight=plot:GetHeight()+(panel.viewport and 13 or 43)+panel.title:GetStringHeight()+
+        panel.low:GetStringHeight()+panel.high:GetStringHeight()
     panel:SetHeight(panel.baseHeight)
     if restore then showLevelList(panel,restore,offset) end
+end
+function U.InlineLevels(scroll,body,openCreature,resize)
+    local panel=levelChart(body,openCreature,scroll)
+    panel.resize=resize
+    scroll:SetScript("OnMouseWheel",function(self,delta)
+        hideCreatureHint(panel)
+        local limit=body:GetHeight()-self:GetHeight()
+        self:SetVerticalScroll(math.max(0,math.min(limit,self:GetVerticalScroll()-delta*36)))
+    end)
+    function panel:ShowLevels(chart)
+        drawLevels(self,chart)
+        resize()
+    end
+    return panel
 end
 function U.LevelHover(parent,text,map,openCreature)
     local hover=CreateFrame("Frame",nil,parent)
@@ -269,6 +411,7 @@ function U.LevelHover(parent,text,map,openCreature)
         drawLevels(self.chart,chart);self.chart:Show()
     end
     hover:SetScript("OnEnter",function(self)
+        if not self:IsShown() then return end
         if self.chart then self.chart:SetScript("OnUpdate",nil) end
         local _,_,chart=map.observedLevelRange(map.displayedMapID,true)
         self:ShowLevels(chart)
@@ -427,10 +570,11 @@ function U.TextArea(parent,x,y,width,height,limit)
     s:SetScript("OnMouseDown",function() e:SetFocus() end)
     return e,s
 end
--- Match the collapsed journal detail panel without moving its contents.
-function U.FooterBackground(parent,shell)
+-- Annals lines up its playback panel with the tabs below the full-size Atlas map.
+U.AtlasLayout={zoneTop=143,mapTop=185,tabsTop=572}
+function U.FooterBackground(parent,shell,y)
     local paper=parent:CreateTexture(nil,"BACKGROUND")
-    paper:SetPoint("TOPLEFT",332,-584);paper:SetSize(600,123)
+    paper:SetPoint("TOPLEFT",332,y);paper:SetSize(600,123)
     paper:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\ParchmentBook.png");paper:SetDesaturated(true)
     shell:AddBackgroundLayer(paper,0.17,0.17,0.17,true)
     for _,edge in ipairs({{"TOPLEFT","TOPRIGHT",true},{"BOTTOMLEFT","BOTTOMRIGHT",true},{"TOPLEFT","BOTTOMLEFT",false},{"TOPRIGHT","BOTTOMRIGHT",false}}) do
@@ -492,6 +636,165 @@ function U.FooterFades(scroll,shell,topInset)
     for _,event in ipairs({"OnVerticalScroll","OnScrollRangeChanged","OnShow","OnSizeChanged"}) do scroll:HookScript(event,update) end
     update()
 end
+-- Compact maps use the reader's top edge. The Atlas stays at the full map height.
+local COMPACT_MAP=0.65
+local READER_BOTTOM=701
+local journalLayout={readerTop=408,mapReaderTop=590,fullReaderTop=148,tabInset=36}
+function U.InstallReaderTabs(c,shell,tabs)
+    local m=c.main
+    m.notesOverlay=CreateFrame("Frame",nil,m)
+    m.notesOverlay:SetWidth(580);m.notesOverlay:SetFrameLevel(m:GetFrameLevel()+30)
+    m.notesPaper=m.notesOverlay:CreateTexture(nil,"BACKGROUND")
+    m.notesPaper:SetPoint("TOPLEFT",m.notesOverlay,"TOPLEFT",-10,4)
+    m.notesPaper:SetPoint("BOTTOMRIGHT",m.notesOverlay,"BOTTOMRIGHT",10,-6)
+    m.notesPaper:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\ParchmentBook.png");m.notesPaper:SetDesaturated(true)
+    shell:AddBackgroundLayer(m.notesPaper,0.17,0.17,0.17,true)
+    m.detailButtons={};m.tabScroll={}
+    local tabX=0
+    for _,spec in ipairs(tabs) do
+        local key,label,width=unpack(spec)
+        local tab=ns.FieldbookUI.DataTab(m.notesOverlay,label,tabX,0,width,function() c:SelectTab(key) end)
+        m.detailButtons[key]=tab
+        tabX=tabX+width+1
+    end
+end
+
+function U.InstallMapReader(c,shell,tabs,createMap,layout)
+    layout=layout or journalLayout
+    local m=c.main
+    m.mapArea=CreateFrame("Frame",nil,m);m.mapArea:SetAllPoints()
+    m.mapControls=CreateFrame("Frame",nil,m.mapArea);m.mapControls:SetAllPoints()
+    m.side=CreateFrame("Frame",nil,m.mapControls)
+    m.side:SetPoint("TOPLEFT",732,-layout.fullReaderTop);m.side:SetSize(190,243)
+    m.wide=CreateFrame("Frame",nil,m.mapControls)
+    m.wide:SetPoint("TOPLEFT",342,-U.AtlasLayout.zoneTop);m.wide:SetSize(580,32)
+    m.map=createMap(m.mapArea)
+    m.mapTime,m.notesProgress=layout.startExpanded and 1 or 0,0
+    U.InstallReaderTabs(c,shell,tabs)
+    m.expand=U.Button(m.notesOverlay,"",0,0,22,function() c:Expand() end);m.expand:SetSize(22,22)
+    m.expand:ClearAllPoints();m.expand:SetPoint("TOPRIGHT",m.notesPaper,"TOPRIGHT",-4,-6)
+    U.StyleSelection(m.expand)
+    m.notesArrow={}
+    for row=0,4 do
+        local stroke=m.expand:CreateTexture(nil,"OVERLAY")
+        stroke:SetSize(9-row*2,1);stroke:SetPoint("CENTER",0,row-2);stroke:SetColorTexture(1,0.82,0.14,1)
+        m.notesArrow[#m.notesArrow+1]=stroke
+    end
+    m.expand:SetScript("OnEnter",function(self)
+        if GameTooltip then GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(m.notesExpanded and "Collapse details" or "Expand details");GameTooltip:Show() end
+    end)
+    m.expand:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+
+    local map=m.map
+    local button=U.Button(map,"",0,0,28,function()
+        if GameTooltip then GameTooltip:Hide() end
+        c:ExpandMap()
+    end)
+    button:ClearAllPoints();button:SetPoint("TOPRIGHT",map,"TOPRIGHT",-4,-4)
+    button:SetFrameLevel(map:GetFrameLevel()+9)
+    button.arrow=button:CreateTexture(nil,"OVERLAY")
+    button.arrow:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\MapExpandArrow.png")
+    button.arrow:SetPoint("CENTER");button.arrow:SetSize(16,16)
+    U.StyleSelection(button)
+    button:SetScript("OnEnter",function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self,"ANCHOR_TOP")
+        GameTooltip:SetText(self.afbSelected and "Minimise map" or "Maximise map")
+        GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+    map.expandButton=button
+    local function setMapButton(expanded)
+        button:SetSelected(expanded)
+        button.arrow:SetTexCoord(0,1,expanded and 1 or 0,expanded and 0 or 1)
+    end
+    setMapButton(m.mapTime==1)
+
+    function c:CreateReaderScroll(parent)
+        local scroll,body=U.Scroll(parent,0,-layout.tabInset,555,READER_BOTTOM-layout.readerTop-layout.tabInset)
+        U.AlignFooterScrollBar(scroll,m.notesPaper,m.expand)
+        U.FooterFades(scroll,shell,layout.tabInset+4)
+        return scroll,body
+    end
+    function c:UseReader(scroll)
+        m.details=scroll
+        scroll:SetHeight(m.notesOverlay:GetHeight()-layout.tabInset)
+    end
+    function c:LayoutDetails(progress)
+        m.notesProgress=progress
+        local top=layout.readerTop+(layout.mapReaderTop-layout.readerTop)*m.mapProgress
+        top=top+(layout.fullReaderTop-top)*progress
+        m.notesOverlay:ClearAllPoints();m.notesOverlay:SetPoint("TOPLEFT",342,-top)
+        m.notesOverlay:SetHeight(READER_BOTTOM-top)
+        m.details:SetHeight(READER_BOTTOM-top-layout.tabInset)
+        if layout.sizeDetails then layout.sizeDetails(self) end
+        m.notesOverlay:EnableMouse(progress>0)
+        m.mapArea:SetShown(progress<1)
+    end
+    function c:LayoutMap(progress,skipRender)
+        m.mapProgress=progress
+        -- Refit and regroup pins only at the midpoint. Between layouts the
+        -- whole live map moves together, with the arrow kept at book scale.
+        local expanded=progress>=0.5
+        local fitScale=expanded and 1 or COMPACT_MAP
+        if map.expanded~=expanded then
+            map.expanded=expanded
+            map:SetFitScale(fitScale)
+            m.side:SetShown(not expanded);m.wide:SetShown(expanded)
+            self:LayoutMapControls(expanded)
+            if not skipRender then
+                if layout.renderMap then layout.renderMap(self) else map:Render() end
+            end
+        end
+        local scale=(COMPACT_MAP+(1-COMPACT_MAP)*progress)/fitScale
+        map:SetScale(scale);map.expandButton:SetScale(1/scale)
+        map:ClearAllPoints()
+        local top=layout.fullReaderTop+(U.AtlasLayout.mapTop-layout.fullReaderTop)*progress
+        map:SetPoint("TOP",m.mapArea,"TOPLEFT",(528+104*progress)/scale,-top/scale)
+        m.mapControls:SetAlpha(math.abs(2*progress-1)^3)
+        self:LayoutDetails(m.notesProgress)
+    end
+    function c:ExpandMap()
+        local expanded=not button.afbSelected
+        setMapButton(expanded)
+        m.map:CancelPan()
+        m.mapArea:SetScript("OnUpdate",function(frame,delta)
+            local t=math.max(0,math.min(1,m.mapTime+(expanded and delta or -delta)/0.24))
+            m.mapTime=t
+            c:LayoutMap(t*t*(3-2*t))
+            if t==0 or t==1 then
+                frame:SetScript("OnUpdate",nil)
+                m.details:RefreshScrollBar()
+            end
+        end)
+    end
+    function c:Expand()
+        m.notesExpanded=not m.notesExpanded
+        m.expand:SetSelected(m.notesExpanded)
+        local from=m.notesProgress or 0
+        local target=m.notesExpanded and 1 or 0
+        for row,stroke in ipairs(m.notesArrow) do
+            stroke:ClearAllPoints();stroke:SetPoint("CENTER",0,m.notesExpanded and 3-row or row-3)
+        end
+        local elapsed=0
+        m.notesOverlay:SetScript("OnUpdate",function(frame,delta)
+            elapsed=math.min(0.18,elapsed+delta)
+            local t=elapsed/0.18;local eased=1-(1-t)^3
+            c:LayoutDetails(from+(target-from)*eased)
+            if t>=1 then
+                frame:SetScript("OnUpdate",nil)
+                m.details:RefreshScrollBar()
+            end
+        end)
+    end
+    function c:SuspendMapReader()
+        m.mapArea:SetScript("OnUpdate",nil);m.notesOverlay:SetScript("OnUpdate",nil)
+        m.mapTime=m.map.expandButton.afbSelected and 1 or 0
+        self:LayoutMap(m.mapTime,true);self:LayoutDetails(m.notesExpanded and 1 or 0)
+        m.map:SuspendPlayer()
+    end
+end
+
 function U.ContactListFades(scroll,shell,parent,x,y)
     local steps,fadeHeight=24,12
     local function edge(top)

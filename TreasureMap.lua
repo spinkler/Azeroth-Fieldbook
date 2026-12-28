@@ -31,9 +31,9 @@ function ns.CreateTreasureMap(parent,journal,state,onEncounter)
         local caption=render(self,displayed,state.encounter)
         self.emptyShade:SetShown(noHistory and self.available)
         self.empty:SetWidth(self:GetWidth()-24)
-        -- The same fixed fit rectangle is retained even without a usable point.
+        -- Keep the fallback map and its controls usable without a historical point.
         if noHistory then
-            self.empty:SetText("No historical find coordinates on this map.\nOpening/carried locations are metadata, not places to find containers.")
+            self.empty:SetText("No past finds marked on this map.\n\nOnly world finds and recorded acquisitions have pins.")
             self.empty:Show()
         end
         for _,pin in ipairs(self.pins or {}) do if pin.group and pin:IsShown() then

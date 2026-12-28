@@ -789,28 +789,142 @@ class AnglingUITests(unittest.TestCase):
 
     def test_information_overlay_animates_reverses_and_preserves_actions(self):
         self.lua.execute("""
-            assert(m.locations.point[3]==0 and m.heading.point[3]==-33)
-            assert(m.notesOverlay.point[3]==-588 and m.details:GetHeight()==61)
+            assert(m.detailButtons.sources.point[3]==0 and m.heading.point[3]==-60)
+            assert(m.notesOverlay.point[3]==-408 and m.details:GetHeight()==257)
             c:Expand();m.notesOverlay.scripts.OnUpdate(m.notesOverlay,.09)
-            assert(m.notesOverlay.point[3]>-588 and m.notesOverlay.point[3]<-174)
+            assert(m.notesOverlay.point[3]>-408 and m.notesOverlay.point[3]<-148)
             c:Expand();m.notesOverlay.scripts.OnUpdate(m.notesOverlay,.18)
-            assert(m.notesOverlay.point[3]==-588 and m.notesPaper:IsShown())
+            assert(m.notesOverlay.point[3]==-408 and m.notesPaper:IsShown())
             c:Expand();m.notesOverlay.scripts.OnUpdate(m.notesOverlay,.18)
-            assert(m.notesOverlay.point[3]==-174 and m.details:GetHeight()==475)
+            assert(m.notesOverlay.point[3]==-148 and m.details:GetHeight()==517 and not m.mapArea:IsShown())
             c:SetView('pools');c:SetView('catches');c:SetView('waters')
-            assert(m.notesExpanded and m.notesOverlay.point[3]==-174)
-            assert(m.detailBody:GetHeight()>=m.details:GetHeight())
+            assert(m.notesExpanded and m.notesOverlay.point[3]==-148)
+            assert(m.detailBody:GetHeight()>0 and m.detailButtons.sources:IsShown())
             c:Expand();m.notesOverlay.scripts.OnUpdate(m.notesOverlay,.18)
-            assert(m.notesOverlay.point[3]==-588 and m.details:GetHeight()==61)
-            assert(m.notesOverlay.scripts.OnUpdate==nil and m.notesPaper:IsShown())
+            assert(m.notesOverlay.point[3]==-408 and m.details:GetHeight()==257)
+            assert(m.notesOverlay.scripts.OnUpdate==nil and m.notesPaper:IsShown() and m.mapArea:IsShown())
         """)
+
+    def test_map_refits_selected_catch_and_shares_space_with_reader(self):
+        self.lua.execute('''
+            observe('refit');click(m.views.catches);click(m.rows[1])
+            local fish=c:SelectedEntry();local map=m.map;local dot=map.catchDots[1]
+            local width=map:GetWidth()
+            assert(m.side:IsShown() and not m.wide:IsShown() and not map.expanded)
+            assert(map.point[4]==528 and map.point[5]==-148 and dot:IsShown())
+            click(map.expandButton);m.mapArea.scripts.OnUpdate(m.mapArea,.06)
+            assert(m.mapProgress>0 and m.mapProgress<.5 and m.details:GetHeight()<257)
+            click(map.expandButton);m.mapArea.scripts.OnUpdate(m.mapArea,.1)
+            assert(m.mapProgress==0 and m.details:GetHeight()==257)
+            click(m.catchZone);click(map.expandButton);m.mapArea.scripts.OnUpdate(m.mapArea,.24)
+            assert(map.expanded and m.wide:IsShown() and not m.side:IsShown() and not m.catchZoneMenu:IsShown())
+            assert(m.catchZone:GetWidth()==256 and m.currentZone.point[2]==m.catchZone and m.currentZone.point[3]=='RIGHT')
+            assert(map.point[4]==632 and map.point[5]==-185 and math.abs(map:GetWidth()*.65-width)<.001)
+            assert(m.notesOverlay.point[3]==-590 and m.notesOverlay:GetHeight()==111)
+            assert(m.wideSession:IsVisible() and not m.session:IsVisible() and m.wideSession:GetText()==m.session.text:GetText())
+            assert(m.catchZone.point[5]-m.catchZone:GetHeight()>m.assign.point[5])
+            assert(m.wide.point[3]+m.assign.point[5]-m.assign:GetHeight()>map.point[5]+4)
+            assert(map.displayedMapID==101 and c:SelectedEntry()==fish and dot:IsShown())
+            assert(math.abs(dot.point[4]-map:GetWidth()*.25)<.001 and m.details:GetHeight()==75)
+            click(m.detailButtons.catches);click(m.expand);m.notesOverlay.scripts.OnUpdate(m.notesOverlay,.18)
+            assert(m.details:GetHeight()==517 and not m.mapArea:IsShown() and m.detailButtons.catches.afbSelected)
+            assert(m.wideSession:IsVisible() and not m.session:IsVisible())
+            click(m.expand);m.notesOverlay.scripts.OnUpdate(m.notesOverlay,.18)
+            assert(m.details:GetHeight()==75 and m.mapArea:IsShown() and map.expanded and dot:IsShown())
+            click(map.expandButton);m.mapArea.scripts.OnUpdate(m.mapArea,.05)
+            shell:ShowSection('other');shell:ShowSection('angling')
+            assert(m.mapArea.scripts.OnUpdate==nil and not map.expanded and m.details:GetHeight()==257)
+            assert(m.session:IsVisible() and not m.wideSession:IsVisible())
+            assert(map:GetWidth()==width and map.displayedMapID==101 and dot:IsShown() and m.detailButtons.catches.afbSelected)
+        ''')
+
+    def test_long_sidebar_names_scroll_without_moving_the_icon_or_divider(self):
+        self.lua.execute('''
+            local e=spot(string.rep('Long fishing pier ',7));c:Select(e.id);m.search:SetText('Long fishing')
+            local row=m.rows[1];local view=row.nameViewport
+            assert(row.id==e.id and row.name:GetText()==e.name)
+            assert(view.point[2]>=row.icon.point[2]+row.icon:GetWidth() and view:GetHeight()<=-row.zone.point[3])
+            assert(row.name.textColor[1]==1 and row.name.textColor[2]==.82 and row.zone.textColor[2]==1)
+            local dividerUpdate=row.scripts.OnUpdate
+            row.name.GetUnboundedStringWidth=function() return view:GetWidth()+79 end
+            row.scripts.OnEnter(row);assert(GameTooltip:IsOwned(row))
+            view.scripts.OnUpdate(view,1.8);assert(view:GetHorizontalScroll()==24)
+            c:Refresh();assert(view:GetHorizontalScroll()==24 and dividerUpdate==row.scripts.OnUpdate)
+            row.scripts.OnLeave(row);assert(not GameTooltip:IsShown() and not view.scripts.OnUpdate and view:GetHorizontalScroll()==0)
+        ''')
+
+    def test_tabs_follow_selection_and_keep_each_index_independent(self):
+        self.lua.execute('''
+            local tabs=m.detailButtons
+            assert(m.views.waters.afbSelected and not m.views.pools.afbSelected)
+            for _,tab in pairs(tabs) do assert(not tab:IsEnabled() and not tab.afbSelected) end
+            local pier=spot('Pier','School');local bank=spot('Bank','School')
+            c:Select(pier.id);m.search:SetText('Pier')
+            assert(tabs.sources.afbSelected and not tabs.catches:IsEnabled() and tabs.notes:IsEnabled() and tabs.favourite:IsEnabled())
+            click(tabs.notes);assert(m.notes:IsShown() and not m.favourite:IsShown())
+            assert(m.details.text:GetText():find('Bring a lantern',1,true))
+            click(tabs.favourite);assert(not pier.favourite and not m.notes:IsShown() and m.favourite:IsShown())
+            click(m.favourite);assert(pier.favourite and m.favourite.savedCheck:IsShown() and m.detailRows[2].entry==pier)
+            click(m.views.pools);assert(m.views.pools.afbSelected and m.search:GetText()=='' and not tabs.notes:IsEnabled())
+            click(m.rows[1]);assert(c:SelectedEntry().id==pier.poolID and not tabs.catches:IsEnabled())
+            observe('pier','pool',pier.poolID,pier.id)
+            assert(tabs.catches:IsEnabled() and m.detailRows[2].entry==pier and m.detailRows[3].entry==bank)
+            click(tabs.catches);local row=m.detailRows[2];assert(row.entry.kind=='item')
+            assert(row.text:GetText():find('100.0%% observed frequency') and m.detailRows[3].text:GetText():find('Recent personal history'))
+            click(row);assert(m.views.catches.afbSelected and tabs.sources.afbSelected and not m.favourite:IsShown())
+            assert(m.detailRows[2].entry==pier and m.detailRows[2].text:GetText():find('205',1,true))
+            click(m.views.pools);assert(tabs.catches.afbSelected and c:SelectedEntry().id==pier.poolID)
+            click(m.views.waters);assert(tabs.favourite.afbSelected and m.search:GetText()=='Pier')
+            click(m.favourite);assert(not pier.favourite and not m.favourite.savedCheck:IsShown())
+            click(tabs.catches);c:Select(bank.id)
+            assert(tabs.sources.afbSelected and not tabs.catches:IsEnabled())
+            for _,r in ipairs(m.detailRows) do if r:IsShown() then assert(not r.icon:IsShown()) end end
+        ''')
+
+    def test_reader_keeps_merged_notes_and_independent_scroll_positions(self):
+        self.lua.execute('''
+            local old=spot('Old pier');local pier=spot('Pier')
+            assert(j:Edit(old.id,old.name,'A note from the earlier spot',false))
+            assert(j:Edit(pier.id,pier.name,string.rep('Long note ',250),false))
+            for i=1,10 do observe('event'..i,'unclassified',nil,pier.id,'observed',{{itemID=1000+i,name='Fish '..i,quantity=i}}) end
+            assert(j:MergeSpots(old.id,pier.id));c:Select(pier.id)
+            local tabs=m.detailButtons
+            click(tabs.notes);assert(m.detailRows[2].text:GetText():find('A note from the earlier spot',1,true))
+            m.details:SetVerticalScroll(48);click(tabs.catches);assert(m.details:GetVerticalScroll()==0)
+            m.details:SetVerticalScroll(84);click(tabs.notes);assert(m.details:GetVerticalScroll()==48)
+            click(m.views.pools);click(m.views.waters);assert(tabs.notes.afbSelected and m.details:GetVerticalScroll()==48)
+            click(tabs.catches);assert(m.details:GetVerticalScroll()==84)
+            c:Select(pier.waterID);assert(m.details:GetVerticalScroll()==0)
+            click(tabs.notes);assert(m.details:GetVerticalScroll()==0)
+        ''')
+
+    def test_reported_catches_and_notes_remain_separate_from_personal_evidence(self):
+        self.lua.execute('''
+            local sender=ns.CreateAnglingJournal({})
+            local p=A.CurrentLocation()
+            local pier=assert(sender:Remember({name='Reported pier',location=p,note='Shared directions'}))
+            local context=sender:Context(p,{source='open',spotID=pier.id},'observed',{effective=130})
+            sender:RecordCatch('visitor',context,{{itemID=1001,name='Fish',quantity=4}})
+            assert(import(j,assert(R.Build(sender,pier.id,'personal',true))))
+            local e=j:List('waters',{query='Reported pier',knowledge='reported'})[1]
+            c:Select(e.id);local tabs=m.detailButtons
+            assert(tabs.catches:IsEnabled() and m.details.text:GetText():find('Lowest successful skill reported: 130',1,true))
+            click(tabs.catches);assert(m.detailRows[2].text:GetText():find('4 items',1,true))
+            assert(not m.details.text:GetText():find('Recent personal history',1,true) and total()==0)
+            c:State().knowledge='personal';c:Refresh()
+            assert(tabs.sources.afbSelected and not tabs.catches:IsEnabled() and not m.details.text:GetText():find('Reported by',1,true))
+            c:State().knowledge='reported';c:Refresh();assert(tabs.catches:IsEnabled())
+            click(tabs.notes);assert(m.details.text:GetText():find('Reported note: Shared directions',1,true) and e.note=='')
+            j.readOnly=true;c:Refresh();assert(not m.notes:IsEnabled())
+            click(tabs.favourite);assert(not m.favourite:IsEnabled())
+        ''')
 
     def test_detail_blocks_preserve_data_and_hide_unused_rows(self):
         self.lua.execute('''
             observe('formatted',nil,nil,nil,nil,{{itemID=1001,name='Fish',quantity=2}})
             c:SetView('catches');local e=j:Get(m.rows[1].id);c:Select(e.id)
             local before=snapshot(j.db)
-            assert(#m.detailRows>=3 and not m.details.text:IsShown())
+            assert(#m.detailRows>=2 and not m.details.text:IsShown())
             assert(m.detailRows[1].text:GetText():find('|cffffd100Fishing summary|r',1,true))
             assert(m.detailRows[2].text:GetText():find('|cff74c7d5',1,true))
             local line=m.detailRows[2].divider[16]
@@ -1020,9 +1134,9 @@ class AnglingUITests(unittest.TestCase):
             local menu=m.catchZoneMenu;local zones=menu.rows
             assert(menu:IsShown() and enumerations==0 and not m.zone:IsShown() and not m.currentZone:IsShown())
             local currentZoneAnchor=m.currentZone.point
-            assert(m.catchZone:GetWidth()==256 and menu:GetWidth()==256)
-            assert(currentZoneAnchor[1]=='LEFT' and currentZoneAnchor[2]==m.catchZone)
-            assert(currentZoneAnchor[3]=='RIGHT' and currentZoneAnchor[4]==8)
+            assert(m.catchZone:GetWidth()==190 and menu:GetWidth()==256)
+            assert(currentZoneAnchor[1]=='TOPLEFT' and currentZoneAnchor[2]==m.catchZone)
+            assert(currentZoneAnchor[3]=='BOTTOMLEFT' and currentZoneAnchor[5]==-6)
             assert(zones[1]:GetText()=='Synthetic coast' and zones[2]:GetText()=='Synthetic hills' and not zones[3]:IsShown())
             click(zones[1])
             assert(not menu:IsShown() and c:State().selected==fish.id and m.catchZone:GetText()=='Synthetic coast')
@@ -1049,7 +1163,7 @@ class AnglingUITests(unittest.TestCase):
             assert(dots[1].position.quantity==2 and not dots[2]:IsShown() and dots[2].position==nil)
             mapID=101;fire('ZONE_CHANGED_NEW_AREA')
             assert(m.currentZone:IsShown() and m.currentZone:GetText()=='Current Zone')
-            assert(m.catchZone:GetWidth()==256 and m.currentZone.point==currentZoneAnchor)
+            assert(m.catchZone:GetWidth()==190 and m.currentZone.point==currentZoneAnchor)
             click(m.currentZone)
             assert(c:State().selected==fish.id and c:State().mapID==101 and not c:State().currentZone)
             mapID=102;fire('ZONE_CHANGED_NEW_AREA')
@@ -1126,12 +1240,12 @@ class AnglingUITests(unittest.TestCase):
             c:Select(item.id);assert(m.rows[1].icon.texture==98765)
             m.rows[1].scripts.OnEnter(m.rows[1]);assert(GameTooltip.itemID==1001 and GameTooltip:IsShown())
             m.rows[1].scripts.OnLeave(m.rows[1]);assert(not GameTooltip:IsShown())
-            c:Select(j:List('waters')[1].id);c:OpenLinks('items')
-            local p=c.panels.links;local row=p.rows[1]
-            assert(row.icon:IsShown() and row.icon.texture==98765 and row.itemName:GetText()==item.name)
+            c:Select(j:List('waters')[1].id);click(m.detailButtons.catches)
+            local row=m.detailRows[2]
+            assert(row.entry==item and row.icon:IsShown() and row.icon.texture==98765 and row.text:GetText():find(item.name,1,true))
             row.scripts.OnEnter(row);assert(GameTooltip.itemID==1001 and GameTooltip:IsOwned(row))
             row.scripts.OnLeave(row);assert(not GameTooltip:IsShown())
-            c:OpenLinks('locations');assert(not p.rows[1].icon:IsShown() and not p.rows[1].itemName:IsShown())
+            click(m.detailButtons.sources);assert(not row.icon:IsShown() and row.entry.kind=='water')
         ''')
 
     def test_uncached_and_name_only_catches_use_safe_tooltip_fallbacks(self):
@@ -1142,12 +1256,12 @@ class AnglingUITests(unittest.TestCase):
                 RequestLoadItemDataByID=function(id) requested=id end}
             c:Select(item.id);m.rows[1].scripts.OnEnter(m.rows[1])
             assert(requested==1001 and GameTooltip:GetText()==item.name)
-            c:Select(j:List('waters')[1].id);c:OpenLinks('items')
+            c:Select(j:List('waters')[1].id);click(m.detailButtons.catches)
             C_Item.GetItemIconByID=function() return 9988 end
             C_Item.GetItemNameByID=function() return 'Loaded fish' end
             fire('GET_ITEM_INFO_RECEIVED',1001,true)
-            assert(c.panels.links.rows[1].icon.texture==9988)
-            assert(c.panels.links.rows[1].itemName:GetText()=='Loaded fish')
+            assert(m.detailRows[2].icon.texture==9988)
+            assert(m.detailRows[2].text:GetText():find('Loaded fish',1,true))
             assert(t:ManualCatch({name='Unidentified remembered fish',quantity=1}))
             local manual=j:List('catches',{query='Unidentified'})[1];c:Select(manual.id)
             for _,row in ipairs(m.rows) do if row.id==manual.id then
@@ -1178,15 +1292,16 @@ class AnglingUITests(unittest.TestCase):
                 assert(m.map.point==point and root:GetWidth()==960 and root:GetHeight()==740)
             end
             C_Map.GetMapArtLayers=function() return nil end;m.map:Invalidate();c:Refresh()
-            assert(not m.map.available and m.map:GetWidth()==578*.99 and m.map:GetHeight()==302*1.25*.99)
+            assert(not m.map.available and m.map:GetWidth()==578*.99*.65 and m.map:GetHeight()==302*1.25*.99*.65)
             assert(m.map.point==point)
         ''')
 
-    def test_exact_atlas_geometry_aspect_fit_tiles_scales_and_isolated_selection(self):
+    def test_matching_atlas_dimensions_aspect_fit_tiles_scales_and_isolated_selection(self):
         for module in ATLAS_MODULES:
             if module not in {'AtlasJournal.lua', 'AtlasUI.lua', 'AtlasMap.lua'}:
                 self.lua.execute((ROOT/module).read_text(encoding='utf-8'),'AzerothFieldbook',self.lua.globals().ns)
         self.lua.execute('''
+            click(m.map.expandButton);m.mapArea.scripts.OnUpdate(m.mapArea,.24)
             local aj=ns.CreateAtlasJournal({});local refs=ns.CreateAtlasReferences(nil,function() return {} end,shell)
             local atlas=ns.CreateAtlasBook(aj,shell,refs);shell:ShowSection('atlas')
             local atlasMap=atlas.main.map;local before=snapshot(aj.saved)
@@ -1237,7 +1352,7 @@ class AnglingUITests(unittest.TestCase):
         self.lua.execute('''
             observe('fish',nil,nil,nil,'observed',{{itemID=1001,name='Fish',quantity=2}})
             now=now+1;px=0.8;observe('boot',nil,nil,nil,'observed',{{itemID=2001,name='Boot',quantity=1}})
-            local fish=j:Get(saved.itemKeys['item:1001']);c:Select(fish.id);c:OpenLinks('locations');click(c.panels.links.rows[1])
+            local fish=j:Get(saved.itemKeys['item:1001']);c:Select(fish.id);click(m.detailRows[2])
             assert(c:State().focusItem==fish.id and m.map.pins[1].group[1].point.x==2500)
             assert(m.map.pins[1].group[1].point.itemName=='Fish' and A.Count(saved.spots)==0)
             assert(m.details.text:GetText():find('Selected source: Unclassified water — Fish',1,true))
@@ -1254,8 +1369,8 @@ class AnglingUITests(unittest.TestCase):
             m.map.pins[1].scripts.OnClick(m.map.pins[1]);assert(c:State().selected==e.id)
             m.search:SetText('Pier');m.details:SetVerticalScroll(17)
             c:SetView('catches');local fish=j:List('catches')[1];c:Select(fish.id)
-            c:OpenLinks('locations');local p=c.panels.links;assert(p.rows[1].data.id==e.id)
-            click(p.rows[1]);assert(j.state.view=='waters' and c:State().selected==e.id)
+            assert(m.detailButtons.sources.afbSelected and m.detailRows[2].entry.id==e.id)
+            click(m.detailRows[2]);assert(j.state.view=='waters' and c:State().selected==e.id)
             m.search:SetText('lantern');m.details:SetVerticalScroll(19)
             shell:ShowSection('other');catch('hidden');shell:ShowSection('angling')
             assert(m.search:GetText()=='lantern' and m.details:GetVerticalScroll()==19 and c:State().selected==e.id)
@@ -1270,7 +1385,7 @@ class AnglingUITests(unittest.TestCase):
             c:Select(e.poolID);assert(m.details.text:GetText():find('No catches recorded from this pool type.',1,true))
             click(m.assign);assert(t:Assignment().poolID==e.poolID)
             click(m.manual);p.a:SetText('1001');p.b:SetText('My fish');p.c:SetText('2');click(p.save);assert(total()==1)
-            c:Select(e.id);click(m.notes);p.notes:SetText('Updated private note');click(p.save);assert(j:Get(e.id).note=='Updated private note')
+            c:Select(e.id);click(m.detailButtons.notes);click(m.notes);p.notes:SetText('Updated private note');click(p.save);assert(j:Get(e.id).note=='Updated private note')
             click(m.reports);local rp=c.panels.reports;click(rp.build)
             assert(rp.data:GetText():sub(1,6)=='AFBF1:' and not rp.accept.enabled)
             assert(not rp.data:GetText():find('Updated private note',1,true))
@@ -1281,11 +1396,11 @@ class AnglingUITests(unittest.TestCase):
     def test_navigation_and_editors_reuse_frames(self):
         self.lua.execute('''
             local e=spot('Pier','School');c:Select(e.id)
-            c:OpenForm('spot');c:OpenLinks('locations');c:OpenReports();c:ClosePanel()
+            c:OpenForm('spot');c:OpenLinks('merge');c:OpenReports();c:ClosePanel()
             shell:ShowSection('other');shell:ShowSection('angling')
             local count=#objects
             for i=1,30 do
-                c:SetView('waters');c:Select(e.id);c:OpenForm('edit',e.id);c:OpenLinks('locations');c:OpenReports();c:ClosePanel()
+                c:SetView('waters');c:Select(e.id);c:OpenForm('edit',e.id);c:OpenLinks('merge');c:OpenReports();c:ClosePanel()
                 shell:ShowSection('other');shell:ShowSection('angling')
             end
             assert(#objects==count,'native widgets must be reused')
@@ -1295,9 +1410,9 @@ class AnglingUITests(unittest.TestCase):
         self.lua.execute('''
             local e=spot(string.rep('Long spot ',16),string.rep('Long pool ',16));c:Select(e.id);click(m.assign)
             catch('long-name');c:Refresh()
-            assert(m.session:GetHeight()==41 and m.session.text:GetStringHeight()>41)
-            assert(m.session.point[2]==342 and m.session.point[3]==-125)
-            assert(m.assign.point[3]==-91 and m.map.point[5]==-205)
+            assert(m.session:GetHeight()==46 and m.session.text:GetStringHeight()>46)
+            assert(m.session.point[2]==390 and m.session.point[3]==-86)
+            assert(m.assign.point[2]==m.side and m.assign.point[5]==-130 and m.map.point[5]==-148)
             assert(m.current==nil)
         ''')
 

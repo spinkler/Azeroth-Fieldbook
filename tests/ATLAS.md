@@ -83,8 +83,8 @@ native visual/layout verification remains a live-client check.
 | `AtlasMap.lua` | Client map catalogue, owned tile/exploration textures, bounded grouped pins, selected-route lines, map picking |
 | `AtlasReferences.lua` | Read-only source adapters and existing Bestiary navigation |
 | `AtlasReports.lua` | Versioned payload construction, normalization, validation, literal serialization, complete preview, detached recipient staging |
-| `AtlasUI.lua` | Atlas-only use of shell labels/buttons/edit boxes, parchment panels, text entry and scrolling |
-| `AtlasBook.lua` | Registration, lazy page construction, map/index synchronization, layers, selectors and browsing lifetime |
+| `AtlasUI.lua` | Shared map and reader transitions, tab strip, catalogue titles, parchment panels, text entry and scrolling |
+| `AtlasBook.lua` | Registration, lazy page construction, map/index synchronization, discovery tabs, layers, selectors and browsing lifetime |
 | `AtlasEditors.lua` | Places/entrances, routes/waypoints, expeditions and connection pickers |
 | `AtlasReportUI.lua` | Persistent report selections, private-note opt-ins, expedition excerpts and preview |
 | `AzerothFieldbook.toc` | Load Atlas modules; register `AzerothFieldbookAtlasDB`; version 0.12.1 |
@@ -253,12 +253,41 @@ Existing tab/gathering tests now register the real Atlas and still verify the
 other pages' state, native tabs, tracking while hidden, entry actions, unchanged
 wishlist copy, shell dimensions and supported scale/screen-fit behavior.
 
+## Discovery tabs and map layout
+
+The Atlas starts with the full map centred at x=632 with its top at y=−185.
+The zone selector and **Sub-zones** dropdown share the row at y=−143.
+The dropdown stays open while changing survey layers or label size. Clicking
+outside it, opening Map Layers or leaving the page closes it.
+
+The tabbed panel occupies 580 × 129 units at (342, −572). The 555-wide
+scroll area is 96 units high, 226 with a compact map and 483 with the reader
+expanded. Both map sizes keep the same top edge and selector row. Closing
+the expanded reader restores the previous map size. Starting position or
+waypoint placement reveals the map even when the reader was expanded.
+
+While the survey worker prepares the new layout, the previous overlay scales
+with the map. Hover and point selection use the live canvas dimensions.
+
+The Field notes tab shows recorded or reported provenance, exploration status,
+location, dates and personal notes. Access & interior includes traversal evidence,
+counts, map IDs and classification. Choose Edit stops in Route stops to open the
+itinerary editor. Connections and Linked notes retain the existing link pickers.
+Automatic entrances support only the first two tabs. A new selection opens
+Field notes and clears the previous discovery’s tab offsets.
+
 ## Remaining live Forever checklist — all unperformed
 
 - [ ] Compare fonts, gold headings, borders, note insets, buttons, checkboxes,
   hover/selection, scrollbars and empty states with Bestiary/Herbs & Minerals.
 - [ ] Check 50/75/100/125/150% preferences at 1920×1080, 1280×720 and 1024×768;
   readable controls/long names, tab access, keyboard focus and auxiliary placement.
+- [ ] Reverse both arrows during transitions. Check zoom, pan, layer menus,
+  survey points, weather and the level chart at both map sizes. Verify reader
+  scroll positions, disabled tabs, long index titles and all three tab actions.
+- [ ] Open **Sub-zones** at each map size and with the reader expanded.
+  Click the checkbox labels and drag **Label size**. Check that the menu
+  stays above the map or reader and closes when switching to Annals.
 - [ ] Verify all eight native icons, map art and explored overlay availability;
   letterboxing, scale-correct coordinates and click-to-place at edges/centre.
 - [ ] Verify the player arrow's position/facing while moving, same-map visibility,
@@ -328,22 +357,27 @@ while the Atlas is closed and check wrapping alongside Observed levels.
 
 ## Observed levels
 
-Hover over the separate level label to see the distribution for the selected
-map. The range and chart both count distinct levels from `levelsByZone[zone]`
+The large map shows the chart when you hover over Observed levels. The
+minimised map shows it directly in the right panel. The range and chart
+both count distinct levels from `levelsByZone[zone]`
 for personal non-critter entries with the selected zone in their locations.
 Ignore global level ranges, independent discovery credit and shared reports.
 Missing observations stay empty. A new qualified pair refreshes the open Atlas.
-Ties show the first name in lexical order and a count of the others. The chart
-reuses up to 60 bars, grouping wider spans.
+Ties show the first name in lexical order and a count of the others. Both
+charts reuse their bars. The hover chart fits up to 60 bars and the right
+panel fits up to 33. Wider ranges group consecutive levels.
 
-Check a single-level zone, a wide range, and an empty map in game. Move between
-weather and levels with long weather history and enlarged text. The header
-passes clicks to the map. Move from the level label onto the graph and back.
+Check a single-level zone, a wide range, and an empty map in game. On the
+large map the header passes clicks to the map. Move from the level label
+onto the graph and back. Minimise the map and check that the chart, both
+creature names and the weather appear in the right panel. Check enlarged
+text and a long weather history. Extra content should scroll inside the panel.
 Hover a bar and check its highlight and alphabetical list. Grouped bars show
 the exact level for each entry. Move down to the list and scroll to the last
 name. Switch bars and confirm the new list starts at the top. Check the click
 hint appears and clears on gold names in the list and both extreme rows.
-Leave the chart to dismiss it. In a zone away from the player, click names
+Leave the panel to dismiss the list. The chart should remain visible beside
+the minimised map. In a zone away from the player, click names
 in all three places and check that the Bestiary opens the matching ID with
 Locations showing the Atlas map. Repeat with a creature that has no coordinates
 in that zone.
@@ -828,8 +862,8 @@ blocked function/stack before attributing its cause to this path.
 
 ## Shared map brightness and Legacy Fill layout
 
-Legacy Fill uses a 20-unit checkbox in the Sub-zones header where Brightness
-previously sat. Map Layers keeps its own unobstructed button. Fieldbook maps
+Legacy Fill is in **Options → Journals → Traveller's Atlas**.
+Map Layers keeps its own button in the top-left of the map. Fieldbook maps
 have a compact terrain brightness slider below the player coordinates. Bestiary
 Locations places the slider at the left of the footer in both map sizes. The per-character
 `AzerothFieldbookDB.mapBrightness` preference applies across journals and storage
@@ -838,8 +872,8 @@ Bestiary/gathering legacy settings and finally 80%. Existing legacy settings are
 retained. Changing brightness updates already-created maps and their sliders,
 including hidden pages, without rebuilding geometry or dimming markers or labels.
 
-Native check pending: reload, verify the Legacy Fill label does not overlap Map
-Layers or Sub-zones, drag brightness on Atlas, visit the other journal maps and
-both Locations windows, and confirm the same percentage and terrain brightness.
+After a live reload, verify Legacy Fill in Options and drag brightness on Atlas.
+Visit the other journal maps and both Locations windows to confirm the same
+percentage and terrain brightness.
 Keep two maps open and confirm immediate synchronization; reload to check the
 saved value. Pan/zoom the map and confirm the slider stays below coordinates.

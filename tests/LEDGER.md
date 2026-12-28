@@ -130,7 +130,8 @@ dates. Close/reopen invalidates queued visit scans. Updates coalesce at 150 ms,
 with two bounded load retries and at most one metadata-triggered rescan per
 visit. Unsupported metadata cannot create a recurring inventory poll.
 
-Observed Training uses the Known Goods heading/icon layout. Its top sort arrow
+Goods and Training start with inspection details or the first offering,
+without repeating the tab title. The Training sort arrow
 chooses required level (ascending, unknown last) or name (A–Z), remembered in
 `state.trainingSort`. The chosen order spans personal and reported lessons;
 personally observed lessons supersede reports with the same name, rank and
@@ -185,25 +186,37 @@ AND. Location menus contain only recorded zones/subzones. Name and last personal
 encounter sorting are available; reported-only contacts have no invented
 personal encounter date. Empty knowledge and no-search-match states differ.
 
-Six rows are reused. Search indices are cached per contact and invalidated for
-the changed contact. The visible UI coalesces updates at 100 ms; it is never
-opened or focused by tracking. Background changes preserve the current list
-anchor. Notes/reports/identity panels occupy the left column; inventories scroll
-in toggleable tall left reading panels, with yellow selected borders matching
-the Bestiary filters. The bottom panel remains dedicated to notes. Draft notes
-survive section switching; saved notes and directory/detail/filter state survive
-reload. As with the existing renderer, pan/zoom persists in its instance during
-section switching and resets across a full reload or changed map.
+Ten pooled rows cover the directory viewport. A scroll redraws the directory
+without rendering the selected inventory or moving the map. Search indices
+are cached per contact. Tracking coalesces visible updates at 100 ms and keeps
+the current list anchor. Editing, sharing, identity linking and confirmation
+still use the left pane. Draft notes survive section switching.
 
-The already exposed `CreateAtlasMap` factory is reused unchanged, with no Atlas
-journal or live Atlas frame dependency. The literal AtlasBook anchor is copied
-exactly: `TOP` to main content `TOPLEFT`, **632, -205**. Its renderer owns the
-same **578 × 0.99 = 572.22** by **302 × 1.25 × 0.99 = 373.725** fit rectangle,
-native aspect-ratio fit/cropping, border, overlays, pan/zoom and player arrow.
-Each factory call owns separate tile/pin/cache state and inherits root scale
-once. Ledger map clicks select stored sightings; no cross-page navigation or
-state mutation is introduced. Geometry/widget assertions are not a claim of
-native rendering at every scale.
+The right reader shares the Treasure Journal tab control and parchment.
+Goods and Training require personal or reported offerings. A contact opens on
+Goods if stocked, then Training if lessons exist, otherwise Notes. A matching
+directory offering selects its own tab. Each list has an independent search
+and scroll offset for the current contact. The directory query still limits
+reports. Notes keeps private and reported text, specialities, travelling flags
+and identity warnings. The header lists the service roles once.
+
+Cash flow stays available without a contact and reads the character store.
+Its search, direction, page anchor and scroll offset are separate from the
+catalogue. Newer and older controls page through 25 pooled transaction rows.
+The usage estimate and totals cover the entire history even while filtering.
+
+`AtlasUI.InstallMapReader` gives the Ledger and Treasure the same geometry.
+The Ledger owns its own `CreateAtlasMap` instance. The compact map at
+**528, -148** uses 65% of the Atlas fit. The maximised map at **632, -185**
+uses **572.22 × 373.725**. Both retain the same zoom and relative pan through
+resizing. The reader spans x 342–922 and ends at y 701. Its top moves from
+408 to 590 as the map grows, or to 148 when the reader expands over the map.
+Location and icon menus sit beside the first and last sighting dates above
+the maximised map.
+The transition may reverse without losing the selected sighting. A section
+change stops both animations and settles their requested end states.
+Geometry tests cover layout and frame state. Native rendering still needs
+the in-game checks below.
 
 The latest personal sighting is selected by default; otherwise the latest
 reported one is labelled Reported. The location menu and pins select any stored
@@ -332,14 +345,14 @@ loads Ledger and still checks all seven tabs and auxiliary/window behaviour.
 
 ## In-game smoke checklist — pending
 
-1. **Layout and other pages:** Record the exact Forever build. Open an empty
-   Ledger: no seeded contacts/goods; original wishlist in Help; seven existing
-   tabs. Compare Atlas → Almanac → Ledger at 50/75/100/125/150% requested scale
-   and 1920×1080, 1280×720, 1024×768 window sizes (or equivalent available
-   resolutions). Native map top, fitted art, border and lower edge must align.
-   Long names/sublabels, scrolling directory rows, buttons and tooltips must fit.
-   Check circular 2D portraits, fixed favourite checkbox alignment, flat hover
-   fills, goods/training overlay toggles and contact removal/re-discovery.
+1. **Layout and other pages.** Open the Ledger with an empty directory. Check
+   that Cash flow is usable and Goods and Training are grey. Compare Ledger
+   and Treasure at 50/75/100/125/150% requested scale and 1920×1080, 1280×720
+   and 1024×768 window sizes where available. Maximise each map and reader,
+   reverse each animation and change sections midway. Compare borders and
+   check that long names, dates, tabs, tooltips, portraits and controls fit.
+   Check row highlights and dividers, independent directory and tab searches,
+   cash flow paging and filtering, and contact removal and rediscovery.
 2. **Native sublabel and discovery:** Open a merchant/repairer with a displayed
    title such as Bowyer in the current locale. Verify its actual sublabel in
    both list and header, combined service roles and approximate location. Target
@@ -364,10 +377,10 @@ loads Ledger and still checks all seven tabs and auxiliary/window behaviour.
    confirm the same contact gains observed lessons. Inspect ordinary and pet/profession trainers
    where available; verify native rank, required level, category, costs and
    requirements. Change trainer filters without curriculum completeness claims.
-   In Observed Training, check the top sort arrow's Level and Name choices,
+   In Training, check the top sort arrow's Level and Name choices,
    ordering across ranks and unknown levels, remembered selection after reload,
    40-pixel icons, availability colours, pet cost units and long heading hover
-   scrolling at each text size. Toggle Known Goods and Training to check reused
+   scrolling at each text size. Switch between Goods and Training to check reused
    rows and icons; report-only lessons must keep their source labels.
    Check banker, stable, auctioneer, taxi and inn bind-confirmation events.
    Learn a new flight path: its Transport contact and discovery announcement
@@ -382,16 +395,16 @@ loads Ledger and still checks all seven tabs and auxiliary/window behaviour.
    verify match explanation/focus, favourites, sorting, counts and reset.
    Search `repair`, tick Current Zone and cross a zone boundary; verify the list
    follows the new zone. Check fixed-zone choices and Clear disable the checkbox.
-   Confirm Link identity sits below Search and above the contact list.
+   Confirm Link identity sits in the contact header.
 7. **Maps:** Test valid points, multiple sightings/maps/floors, zone-only entries,
    unavailable artwork and reported-only markers. Tooltip source, approximate
    label and observation/receipt times must agree with the selected sighting.
    Pan/zoom Ledger, switch to Atlas/Almanac and back: other map state is unchanged.
    Scrolling a long inventory or editing long notes must not move the map.
    With no selected contact or no recorded map, verify the current local map is
-   darkened behind the empty-state message, with the same fitted dimensions,
-   border and position as Atlas, Almanac and Treasure. Select a mapped contact
-   again and verify the shading and empty-state message disappear.
+   darkened behind the empty-state message and matching Treasure at both
+   sizes. Select a mapped contact again and verify the shading and empty-state
+   message disappear.
    Check all three icon styles and four world pin sizes, including a crowded
    city at different zoom levels. Left-click a numbered pin through a full cycle.
    Confirm the current icon, source tint, coordinates and tooltip agree.

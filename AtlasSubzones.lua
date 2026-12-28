@@ -1782,7 +1782,7 @@ function S.InstallMap(map,journal,cursorPoint)
                 if (p.excluded~=true or points) and (points or (not self.subzoneStrictPoints and not model.covered[i] and not cells[cell])) then
                     cells[cell]=true;n=n+1
                     local t=dots[n] or target.frame:CreateTexture(nil,"ARTWORK",nil,-6);dots[n]=t
-                    t:ClearAllPoints();t:SetPoint("CENTER",self.canvas,"TOPLEFT",p.x/10000*width,-p.y/10000*height)
+                    t:ClearAllPoints();t:SetPoint("CENTER",target.frame,"TOPLEFT",p.x/10000*width,-p.y/10000*height)
                     t:SetSize(3/self.zoom,3/self.zoom);t:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\GatheringDot.png")
                     if p.excluded then t:SetVertexColor(0.55,0.55,0.55,0.85)
                     else t:SetVertexColor(1,0.94,0.72,0.85) end
@@ -1827,7 +1827,7 @@ function S.InstallMap(map,journal,cursorPoint)
                 end
                 if best then
                     placed[#placed+1]=best
-                    label:ClearAllPoints();label:SetPoint("CENTER",self.canvas,"TOPLEFT",best.x,-best.y)
+                    label:ClearAllPoints();label:SetPoint("CENTER",target.frame,"TOPLEFT",best.x,-best.y)
                     label:SetWidth(best.width);label:SetHeight(best.height);label:SetWordWrap(true);label:SetNonSpaceWrap(false)
                     label:SetText(bestText);label:SetTextColor(a.colour[1],a.colour[2],a.colour[3])
                     label:SetShadowColor(0,0,0,1);label:SetShadowOffset(1,-1);label:Show()
@@ -1871,7 +1871,13 @@ function S.InstallMap(map,journal,cursorPoint)
         end
         local w,h=self:GetWidth(),self:GetHeight()
         local revision=survey:DisplayRevision(id)
-        if cacheID~=id then front.frame:Hide();self.subzoneModel=nil end
+        if cacheID~=id then front.frame:Hide();self.subzoneModel=nil
+        elseif width and not self.subzoneWorldLayers then
+            -- The Atlas resizes uniformly. Keep the published overlay on the
+            -- terrain while the worker fits dots and labels to the new canvas.
+            local scale=w/width
+            if front.frame:GetScale()~=scale then front.frame:SetScale(scale) end
+        end
         if failed and failed.id==id and failed.revision>=revision and failed.method==method then return end
         local pending=self.subzonePending
         if pending and not pending.thread then self.subzonePending=nil;pending=nil end
@@ -1913,7 +1919,8 @@ function S.InstallMap(map,journal,cursorPoint)
                 return
             end
             if self.subzoneMapID~=id or A.Read(self.IsVisible,self)==false then return end
-            front.frame:Hide();front,back=back,front;front.frame:Show();expose()
+            front.frame:Hide();front.frame:SetScale(1)
+            front,back=back,front;front.frame:Show();expose()
             if result~=model then survey:RememberColours(id,result) end
             model=result;self.subzoneModel=model;self.subzoneError=nil;failed=nil
             cacheID,cacheRevision,width,height=id,revisionAtStart,w,h
@@ -1926,13 +1933,20 @@ function S.InstallMap(map,journal,cursorPoint)
         self.subzonePending=job
     end
     local hoverX,hoverY,hoverModel
-    function map:NearestSubzoneSample()
-        if not self.subzoneModel or self.placing or not width or not height then return end
+    local function surveyCursor(self)
+        if not model or self.subzoneModel~=model then return end
+        -- During a refit the cached texture dimensions can lag behind the map.
         local x,y=cursorPoint();if not x then return end
-        x,y=(x+self.panX)/(width*self.zoom)*10000,(y+self.panY)/(height*self.zoom)*10000
+        local w,h=self:GetWidth()*self.zoom,self:GetHeight()*self.zoom
+        if w<=0 or h<=0 then return end
+        return (x+self.panX)/w*10000,(y+self.panY)/h*10000,w,h
+    end
+    function map:NearestSubzoneSample()
+        if self.placing then return end
+        local x,y,w,h=surveyCursor(self);if not x then return end
         local nearest,distance
-        for _,p in ipairs(self.subzoneModel.rows) do
-            local d=((x-p.x)/10000*width*self.zoom)^2+((y-p.y)/10000*height*self.zoom)^2
+        for _,p in ipairs(model.rows) do
+            local d=((x-p.x)/10000*w)^2+((y-p.y)/10000*h)^2
             if d<=12^2 and (not distance or d<distance) then nearest,distance=p,d end
         end
         return nearest
@@ -1958,8 +1972,7 @@ function S.InstallMap(map,journal,cursorPoint)
     function map:SubzoneHover()
         if self.regionHoverName and not self:NearestSubzoneSample() then return end
         if not self.subzoneHover or not self.subzoneModel or self.placing or not GameTooltip then return end
-        local x,y=cursorPoint();if not x then return end
-        x,y=(x+self.panX)/(width*self.zoom)*10000,(y+self.panY)/(height*self.zoom)*10000
+        local x,y=surveyCursor(self);if not x then return end
         if x==hoverX and y==hoverY and hoverModel==model and GameTooltip:IsOwned(self) and GameTooltip:IsShown() then return end
         hoverX,hoverY,hoverModel=x,y,model
         local a=model:At(x,y);local nearest=self:NearestSubzoneSample()

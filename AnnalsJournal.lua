@@ -55,6 +55,10 @@ function A.Location()
     elseif A.Int(mapID,1,2147483647) then p.mapID=mapID end
     return p
 end
+-- Liminal Passage and its reagent-consuming teleport share the scroll's
+-- presentation, even when the item is no longer in the player's bags.
+local liminalPassage={itemID=213548,name='Scroll of Liminal Passage',icon=4549171}
+A.teleportItems={[434752]=liminalPassage,[436751]=liminalPassage}
 local kinds={accepted=true,removed=true,completed=true,discovery=true,flight=true,death=true,levelup=true,hearth=true,teleport=true,crossing=true,battleground=true,instance=true,login=true,logout=true,gap=true}
 local function validItem(v)
     return type(v)=='table' and (A.Int(v.itemID,1,2147483647) or A.Int(v.currencyID,1,2147483647) or A.Int(v.spellID,1,2147483647)) and A.Int(v.quantity,0,2147483647)

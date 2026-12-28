@@ -109,7 +109,9 @@ function L.InstallEditors(c)
     function c:Translation()
         local e=j:Get(state.selected);if not e then return end
         local reading=state.reading[e.id];local selected
-        for _,row in ipairs(self:Sources(e)) do if reading and row.id==reading.source then selected=row;break end end
+        if reading and reading.tab~="locations" and reading.tab~="related" then
+            for _,row in ipairs(self:Sources(e)) do if row.id==reading.source then selected=row;break end end
+        end
         local source=selected and selected.page
         if not source or source.nature~='source' or source.private or not L.Text(L.Plain(source.raw or ''),L.MAX_PAGE_BYTES) then
             self:Message('Choose a nonempty source page or source passage in the reader, then Add translation.');return
@@ -190,7 +192,7 @@ function L.InstallEditors(c)
                 p:Fill(L.CurrentLocation("observation"));p.message:SetText("This is the player's observation position. Choose Landmark position only after deliberately placing it.")
             end)
             p.clear=U.Button(p,"Leave coordinates unknown",446,-330,385,function() p.x:SetText("");p.y:SetText("") end)
-            U.Label(p,"Read here means where a text was opened. Found here requires an established acquisition location. Places merely mentioned remain text without invented coordinates. To place a landmark deliberately, close this form, use Location view and Place on map.",24,-389,800,"GameFontHighlight")
+            U.Label(p,"Read here means where a text was opened. Found here requires an established acquisition location. Places merely mentioned remain text without invented coordinates. To place a landmark deliberately, close this form and choose Place landmark on map.",24,-389,800,"GameFontHighlight")
             p.inputs={p.zone,p.subzone,p.mapID,p.x,p.y,p.label};p.drafts={}
             function p:Fields()
                 return {meaning=self.meaningID,zone=self.zone:GetText(),subzone=self.subzone:GetText(),mapID=self.mapID:GetText(),
