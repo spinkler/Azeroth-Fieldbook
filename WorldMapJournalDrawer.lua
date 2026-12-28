@@ -76,6 +76,7 @@ function ns.CreateWorldMapJournalDrawer(map,journal,shortcutInset,openEntry)
     local zoneLabel=ui.Label(panel,"",13,-27,180,"GameFontHighlightSmall")
     zoneLabel:SetWordWrap(false);zoneLabel:SetTextColor(1,0.92,0.75)
     local search=ui.Search(panel,18,-46,WIDTH-60,100)
+    function view:ClearSearchFocus() search:ClearFocus() end
     local function ink(label)
         label:SetTextColor(0.95,0.95,0.9)
         label:SetShadowColor(0,0,0,1);label:SetShadowOffset(1,-1)

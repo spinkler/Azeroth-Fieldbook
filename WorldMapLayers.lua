@@ -14,6 +14,20 @@ worker:SetScript("OnUpdate",function(self)
         if layers[name]==layer and layer.refresh then layer.refresh() end
     end
 end)
+local function addCheck(parent,name,layer,label,selected,set)
+    local check=parent:CreateCheckbox(label,selected,function()
+        if layers[name]~=layer or (layer.enabled and not layer.enabled()) then return end
+        set(not selected())
+        if layer.refresh then updates[name]=layer;worker:Show() end
+        -- Native checkboxes already default to Refresh. Return no
+        -- addon-supplied response into the forbidden menu delegate.
+    end)
+    -- These preferences must stay out of Blizzard's selection-text traversal,
+    -- including the individual checkboxes in a layer's submenu.
+    if check and check.SetSelectionIgnored then check:SetSelectionIgnored() end
+    if check and check.SetEnabled then check:SetEnabled(not layer.enabled or layer.enabled()) end
+    return check
+end
 local function attach()
     if registered or not Menu or type(Menu.ModifyMenu)~="function" then return end
     Menu.ModifyMenu("MENU_WORLD_MAP_TRACKING",function(_,root)
@@ -22,24 +36,17 @@ local function attach()
             local layer=layers[name]
             if layer and (not layer.visible or layer.visible()) then
                 if not heading then root:CreateDivider();root:CreateTitle("Azeroth Fieldbook");heading=true end
-                local check=root:CreateCheckbox(name,layer.selected,function()
-                    if layers[name]~=layer or (layer.enabled and not layer.enabled()) then return end
-                    layer.set(not layer.selected())
-                    if layer.refresh then updates[name]=layer;worker:Show() end
-                    -- Native checkboxes already default to Refresh. Return no
-                    -- addon-supplied response into the forbidden menu delegate.
-                end)
-                -- These are addon display preferences, not selections belonging
-                -- to Blizzard's filter button or its selection-text traversal.
-                if check and check.SetSelectionIgnored then check:SetSelectionIgnored() end
-                if check and check.SetEnabled then check:SetEnabled(not layer.enabled or layer.enabled()) end
+                local check=addCheck(root,name,layer,name,layer.selected,layer.set)
+                if layer.children and check and check.CreateCheckbox then
+                    layer.children(function(label,selected,set) addCheck(check,name,layer,label,selected,set) end)
+                end
             end
         end
     end)
     registered=true;loader:UnregisterEvent("ADDON_LOADED")
 end
-function ns.RegisterWorldMapLayer(name,selected,set,enabled,refresh,visible)
-    layers[name]={selected=selected,set=set,enabled=enabled,refresh=refresh,visible=visible}
+function ns.RegisterWorldMapLayer(name,selected,set,enabled,refresh,visible,children)
+    layers[name]={selected=selected,set=set,enabled=enabled,refresh=refresh,visible=visible,children=children}
     attach()
 end
 loader:RegisterEvent("ADDON_LOADED");loader:SetScript("OnEvent",attach)

@@ -16,8 +16,8 @@ MENU = r'''
     function root:CreateDivider() end
     function root:CreateTitle(title) assert(title=='Azeroth Fieldbook') end
     function root:CreateCheckbox(label,selected,toggle)
-        order[#order+1]=label
-        local entry={selected=selected}
+        if self==root then order[#order+1]=label end
+        local entry={selected=selected,children={},CreateCheckbox=root.CreateCheckbox}
         function entry.toggle()
             inMenuCallback=true
             local result=toggle()
@@ -26,7 +26,8 @@ MENU = r'''
         end
         function entry:SetEnabled(on) self.enabled=on end
         function entry:SetSelectionIgnored() self.selectionIgnored=true end
-        entries[label]=entry;return entry
+        local items=self==root and entries or self.children
+        items[label]=entry;return entry
     end
     function nextFrame()
         local work={}
@@ -227,7 +228,11 @@ class WorldMapLayerTests(unittest.TestCase):
             function WorldMapFrame:GetCanvas() return canvas end
             function WorldMapFrame:GetMapID() return id end
             function WorldMapFrame:GetCanvasScale() return scale end
-            function WorldMapFrame:GetPinFrameLevelsManager() return {GetValidFrameLevel=function() return 2023 end} end
+            local levels={PIN_FRAME_LEVEL_FOG_OF_WAR=2006,PIN_FRAME_LEVEL_MAP_HIGHLIGHT=2009,
+                PIN_FRAME_LEVEL_AREA_POI=2023,PIN_FRAME_LEVEL_QUEST_OFFER=2228}
+            function WorldMapFrame:GetPinFrameLevelsManager()
+                return {GetValidFrameLevel=function(_,kind) return levels[kind] end}
+            end
             local pins=ns.CreateLedgerWorldPins(j)
             local refresh=pins.Refresh
             function pins:Refresh() assert(not inMenuCallback);return refresh(self) end
@@ -235,7 +240,12 @@ class WorldMapLayerTests(unittest.TestCase):
             entries.Merchants.toggle()
             assert(#pins.pins==0,'No merchant frames created while handling the click');nextFrame()
             assert(entries.Merchants.selected() and #pins.pins==1)
-            local pin=pins.pins[1];assert(pin.row.entry==merchant and pin:IsShown() and pin:GetFrameLevel()==2023)
+            local pin=pins.pins[1];assert(pin.row.entry==merchant and pin:IsShown())
+            local questieObjective=2020
+            assert(pin:GetFrameLevel()>levels.PIN_FRAME_LEVEL_FOG_OF_WAR)
+            assert(pin:GetFrameLevel()<questieObjective and pin:GetFrameLevel()<levels.PIN_FRAME_LEVEL_QUEST_OFFER)
+            levels.PIN_FRAME_LEVEL_MAP_HIGHLIGHT=2089
+            pins:Refresh();assert(pin:GetFrameLevel()==2089,'Follow shifted map layers without a hardcoded level')
             pin.scripts.OnEnter(pin);assert(GameTooltip:IsOwned(pin))
             local count=#objects;scale=2;pins:Refresh()
             assert(#objects==count and pin:GetScale()==0.5 and #merchant.sightings==original)
@@ -247,6 +257,110 @@ class WorldMapLayerTests(unittest.TestCase):
             entries.Merchants.toggle();nextFrame();assert(not pin:IsShown())
             assert(ns.CreateLedgerJournal(saved).state.showMerchantsOnWorldMap==false)
             j.readOnly=true;entries.Merchants.toggle();assert(not entries.Merchants.selected())
+        ''')
+
+    def test_merchants_nested_types_keep_the_master_compact_and_remember_the_subset(self):
+        lua=new_ledger()
+        lua.execute(MENU)
+        lua.execute(r'''
+            WorldMapFrame=CreateFrame('Frame');WorldMapFrame:Show()
+            local canvas=CreateFrame('Frame',nil,WorldMapFrame);canvas:SetSize(1000,600)
+            function WorldMapFrame:GetCanvas() return canvas end
+            function WorldMapFrame:GetMapID() return 101 end
+            local people={}
+            for index,key in ipairs(L.roleOrder) do
+                local e=j:New(key);people[key]=e;e.roles[key]=true
+                if key=='repair' or key=='innkeeper' then e.roles.merchant=true end
+                j:Sighting(e,{zone='Town',mapID=101,x=1000*index,y=3000,precision='npc'},now)
+            end
+            people.innkeeper.mapIcon='bag'
+            local pins=ns.CreateLedgerWorldPins(j)
+            local refresh=pins.Refresh
+            function pins:Refresh() assert(not inMenuCallback);refresh(self) end
+            modifier(nil,root)
+            assert(table.concat(order,',')=='Merchants')
+            local master=entries.Merchants;local types=master.children
+            assert(L.Count(types)==9 and not master.selected())
+            for _,v in pairs(types) do assert(v.selectionIgnored and v.enabled and not v.selected()) end
+            local inn=types[L.IconLabel('innkeeper','Innkeepers')]
+            local teacher=types[L.IconLabel('trainer','Trainers')]
+            inn.toggle();assert(master.selected() and inn.selected() and not teacher.selected() and #pins.pins==0)
+            nextFrame();assert(pins.visibleCount==1 and pins.pins[1].row.entry==people.innkeeper)
+            assert(pins.pins[1].icon.texture:find('INV_Misc_Bag_07',1,true))
+            teacher.toggle();nextFrame();assert(pins.visibleCount==2 and not types['All types'].selected())
+            master.toggle();nextFrame();assert(pins.visibleCount==0 and not teacher.selected())
+            master.toggle();nextFrame();assert(pins.visibleCount==2 and teacher.selected())
+            local loaded=ns.CreateLedgerJournal(saved)
+            assert(loaded.state.worldMapServices.trainer and loaded.state.worldMapServices.innkeeper)
+            types['All types'].toggle();nextFrame();assert(pins.visibleCount==8 and types['All types'].selected())
+            inn.toggle();nextFrame();assert(pins.visibleCount==7,'Innkeepers cannot leak through General vendors')
+            master.toggle();teacher.toggle();nextFrame();assert(pins.visibleCount==1)
+            teacher.toggle();nextFrame();assert(not master.selected() and pins.visibleCount==0)
+            j.readOnly=true;inn.toggle();assert(not master.selected())
+            modifier(nil,root);assert(not entries.Merchants.children['All types'].enabled)
+            j.readOnly=false
+            ns.CreateLedgerWorldPins(loaded);teacher.toggle();assert(not master.selected(),'Old submenu is inert after rebinding')
+        ''')
+
+    def test_overlapping_contacts_cycle_keep_provenance_and_split_on_zoom(self):
+        lua=new_ledger()
+        lua.execute(r'''
+            WorldMapFrame=CreateFrame('Frame');WorldMapFrame:Show()
+            local canvas=CreateFrame('Frame',nil,WorldMapFrame);canvas:SetSize(1000,600)
+            function WorldMapFrame:GetCanvas() return canvas end
+            function WorldMapFrame:GetMapID() return 101 end
+            sublabel='Innkeeper';repair=false
+            local source=visit();local receiver=ns.CreateLedgerJournal({})
+            local inn=import(receiver,reportFor(source))
+            local vendor=receiver:New('General vendor');vendor.roles.merchant=true
+            receiver:Sighting(vendor,{mapID=101,x=2630,y=7500,zone='Town',subzone='',precision='npc'},now+1)
+            receiver.state.showMerchantsOnWorldMap=true
+            local create=CreateFrame
+            function CreateFrame(kind,...)
+                local f=create(kind,...)
+                if kind=='FontString' then
+                    function f:GetFont() return 'original',11,'' end
+                    function f:SetFont(path,size,flags) self.font=path;self.fontSize=size;self.flags=flags end
+                end
+                return f
+            end
+            local pins=ns.CreateLedgerWorldPins(receiver);local pin=pins.pins[1]
+            assert(pins.visibleCount==1 and pin.row.entry==inn and pin.count:GetText()=='2' and pin.count:IsShown())
+            assert(not pin.badge and pin.count.point[2]==pin and pin.count.point[3]=='BOTTOMRIGHT')
+            assert(pin.count.font=='original' and pin.count.fontSize==11 and pin.count.flags=='OUTLINE')
+            pin.scripts.OnEnter(pin)
+            assert(snapshot(GameTooltip.lines):find('Innkeeper (reported)',1,true))
+            assert(snapshot(GameTooltip.lines):find('Merchant (reported)',1,true) and pin.icon.vertexColor[1]==0.55)
+            local count=#objects
+            local anchors,place=0,pin.SetPoint
+            function pin:SetPoint(...) anchors=anchors+1;place(self,...) end
+            pin.scripts.OnClick(pin);pins:Refresh()
+            assert(GameTooltip:GetText()==vendor.name and pin.row.entry==vendor and pin.icon.vertexColor[1]==1)
+            assert(anchors==0,'A stationary map must not reposition every button each tick')
+            pin.scripts.OnClick(pin);assert(pin.row.entry==inn and #objects==count)
+            canvas:SetFrameLevel(80);pins:Refresh()
+            assert(pin:GetFrameLevel()==canvas:GetFrameLevel()+1 and pin.row.entry==inn)
+            for _,scale in ipairs({1.1,1.2,1.3}) do
+                canvas:SetScale(scale);pins.frame.scripts.OnUpdate(pins.frame,1/60)
+                assert(pin.count:IsShown() and math.abs(pin.count:GetEffectiveScale()-1)<0.00001)
+                assert(math.abs(pin:GetWidth()*pin:GetEffectiveScale()-14)<0.00001)
+            end
+            canvas:SetScale(2);pins.frame.scripts.OnUpdate(pins.frame,1/60)
+            assert(pins.visibleCount==2 and not pin.count:IsShown())
+            assert(pin:GetWidth()*pin:GetEffectiveScale()==14 and pin.row.entry==vendor)
+            receiver.state.worldPinSize=24;pins:Refresh()
+            assert(pins.visibleCount==1 and pin:GetWidth()*pin:GetEffectiveScale()==24)
+            assert(not pins.pins[2]:IsShown() and not pins.pins[2].row)
+            local same=receiver:New('Another vendor');same.roles.merchant=true
+            receiver:Sighting(same,{mapID=101,x=2630,y=7500,zone='Town',subzone='',precision='npc'},now-1)
+            receiver:Changed(same.id);pins:Refresh()
+            assert(pin.count:GetText()=='3')
+            canvas:SetScale(10);pins:Refresh();assert(pins.visibleCount==2 and pin.count:GetText()=='2')
+            assert(receiver:Annotate(same.id,'',nil,nil,nil,'book'));pins:Refresh()
+            assert(pin.row.entry==same and pin.icon.texture==L.mapIcons.book[3])
+            local old=canvas;canvas=CreateFrame('Frame',nil,WorldMapFrame)
+            canvas:SetSize(old:GetWidth(),old:GetHeight());canvas:SetScale(old:GetScale());canvas:SetFrameLevel(old:GetFrameLevel())
+            pins:Refresh();assert(pin:GetParent()==canvas and pin.row.entry==same)
         ''')
 
     def test_reported_merchants_remain_labelled_as_reported(self):

@@ -39,13 +39,14 @@ merchant was marked as travelling.
 | File | Responsibility |
 | --- | --- |
 | `LedgerJournal.lua` | Character schema, contact references/identity decisions, observations, bounded stores, cached search index and queries |
+| `LedgerIcons.lua` | Native icon choices, main service, trainer evidence, private icon picker and map display options |
 | `LedgerTracking.lua` | Guarded Forever API reads, frozen interaction visits, bounded refreshes, deferred item metadata and service events |
-| `LedgerMap.lua` | Selected-contact location adapter to an independent existing Atlas map renderer |
+| `LedgerMap.lua` | Selected-contact Atlas renderer, world map service filters, grouped pins and drawer selection |
 | `LedgerReports.lua` | Contact report selection, literal envelope, strict normalization, preview tickets, acceptance, deduplication and forwarding |
 | `LedgerBook.lua` | Existing section registration, directory, details, notes, explicit identity linking, report controls and initialization |
 | `tests/ledger_test_harness.py`, `tests/test_ledger.py` | Synthetic events, data and real widget-builder regressions |
 
-Necessary integration outside Ledger files: one initializer in
+Original integration outside Ledger files: one initializer in
 `AzerothFieldbook.lua`; five module loads, one SavedVariable and version metadata
 in the TOC; removal of only the merchant placeholder definition from
 `FieldbookSections.lua`; updated tab regression tests and documentation.
@@ -212,6 +213,31 @@ pin; unknown artwork retains the other contact details. Tooltips include NPC
 name/sublabel, zone, coordinates/precision, observer, observation time, reported
 status and receipt time. These are remembered sightings, never NPC promises.
 
+### Contact icons and world map filters
+
+The Ledger map, world map pins and drawer rows use the same native textures.
+`state.mapIconStyle` defaults to Services + trades and `state.worldPinSize`
+defaults to 14. Changing the size affects only the world map. An optional
+`contact.mapIcon` holds a known local key. Automatic clears that key. Identity
+linking keeps the destination's icon, falling back to the source's choice.
+Reports exclude icon preferences even when the sender includes notes.
+
+Each contact belongs to one main filter. In order of priority these are
+flight masters, innkeepers, bankers, auctioneers, stable masters, trainers,
+repairs and general vendors. Existing flight titles still work. For trainers
+the default style uses an English class or trade title or a matching skill
+requirement on at least two distinct lessons. A conflict between trades
+leaves the generic trainer icon. Reported lessons are considered only for
+a reported trainer. Goods, lesson categories and personal icon choices never
+establish a role or profession.
+
+The native Merchants checkbox keeps `state.showMerchantsOnWorldMap` and its
+submenu saves any subset in `state.worldMapServices`. An absent subset includes
+all types. The regular layer groups up to 512 contacts with positions on the
+viewed map, newest first, using a single preferred position per contact.
+Zooming or resizing recomputes the groups. The drawer temporarily shows
+distinct stops for a single contact independently of the layer and its subset.
+
 ## Reports and deferred framework facilities
 
 Reports are bounded `AFB-LEDGER` schema 1 contact envelopes with exact installed
@@ -366,6 +392,19 @@ loads Ledger and still checks all seven tabs and auxiliary/window behaviour.
    darkened behind the empty-state message, with the same fitted dimensions,
    border and position as Atlas, Almanac and Treasure. Select a mapped contact
    again and verify the shading and empty-state message disappear.
+   Check all three icon styles and four world pin sizes, including a crowded
+   city at different zoom levels. Left-click a numbered pin through a full cycle.
+   Confirm the current icon, source tint, coordinates and tooltip agree.
+   Right-click a single pin, a cycled contact and a drawer stop. Each should
+   open the contact named at the top of the tooltip. Check both settings of
+   Close map when opening a journal and repeat with the map shortcut hidden.
+   Check overlapping Questie and Blizzard quest markers remain visible and
+   receive clicks ahead of the contact pin. Check pins over unexplored terrain.
+   Toggle Merchants, choose just Innkeepers, switch the layer off and on and
+   select a hidden trainer in the drawer. Clear it to restore the subset.
+   Check the native menu fits at small UI scales and produces no blocked action.
+   Save an override, reload and check it on both maps and the drawer. Return
+   to Automatic and verify the contact still matches the original service.
 8. **Reports:** Prepare without notes; explicitly opt in; copy/paste on another
    same-version installation; preview and accept; try a version mismatch and
    malformed text. Forward an old report and verify original ages. Encounter

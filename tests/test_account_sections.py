@@ -252,12 +252,15 @@ class AccountSectionTests(unittest.TestCase):
                 return db,e.reference
             end
             local a,refA=record('oldSpawn');local b,refB=record('newSpawn')
+            local original=ns.CreateLedgerJournal(b)
+            assert(original:Annotate(original:Reference(refB).id,'',nil,nil,nil,'book'))
             local beforeA,beforeB=snapshot(a),snapshot(b)
             ns.CreateLedgerJournal(ns.SelectSectionStorage('ledger',a))
             scope(2)
             local db=ns.SelectSectionStorage('ledger',b)
             local book=ns.CreateLedgerJournal(db)
             assert(size(db.contacts)==1 and book:Reference(refA)==book:Reference(refB))
+            assert(book:Reference(refA).mapIcon=='book')
             assert(db.aliases.oldSpawn==db.aliases.newSpawn)
             assert(snapshot(a)==beforeA and snapshot(b)==beforeB)
         ''')

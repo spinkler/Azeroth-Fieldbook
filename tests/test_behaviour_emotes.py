@@ -82,6 +82,7 @@ class BehaviourEmoteTests(unittest.TestCase):
     def test_call_for_help_uses_flee_identity_and_recording_rules(self):
         for creature, action in (
             ('Gordunni Warlord', 'calls for help!'),
+            ('Mossflayer Scout', 'attempts to get help!'),
             ('Test creature', 'lets out a high pitched screech, calling for help!'),
             ("Un'Goro Gorilla", 'pounds his chest, calling for help!'),
             ('Test creature', 'stamps a hoof, CALLING for HELP.'),
@@ -118,6 +119,7 @@ class BehaviourEmoteTests(unittest.TestCase):
             '%s pounds his chest!',
             '%s hears a companion calling for help!',
             '%s warns the camp that the scout calls for help!',
+            '%s watches as a scout attempts to get help!',
             '%s stops calling for help!',
             '%s pounds his chest, calling for food!',
             '%s pounds his chest, calling for help! says a player',

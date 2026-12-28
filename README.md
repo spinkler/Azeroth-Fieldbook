@@ -1,4 +1,4 @@
-# Azeroth Fieldbook 0.58.0 (Pre-1.0)
+# Azeroth Fieldbook 0.59.0 (Pre-1.0)
 
 Bestiary Options includes a master AFB tooltip switch (on by default) and separate
 spell observation/ID chat feedback (off by default). Player debuffs and Loss of
@@ -167,6 +167,22 @@ offerings, quoted bundle prices, stock and training without buying anything.
 Search goods, recipes, lessons, NPC sublabels, places and access notes; use
 role, zone, provenance, favourite and recipe filters. Its independent map uses
 the exact Atlas viewport. All availability is explicitly historical.
+
+**Map icons** beside **NPC Locations** controls the Ledger map, world map
+and map drawer. **Services + trades** is the default. Coins mark general
+vendors, an anvil marks repairs and a hammer marks blacksmithing trainers.
+The Ledger uses a trainer’s title or repeated skill requirements from
+different lessons to identify the trade. Unclear cases keep a trainer icon.
+Choose **Services** to group trades under one trainer icon or **Classic coins**
+to keep coins for everyone except flight masters. The same menu offers
+14, 16, 20 and 24 px world map pins, starting at 14 px. On both maps,
+zooming separates nearby pins while the icons and outlined counts stay
+the same size.
+
+To give one contact a different icon, select them and choose **Edit → Map icon**.
+Pick a service, trade or item icon, then **Save**. Choose **Automatic** and
+save to follow the current style again. A custom icon stays private and
+leaves the contact’s roles, filters and shared reports unchanged.
 
 Ledger reports support selected-contact preparation, copy/paste, validation,
 preview and acceptance into separate reported facts. Notes are opt-in. Ledger
@@ -358,10 +374,20 @@ observed automatically.
   **Zones**, **Merchants** and **Nodes** checkboxes. Its sub-zone layers initially
   follow the Atlas selections; changing a main-map filter saves separate choices.
   Main-map Points off hides all survey dots. Nodes uses the existing world-map
-  herb/mineral setting without changing the minimap. Merchants shows one recorded
-  location per merchant on the selected map, preferring personal sightings over
-  reports; unlocated contacts are omitted. Merchant pins default off and tooltips
-  identify reported evidence. These filters never change automatic recording.
+  herb/mineral setting without changing the minimap.
+  **Merchants** starts off and remembers its previous setting. Its submenu
+  starts with **All types**, including contacts who offer services without
+  selling goods. Each contact appears under one main service. An innkeeper
+  who sells food appears under **Innkeepers**. Choose a single type while the
+  layer is off to show it alone. The main switch remembers your selection.
+  Each contact contributes one location on the current map, preferring personal
+  sightings over reports. Hover to see services, coordinates and sources.
+  Left-click a numbered pin to cycle through nearby contacts or zoom in to
+  separate them. **Right-click a pin** to open the contact named at the top of
+  the tooltip in the Merchant’s Ledger. This also works on stops shown by the
+  drawer and follows **Close map when opening a journal**. Quest markers
+  take priority where they overlap contact pins.
+  These filters never change automatic recording.
   A gold tutorial callout points to Filters the first time the world map opens,
   once per account after this tutorial is introduced.
   The experimental default fill traces inward through supporting samples instead
@@ -762,8 +788,9 @@ or right-click to open that entry in the full journal.
 
 - **Bestiary** shows the same observation and kill overlays as **Locations**.
 - **Merchant’s Ledger** lists merchants, trainers and other services. Filter by
-  role, contact source, favourites, recipes or duplicates. Small icons mark
-  the selected contact’s recorded stops. Hover for coordinates and source.
+  role, contact source, favourites, recipes or duplicates. Selecting a contact
+  shows their distinct recorded stops even if their type is hidden under
+  **Merchants**. The pins match the row icon. Hover for coordinates and source.
 - **Gatherer's Compendium** lists herbs and minerals with at least one recorded
   position on the map you’re viewing. Each row shows the gathered item's icon,
   or the profession icon when the item is unknown. You can select several at once.
@@ -1104,6 +1131,10 @@ the behaviour. Unchecking removes the mark until fresh automatic evidence
 restores it. Previously observed behaviours retain their cyan **[A]** provenance
 when unchecked or rechecked. Backups and account merging preserve that history;
 recipients receive normal unverified Rumours, not automatic confirmation.
+
+The Bestiary records **Calls allies** when a creature calls for help or
+reinforcements. An emote such as “Mossflayer Scout attempts to get help!”
+counts even if no allies join the fight.
 
 The English **“becomes enraged!”** emote marks **Enrages** on the speaker's entry.
 With automatic ability recording enabled, observing an **Enrage** cast or buff

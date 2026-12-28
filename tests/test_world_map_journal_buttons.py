@@ -8,7 +8,7 @@ class WorldMapJournalButtonTests(unittest.TestCase):
     def setUp(self):
         self.lua = locations.LocationsWindowTests().client(book=True)
         for module in ('SectionVisibility.lua', 'AtlasJournal.lua', 'AtlasUI.lua', 'AtlasMap.lua',
-                       'LedgerJournal.lua', 'LedgerReports.lua', 'LedgerMap.lua', 'LedgerBook.lua',
+                       'LedgerJournal.lua', 'LedgerIcons.lua', 'LedgerReports.lua', 'LedgerMap.lua', 'LedgerBook.lua',
                        'GatheringJournal.lua', 'GatheringModels.lua', 'GatheringLocationsWindow.lua',
                        'GatheringMapPins.lua', 'GatheringBook.lua', 'WorldMapJournalDrawer.lua', 'WorldMapJournalButtons.lua'):
             self.lua.execute((locations.ROOT / module).read_text(encoding='utf-8'),
@@ -242,16 +242,112 @@ class WorldMapJournalButtonTests(unittest.TestCase):
             local pin=pins.pins[1];eq(pin.row.entry,a);assert(pin.icon.textureID:find('FlightMaster',1,true))
             eq(pin.icon.textureID,row(a.id).icon.textureID);eq(pin.point[4],250);eq(pin.point[5],-334)
             eq(pin:GetWidth(),14);eq(pin:GetHeight(),14)
-            canvas:SetScale(2);pins:Refresh();eq(pin:GetScale(),0.5);eq(pin.point[4],500)
+            canvas:SetScale(2);pins.frame.scripts.OnUpdate(pins.frame,1/60)
+            eq(pin:GetScale(),0.5);eq(pin.point[4],500)
             eq(pin:GetWidth()*pin:GetEffectiveScale(),14)
             pick(vendor.id);eq(pin.row.entry,vendor);assert(not pins.pins[2]:IsShown())
             assert(pin.icon.textureID:find('INV_Misc_Coin_01',1,true))
             pick(trainer.id);assert(not pin:IsShown() and visibleText('No positions on this map.'))
             pick(trainer.id);assert(not pin:IsShown() and not merchants.state.showMerchantsOnWorldMap)
-            merchants.state.showMerchantsOnWorldMap=true;pins:Refresh();eq(pin.row.entry,vendor)
+            merchants.state.showMerchantsOnWorldMap=true;pins:Refresh()
+            eq(pins.visibleCount,2);eq(pin.row.entry,a);eq(pins.pins[2].row.entry,vendor)
+            merchants.state.worldMapServices={merchant=true};merchants:Changed();pins:Refresh()
+            eq(pin.row.entry,vendor)
             pick(a.id);eq(pin.row.entry,a);assert(pins.pins[2]:IsVisible())
             pick(a.id);eq(pin.row.entry,vendor);assert(merchants.state.showMerchantsOnWorldMap)
             assert(not pins.pins[2]:IsShown())
+        ''')
+
+    def test_right_click_opens_the_displayed_member_of_a_numbered_contact_pin(self):
+        self.open_drawer('coin')
+        self.lua.execute('''
+            local supplier=contact('Albert','merchant',2,2500,5000)
+            local teacher=contact('Zara','trainer',2,2500,5000)
+            merchants.state.showMerchantsOnWorldMap=true
+            local pins=ledger.mapPins;pins:Refresh()
+            local pin=pins.pins[1]
+            eq(table.concat(pin.clicks,','),'LeftButtonUp,RightButtonUp')
+            assert(pins.visibleCount==1 and pin.row.entry==teacher)
+            pin.scripts.OnEnter(pin)
+            local hint='Right-click to open this contact in the Merchant’s Ledger.'
+            assert(table.concat(GameTooltip.lines):find('Left-click to cycle.',1,true))
+            eq(GameTooltip.line,hint)
+            pin.scripts.OnClick(pin,'RightButton')
+            assert(shell:IsSectionShown('merchants') and ledger.state.selected==teacher.id)
+            assert(map:IsShown() and drawer.open and not GameTooltip:IsOwned(pin))
+            assert(pin.row.entry==teacher and focusedWindow==shell:GetFrame())
+            ledger.main.search:SetText('Zara')
+            pin.scripts.OnEnter(pin);pin.scripts.OnClick(pin,'LeftButton')
+            eq(GameTooltip.line,hint)
+            assert(pin.row.entry==supplier and ledger.state.selected==teacher.id)
+            pin.scripts.OnClick(pin,'RightButton')
+            assert(ledger.state.selected==supplier.id and ledger.state.query=='' and pin.row.entry==supplier)
+        ''')
+
+    def test_right_click_opens_drawer_and_regular_pins_without_requiring_a_shortcut(self):
+        self.open_drawer('coin')
+        self.lua.execute('''
+            local vendor=contact('Albert','merchant',2,2500,5000)
+            local teacher=contact('Zara','trainer',2,4500,7000)
+            tick();pick(teacher.id)
+            local pins=ledger.mapPins;local pin=pins.pins[1]
+            assert(not merchants.state.showMerchantsOnWorldMap and pin.row.entry==teacher)
+            search:SetFocus()
+            pin.scripts.OnEnter(pin)
+            assert(not table.concat(GameTooltip.lines):find('Left-click',1,true))
+            assert(GameTooltip.line:find('Right-click to open',1,true))
+            pin.scripts.OnClick(pin,'RightButton')
+            assert(shell:IsSectionShown('merchants') and ledger.state.selected==teacher.id and map:IsShown() and not search.focus)
+            toggleDrawer(coin);j:SetWorldMapMerchantButton(false);assert(not coin:IsShown())
+            merchants.state.showMerchantsOnWorldMap=true;merchants.state.worldMapServices={merchant=true}
+            merchants:Changed();pins:Refresh();assert(pin.row.entry==vendor)
+            j:SetCloseMapOnJournalOpen(true)
+            pin.scripts.OnClick(pin,'RightButton')
+            assert(not map:IsShown() and ledger.state.selected==vendor.id)
+            showMap();shell:Hide()
+            ns.InitializationBlocked=true;pin.scripts.OnClick(pin,'RightButton');ns.InitializationBlocked=nil
+            assert(map:IsShown() and not shell:IsSectionShown('merchants'))
+            shell:SetSectionEnabled('merchants',false)
+            pin.scripts.OnEnter(pin);assert(not table.concat(GameTooltip.lines):find('Right-click',1,true))
+            pin.scripts.OnClick(pin,'RightButton')
+            assert(map:IsShown() and not shell:IsSectionShown('merchants'))
+            shell:SetSectionEnabled('merchants',true)
+            assert(merchants:Remove(vendor.id))
+            pin.scripts.OnClick(pin,'RightButton')
+            assert(map:IsShown() and not shell:IsSectionShown('merchants'))
+        ''')
+
+    def test_merchant_pin_follows_an_identity_link_before_the_map_refreshes(self):
+        self.open_drawer('coin')
+        self.lua.execute('''
+            local old=contact('Albert','merchant',2,2500,5000)
+            local current=merchants:New('Albert')
+            merchants.state.showMerchantsOnWorldMap=true
+            ledger.mapPins:Refresh();local pin=ledger.mapPins.pins[1]
+            assert(pin.row.entry==old and merchants:Link(old.id,current.id))
+            pin.scripts.OnClick(pin,'RightButton')
+            assert(shell:IsSectionShown('merchants') and ledger.state.selected==current.id)
+        ''')
+
+    def test_merchant_drawer_updates_map_icons_and_ignores_hidden_types_when_selected(self):
+        self.open_drawer('coin')
+        self.lua.execute('''
+            local teacher=contact('Teacher','trainer',2,4400,3200)
+            teacher.sublabel='Mining Trainer'
+            merchants.state.worldMapServices={merchant=true};merchants.state.showMerchantsOnWorldMap=true
+            merchants:Changed(teacher.id);tick();pick(teacher.id)
+            local pin=ledger.mapPins.pins[1]
+            local function check(icon)
+                tick();ledger.mapPins:Refresh()
+                assert(pin:IsVisible() and pin.icon.textureID:find(icon,1,true))
+                eq(pin.icon.textureID,row(teacher.id).icon.textureID)
+            end
+            check('Trade_Mining')
+            merchants.state.mapIconStyle='services';merchants:Changed();check('Profession')
+            assert(merchants:Annotate(teacher.id,'',nil,nil,nil,'reagents'));check('Reagents')
+            merchants.state.worldPinSize=24;merchants:Changed();check('Reagents')
+            eq(pin:GetWidth(),24);eq(row(teacher.id).icon:GetWidth(),16)
+            pick(teacher.id);assert(not pin:IsVisible() and merchants.state.showMerchantsOnWorldMap)
         ''')
 
     def test_gathering_icons_use_the_primary_item_before_looting_and_on_row_reuse(self):

@@ -629,15 +629,21 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
         p.back:SetText("Back")
         if not p.edit then
             p.edit,p.scroll=U.TextArea(p,9,-32,217,322,4000);p.inputs={p.edit}
-            function p:Matches(note,roles,travelling)
-                if note~=self.baselineNote then return false end
+            local function savedIcon(e) return L.mapIcons[e.mapIcon] and e.mapIcon or "auto" end
+            function p:Matches(note,roles,travelling,icon)
+                if note~=self.baselineNote or icon~=self.baselineIcon then return false end
                 if (travelling==true)~=(self.baselineTravelling==true) then return false end
                 for role in pairs(roles) do if not self.baselineRoles[role] then return false end end
                 for role in pairs(self.baselineRoles) do if not roles[role] then return false end end
                 return true
             end
+            function p:SetIcon(key)
+                self.iconKey=key
+                self.iconButton:SetText("Map icon: "..(key=="auto" and "Automatic" or L.IconLabel(key)))
+            end
             function p:Load(e)
                 self.contact=e.id;self.baselineEntry=e;self.baselineNote=e.note;self.baselineRoles={};self.roles={}
+                self.baselineIcon=savedIcon(e);self:SetIcon(self.baselineIcon)
                 self.baselineTravelling=e.travelling;self.travelling=e.travelling
                 self.travellingButton:SetText(self.travelling and "Travelling merchant: Yes" or "Travelling merchant: No")
                 for role in pairs(e.manualRoles) do self.baselineRoles[role]=true;self.roles[role]=true end
@@ -671,19 +677,33 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
                 GameTooltip:Show()
             end)
             p.travellingButton:SetScript("OnLeave",function() GameTooltip:Hide() end)
-            p.save=U.Button(p,"Save",4,-514,122,function()
+            p.iconButton=U.MenuButton(p,"",4,-516,250,function(button)
+                local entry=p.baselineEntry
+                c:Menu(button,function(_,root)
+                    L.ContactIconMenu(root,journal,entry,function() return p.iconKey end,function(key)
+                        if p.baselineEntry==entry then p:SetIcon(key) end
+                    end)
+                end)
+            end)
+            p.iconButton:SetScript("OnEnter",function(button)
+                GameTooltip:SetOwner(button,"ANCHOR_LEFT");GameTooltip:SetText("Contact map icon")
+                GameTooltip:AddLine("Choose an icon for this contact or use Automatic to follow the Ledger's map style. Save to apply. This private choice leaves service roles and reports unchanged.",1,1,1,true)
+                GameTooltip:Show()
+            end)
+            p.iconButton:SetScript("OnLeave",function() GameTooltip:Hide() end)
+            p.save=U.Button(p,"Save",4,-546,122,function()
                 local current=journal:Get(p.contact)
-                if current~=p.baselineEntry or not current or not p:Matches(current.note,current.manualRoles,current.travelling) then
+                if current~=p.baselineEntry or not current or not p:Matches(current.note,current.manualRoles,current.travelling,savedIcon(current)) then
                     c:Message("Saved notes changed. Your draft is retained; copy it before reloading saved notes.");return
                 end
-                local ok,err=journal:Annotate(p.contact,p.edit:GetText(),p.roles,p.speciality:GetText(),p.travelling==true)
+                local ok,err=journal:Annotate(p.contact,p.edit:GetText(),p.roles,p.speciality:GetText(),p.travelling==true,p.iconKey)
                 c:Message(ok and "Personal notes saved." or err);if ok then p:Load(current);c:ClosePanel() end
             end)
-            U.Button(p,"Reload saved notes",132,-514,122,function()
+            U.Button(p,"Reload saved notes",132,-546,122,function()
                 local current=journal:Get(p.contact);if current then p:Load(current) end
             end)
         end
-        if p.contact~=e.id or p:Matches(p.edit:GetText(),p.roles,p.travelling) and p.speciality:GetText()=="" then p:Load(e) end
+        if p.contact~=e.id or p:Matches(p.edit:GetText(),p.roles,p.travelling,p.iconKey) and p.speciality:GetText()=="" then p:Load(e) end
     end
     function c:Manual()
         local p=self:Panel("manual","Record a contact manually")
@@ -1243,6 +1263,7 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
         local locationCount=0
         for _,sighting in ipairs(sightings) do if L.Position(sighting) then locationCount=locationCount+1 end end
         m.sightings:SetText((locationCount==1 and "NPC Location" or "NPC Locations").." ("..locationCount..")");m.sightings:SetEnabled(locationCount>0)
+        m.mapOptions:SetText(L.StyleLabel(state))
         m.favourite:SetSaved(e and e.favourite,e~=nil);m.favourite:SetEnabled(e~=nil)
         for key,button in pairs(m.detailButtons) do button:SetEnabled(e~=nil) end
         local left=42
@@ -1396,6 +1417,16 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
                 end
             end)
         end)
+        m.mapOptions=U.MenuButton(m,"",606,-174,316,function(button)
+            c:Menu(button,function(_,root) L.MapOptionsMenu(root,journal) end)
+        end)
+        m.mapOptions:SetEnabled(not journal.readOnly)
+        m.mapOptions:SetScript("OnEnter",function(button)
+            GameTooltip:SetOwner(button,"ANCHOR_LEFT");GameTooltip:SetText("Map icons")
+            GameTooltip:AddLine("Choose the automatic icons for the Ledger, world map and drawer, or adjust world map pin size. Use Edit to choose an icon for one contact.",1,1,1,true)
+            GameTooltip:Show()
+        end)
+        m.mapOptions:SetScript("OnLeave",function() GameTooltip:Hide() end)
         m.link=U.Button(m,"Link identity",654,-89,268,function() c:Identity() end)
         m.link:SetScript("OnEnter",function(self)
             if not GameTooltip then return end
@@ -1459,7 +1490,9 @@ function ns.CreateLedgerBook(journal,tracking,shell,eventJournal)
         help=L.VISION.."\n\n|cffffd100Directory|r\nFind remembered merchants, trainers and services by name, goods, training, zone or notes. Use role, location and recipe filters to narrow the directory. Tick Current Zone to combine searches such as repair with sightings in your current zone; it follows zone changes. Choosing a fixed zone or Filters > Clear turns it off. Record contact adds a contact manually. Known Goods and Observed Training sit below Search, above the contact list; both always share the row equally and are greyed out when no offerings are recorded. Link identity sits in the contact header.\n\n"..
             "|cffffd100Observation|r\nOpen a merchant or trainer to record readable offerings without buying. Supported service interactions also record contacts; recognizable class-trainer titles can reveal a trainer before you open its services.\n\nGoods, prices and stock describe past inspections, not live availability. A partial or filtered view may miss offerings. Something absent from the latest inspection is not proof it is no longer sold.\n\n"..
             "|cffffd100Locations and identity|r\nThe Ledger groups sightings of the same NPC across a zone. Select a contact to see its recorded patrol stops on the map. Encountered near marks your position during an interaction. A distant sighting can record the area without a pin.\n\nFilters > Duplicates finds remaining entries with the same NPC ID and name, including contacts from different zones. Use Link identity if you recognize two records as the same contact.\n\n"..
-            "|cffffd100Access notes and details|r\nUse Edit for entrances, floors, personal notes or a manual role annotation. Known Goods and Observed Training open offering lists; click the same button again to return to the directory.\n\n"..
+            "|cffffd100Map icons|r\nUse Map icons beside NPC Locations to change the Services + trades style or world map pin size. To choose a private icon for one contact, use Edit > Map icon, then Save. Choose Automatic to follow the style again. Icons leave roles and shared reports unchanged.\n\n"..
+            "|cffffd100World map|r\nEnable Merchants under Filters > Azeroth Fieldbook. Open its submenu to choose service types. Left-click a numbered pin to cycle through nearby contacts. Right-click a pin to open the Ledger entry for the contact at the top of the tooltip. Select a contact in the map drawer to see all their recorded stops on this map.\n\n"..
+            "|cffffd100Access notes and details|r\nUse Edit for entrances, floors, personal notes or a manual role annotation. Known Goods and Observed Training open offering lists. Click the same button again to return to the directory.\n\n"..
             "|cffffd100Share|r\nSelect a contact and open Share. Choose what to include, then Prepare text for copying. When preparing your own observations, the current search limits included offerings. Notes start excluded. To import, use Preview pasted data, review it, then Accept reported facts. Received facts remain Reported with their original source and observation dates; receiving them is not a personal encounter. Reports use copy and paste and cost no Knowledge.\n\n"..
             "|cffffd100Your journal|r\nContacts, notes and browsing settings follow the global Account-wide tracking option. It starts on in Options; turn it off to use this character's separate journal after /reload. Existing character records import once; later changes in the two scopes stay separate.",
         onOpen=function(context)

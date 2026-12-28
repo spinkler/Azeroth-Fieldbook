@@ -73,7 +73,7 @@ The existing master `showTooltips` preference controls the line immediately.
 Its recognition metadata contains only readable game-object/item IDs and English
 source titles, referenced from the installed Spoken Readables owner index,
 plus the existing Draconic for Dummies object. Spoken is not a dependency.
-Of the 269 indexed items, 265 contain text. Faded Photograph (11108), Snapshot
+Of the 328 indexed items, 324 contain text. Faded Photograph (11108), Snapshot
 of Gammerita (9330), Of Love and Family (14679) and Crude Map (21037) have no
 written pages. Their IDs are excluded from the first tooltip in every locale.
 The corpus regression checks the complete page list for each item. A libram with

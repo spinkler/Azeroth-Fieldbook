@@ -26,16 +26,11 @@ local function innkeeperTitle(text)
     text=text:match("^%s*<(.-)>%s*$") or text
     return text=="Innkeeper" or (type(INNKEEPER)=="string" and text==INNKEEPER)
 end
-local classTrainerTitles={
-    ["Druid Trainer"]=true,["Hunter Trainer"]=true,["Mage Trainer"]=true,
-    ["Paladin Trainer"]=true,["Priest Trainer"]=true,["Rogue Trainer"]=true,
-    ["Shaman Trainer"]=true,["Warlock Trainer"]=true,["Warrior Trainer"]=true,
-}
 local function classTrainerTitle(text)
     text=plain(text)
     if not text then return false end
     text=text:match("^%s*<(.-)>%s*$") or text
-    return classTrainerTitles[text]==true
+    return L.classTrainerTitles[text]==true
 end
 local function titleRoles(text)
     local roles={}

@@ -3,7 +3,7 @@ from ui_test_harness import new_ui_client
 from atlas_test_harness import ENV
 
 LEDGER_MODULES = [
-    'LedgerJournal.lua', 'LedgerTracking.lua', 'LedgerReports.lua',
+    'LedgerJournal.lua', 'LedgerIcons.lua', 'LedgerTracking.lua', 'LedgerReports.lua',
     'LedgerMap.lua', 'LedgerBook.lua',
 ]
 

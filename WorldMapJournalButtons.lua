@@ -84,6 +84,14 @@ function ns.InitializeWorldMapJournalButtons(journal,shell,ledger,gathering)
             shell:GetFrame():Raise()
         end
     end
+    -- The optional shortcut and the contact layer have independent switches.
+    -- Pins follow the same close-map preference even with the shortcut hidden.
+    if ledger and ledger.mapPins then
+        ledger.mapPins.onOpenContact=function(id)
+            if drawer and drawer.open then drawer:ClearSearchFocus() end
+            openJournal("merchants",{contactID=id})
+        end
+    end
     local function openEntry(shortcut,id)
         -- A deleted or newly excluded entry can still have a row until the next refresh.
         if not enabled(shortcut) then return end

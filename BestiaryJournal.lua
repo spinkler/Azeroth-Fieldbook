@@ -110,6 +110,7 @@ local function monsterEmoteBehaviour(message, sender)
     if action == "attempts to run away in fear!" then return "Flees at low health" end
     action = action:lower()
     if action:match("^becomes%s+enraged[!.]*$") then return "Enrages" end
+    if action:match("^attempts%s+to%s+get%s+help[!.]*$") then return "Calls allies" end
 
     -- The call must be the speaker's own action, as in "pounds his chest, calling
     -- for help". A creature that "hears a cub calling for help" is only listening.

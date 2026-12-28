@@ -935,6 +935,8 @@ class LedgerTests(unittest.TestCase):
             assert(c.state.sighting==2 and m.location:GetText():find('approximate',1,true))
             c:Sighting(1)
             assert(c.state.sighting==1 and m.location:GetText():find('coordinates not recorded for this sighting',1,true))
+            m.map:ZoomBy(1)
+            assert(math.abs(m.map.pins[1].point[4]-sightings[2].x/10000*m.map:GetWidth()*m.map.zoom)<0.00001)
             c.state.sightingKey=nil;mapID=102;now=now+10;fire('UPDATE_MOUSEOVER_UNIT');flush()
             assert(c.state.sighting==1 and not L.Position(j:Locations(e)[1]))
             assert(m.location:GetText():find('coordinates not recorded for this sighting',1,true))
@@ -1273,6 +1275,73 @@ class LedgerTests(unittest.TestCase):
             for _,v in pairs(e.lessons) do if v.name=='Pet lesson' then assert(v.costUnit=='unknown') end end
         ''')
 
+    def test_map_icons_use_roles_and_evidence_without_guessing_from_goods_or_names(self):
+        self.lua.execute('''
+            local e=j:New('Mining Trainer');e.roles.merchant=true;e.sublabel='Mining Supplier'
+            e.goods.x={profession='Mining'};e.specialities.Mining=true
+            local function check(expected)
+                assert(L.ContactIcon(j,e):find(expected,1,true),L.ContactIcon(j,e))
+            end
+            check('INV_Misc_Coin_01')
+            for role,texture in pairs({repair='Repair',trainer='Profession',innkeeper='Innkeeper',
+                banker='Banker',auctioneer='Auctioneer',stable='StableMaster',transport='FlightMaster'}) do
+                e.roles[role]=true;j:Changed(e.id);check(texture);e.roles[role]=nil
+            end
+            e.sublabel='<Gryphon Master>';check('FlightMaster')
+            e.sublabel='<Mining Trainer>';check('INV_Misc_Coin_01')
+            e.roles.trainer=true;j:Changed(e.id);check('Trade_Mining')
+            e.sublabel='Junior Skinning Trainer';j:Changed(e.id);check('INV_Misc_Pelt_Wolf_01')
+            e.sublabel='<Mage Trainer>';j:Changed(e.id);check('Class')
+            e.sublabel='Trainer';j:Changed(e.id);check('Profession')
+            e.roles.trainer=nil;j:Annotate(e.id,'','banker');check('Banker')
+            e.mapIcon='arbitrary/path';check('Banker')
+            local before=snapshot(saved)
+            assert(not j:Annotate(e.id,'invalid',{trainer=true},'',true,'arbitrary/path'))
+            assert(snapshot(saved)==before)
+        ''')
+
+    def test_trade_inference_counts_distinct_lessons_and_falls_back_on_conflicts(self):
+        self.lua.execute('''
+            sublabel='Expert Tailor'
+            trainer={{name='First lesson',status='available',category='Camping',price=100}}
+            function GetTrainerServiceSkillReq(i) return i==3 and 'Mining' or 'Tailoring',50 end
+            fire('TRAINER_SHOW');local e=j:Get(t.visits.trainer.contact)
+            local function key(book,contact,expected)
+                assert(L.ContactIcon(book,contact):find(expected,1,true),L.ContactIcon(book,contact))
+            end
+            key(j,e,'Profession')
+            local receiver=ns.CreateLedgerJournal({})
+            local r=reportFor(e);local reported=import(receiver,r)
+            r.identity.origin.source='Second witness';r.identity.origin.key='other'
+            import(receiver,r,reported.id)
+            key(receiver,reported,'Profession')
+            trainer[2]={name='Second lesson',status='available',category='Camping',price=110}
+            fire('TRAINER_UPDATE');flush()
+            local before=snapshot(saved);key(j,e,'Trade_Tailoring');assert(snapshot(saved)==before)
+            assert(j:Annotate(e.id,'',nil,nil,nil,'potion'))
+            local personal=reportFor(e)
+            assert(not personal.mapIcon and not personal.identity.mapIcon)
+            local imported=import(receiver,personal,reported.id)
+            key(receiver,imported,'Trade_Tailoring')
+            key(j,e,'INV_Potion_50')
+            assert(j:Annotate(e.id,'',nil,nil,nil,'auto'))
+            trainer[3]={name='Third lesson',status='available',price=120}
+            fire('TRAINER_UPDATE');flush()
+            key(j,e,'Profession')
+            e.sublabel='Tailoring Trainer';j:Changed(e.id);key(j,e,'Profession')
+        ''')
+
+    def test_private_icon_survives_identity_link_and_target_choice_takes_precedence(self):
+        self.lua.execute('''
+            local a,b,c=j:New('Contact'),j:New('Contact'),j:New('Contact')
+            assert(j:Annotate(a.id,'',nil,nil,nil,'bread'))
+            assert(j:Link(a.id,b.id));assert(j:Reference(a.reference).mapIcon=='bread')
+            assert(j:Annotate(c.id,'',nil,nil,nil,'bag'))
+            assert(j:Link(b.id,c.id));assert(j:Reference(a.reference).mapIcon=='bag')
+            local book=ns.CreateLedgerJournal(saved)
+            assert(book:Get(c.id).mapIcon=='bag' and L.ContactIcon(book,book:Get(c.id)):find('INV_Misc_Bag_07',1,true))
+        ''')
+
     def test_training_icons_survive_unreadable_refresh_without_changing_reports(self):
         self.lua.execute('''
             trainer={{name='Sword lesson',status='available',rank='Rank 2',category='',price=100}}
@@ -1580,6 +1649,7 @@ class LedgerUITests(unittest.TestCase):
                 local n={children={}}
                 function n:CreateButton(label,fn) local child=node();child.label=label;child.action=fn;self.children[#self.children+1]=child;return child end
                 function n:CreateCheckbox(label,selected,fn) local child=self:CreateButton(label,fn);child.selected=selected;return child end
+                n.CreateRadio=n.CreateCheckbox
                 function n:SetResponse(response) self.response=response end
                 function n:CreateDivider() end
                 function n:CreateTitle(label) self.title=label end
@@ -1594,6 +1664,46 @@ class LedgerUITests(unittest.TestCase):
             error('Menu missing '..label)
         end
     ''')
+
+    def test_map_style_size_and_private_icon_draft_apply_across_refresh_and_reload(self):
+        self.lua.execute('''
+            local e=visit();flush();c:Select(e.id)
+            local pin=m.map.pins[1]
+            local function check(expected)
+                flush();assert(pin.icon.texture==L.ContactIcon(j,e))
+                assert(pin.icon.texture:find(expected,1,true),pin.icon.texture)
+            end
+            assert(m.mapOptions.point[3]==m.sightings.point[3] and m.mapOptions.point[2]>m.sightings.point[2]+m.sightings:GetWidth())
+            assert(m.mapOptions:GetText():find('Services + trades',1,true))
+            check('Repair')
+            choose(openMenu(m.mapOptions),'Classic coins');check('INV_Misc_Coin_01')
+            choose(openMenu(m.mapOptions),'20 px');flush()
+            local original=snapshot(e.roles);local report=assert(R.Encode(reportFor(e)))
+            c:Notes();local p=c.panel
+            local controls={p.travellingButton,p.iconButton,p.save,p.back}
+            for i=2,#controls do
+                assert(controls[i-1].point[3]-controls[i-1]:GetHeight()>controls[i].point[3])
+            end
+            local goods=choose(openMenu(p.iconButton),'Goods and supplies')
+            choose(goods,L.IconLabel('bag'));assert(p.iconKey=='bag' and not e.mapIcon)
+            c:ClosePanel();c:Notes();assert(p.iconKey=='bag')
+            click(p.save);check('INV_Misc_Bag_07')
+            assert(not c.panel and e.mapIcon=='bag' and snapshot(e.roles)==original)
+            assert(R.Encode(reportFor(e))==report,'Private choice is absent from the wire')
+            local book=ns.CreateLedgerJournal(saved)
+            assert(L.WorldPinSize(book.state)==20 and L.IconStyle(book.state)=='coins')
+            assert(L.ContactIcon(book,book:Get(e.id))==pin.icon.texture)
+            choose(openMenu(m.mapOptions),'Services');check('INV_Misc_Bag_07')
+            c:Notes();choose(openMenu(p.iconButton),L.IconLabel('repair','Automatic'))
+            assert(p.iconKey=='auto' and e.mapIcon=='bag');click(p.save);check('Repair')
+            assert(not e.mapIcon)
+            c:Notes();choose(choose(openMenu(p.iconButton),'Trades'),L.IconLabel('fishing'))
+            assert(j:Annotate(e.id,'',nil,nil,nil,'ammo'))
+            click(p.save);assert(c.panel==p and p.iconKey=='fishing' and e.mapIcon=='ammo')
+            local before=snapshot(saved)
+            j.readOnly=true;choose(openMenu(m.mapOptions),'24 px')
+            assert(not j:Annotate(e.id,'',nil,nil,nil,'bag') and snapshot(saved)==before)
+        ''')
 
     def test_training_sort_menu_orders_all_sources_and_remembers_choice(self):
         self.lua.execute('''
@@ -1851,6 +1961,34 @@ class LedgerUITests(unittest.TestCase):
             assert(m.map.pins~=atlas.pins and not AzerothFieldbookAtlasDB)
         ''')
 
+    def test_ledger_zoom_separates_stops_without_enlarging_icons_or_counts(self):
+        self.lua.execute('''
+            local e=j:New('Travelling vendor');e.roles.merchant=true
+            for i,x in ipairs({100,300}) do
+                j:Sighting(e,{mapID=101,x=x,y=5000,zone='Town',subzone='',precision='npc'},now-i)
+            end
+            local parent=CreateFrame('Frame');parent:SetScale(0.8)
+            local map=ns.CreateLedgerMap(parent,j,function() return e.id,2 end,function() end)
+            map:Render()
+            local pin=map.pins[1];local width=pin:GetWidth()*pin:GetEffectiveScale()
+            local textScale=pin.text:GetEffectiveScale()
+            local function check(zoom)
+                assert(map.zoom==zoom and pin:IsShown() and pin.group.selected and pin.selected=='2')
+                assert(math.abs(pin:GetWidth()*pin:GetEffectiveScale()-width)<0.00001)
+                assert(math.abs(pin.text:GetEffectiveScale()-textScale)<0.00001)
+                assert(math.abs(pin.point[4]-0.03*map:GetWidth()*zoom)<0.00001)
+                assert(math.abs(pin.point[5]+0.5*map:GetHeight()*zoom)<0.00001)
+            end
+            check(1);assert(pin.text:GetText()=='2')
+            pin.scripts.OnMouseWheel(pin,1);check(1.25)
+            map.scripts.OnMouseWheel(map,10);check(4)
+            assert(pin.text:GetText()=='' and map.pins[2]:IsShown())
+            assert(math.abs(map.pins[2].point[4]-0.01*map:GetWidth()*4)<0.00001)
+            map:Render();check(4)
+            pin.scripts.OnMouseWheel(pin,-10);check(1)
+            assert(pin.text:GetText()=='2' and not map.pins[2]:IsShown())
+        ''')
+
     def test_unknown_location_and_reported_pin_labels(self):
         self.lua.execute('''
             px=0;py=0;local e=visit();flush();c:Select(e.id);assert(#m.map.pins==0 and m.location:GetText():find('coordinates not recorded for this sighting',1,true))
@@ -1901,6 +2039,8 @@ class LedgerUITests(unittest.TestCase):
         toc = (ROOT / 'AzerothFieldbook.toc').read_text(encoding='utf-8')
         self.assertIn('AzerothFieldbookLedgerDB', toc)
         self.assertIn('LedgerTracking.lua', toc)
+        self.assertLess(toc.index('LedgerJournal.lua'), toc.index('LedgerIcons.lua'))
+        self.assertLess(toc.index('LedgerIcons.lua'), toc.index('LedgerMap.lua'))
         atlas = (ROOT / 'AtlasBook.lua').read_text(encoding='utf-8')
         ledger = (ROOT / 'LedgerBook.lua').read_text(encoding='utf-8')
         anchor = 'm.map:SetPoint("TOP",m,"TOPLEFT",632,-205)'

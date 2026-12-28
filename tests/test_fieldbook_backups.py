@@ -132,6 +132,12 @@ class WholeFieldbookBackupTests(unittest.TestCase):
             AzerothFieldbookDB.bestiaryBackups={saved={{old='excluded'}}}
             AzerothFieldbookDB.zoneLevelHistoryApplied=true
             AzerothFieldbookAccountDB.bestiary.entries[42].levelsByZone={Darkshore={[17]=true},Badlands={[57]=true}}
+            local ledger=AzerothFieldbookLedgerDB
+            local _,contact=next(ledger.contacts)
+            contact.mapIcon='bread'
+            ledger.state.mapIconStyle='services'
+            ledger.state.worldMapServices={trainer=true,innkeeper=true}
+            ledger.state.worldPinSize=16
             local before=capture();wire=assert(B.Capture());unchanged(before,'capture')
             saved=assert(B.Decode(wire));assert(B.Encode(saved)==wire)
             assert(B.CanRestore(saved));unchanged(before,'decode and preflight')

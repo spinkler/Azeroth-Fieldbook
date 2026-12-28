@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.59.0 - 2026-12-28
+
+- **Merchant’s Ledger** now uses **Services + trades** icons by default on the Ledger map, world map and map drawer. Find **Map icons** beside **NPC Locations** to change the style or world map pin size. Use **Edit → Map icon → Save** to give one contact a private icon. Shared reports stay unchanged.
+- **Filters → Azeroth Fieldbook → Merchants** keeps a single switch on the world map. Open its submenu to choose vendors, repairs, trainers, innkeepers, bankers, auctioneers, stable masters or flight masters. The layer remembers your choices.
+- **Right-click a contact pin** on the world map to open that entry in the Merchant’s Ledger. Left-click a numbered pin to cycle through nearby contacts. The tooltip explains both actions. Contact pins sit below quest markers, keep their size as you zoom and show outlined counts without a background.
+- The Bestiary now recognizes the “attempts to get help!” emote from Mossflayer Scouts and other creatures as **Calls allies**.
+- **Lorekeeper’s Chronicle** recognizes 59 additional readable items, including Evenshade’s Journal and the four Tablets of I’lalai. The catalogue adds item IDs and titles only. Players still discover the text by reading it.
+- Updated Ledger help and documentation. Added regression tests for icon choices, account imports, backups, report privacy, map filters, zoom, pin navigation and Bestiary emotes.
+
 ## v0.58.0 - 2026-12-23
 
 - **GatherMate2 imports for Herbalism and Mining** are now available under **Options → Data**. Enable both addons to preview and import locations. Your imported pins stay visible after you disable GatherMate2 and remain separate from Compendium discoveries and statistics.

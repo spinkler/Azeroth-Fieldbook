@@ -4,6 +4,11 @@ ns.Ledger=L
 for _,k in ipairs({"Public","Read","Text","Safe","Integer","Number","Copy","Array","Count","Now","Position"}) do L[k]=ns.Atlas[k] end
 L.roles={merchant="Merchant",repair="Repairs",trainer="Trainer",innkeeper="Innkeeper",banker="Banker",auctioneer="Auctioneer",stable="Stable master",transport="Transport"}
 L.roleOrder={"merchant","repair","trainer","innkeeper","banker","auctioneer","stable","transport"}
+L.classTrainerTitles={
+    ["Druid Trainer"]=true,["Hunter Trainer"]=true,["Mage Trainer"]=true,
+    ["Paladin Trainer"]=true,["Priest Trainer"]=true,["Rogue Trainer"]=true,
+    ["Shaman Trainer"]=true,["Warlock Trainer"]=true,["Warrior Trainer"]=true,
+}
 L.VISION="Remember merchants, trainers and useful services encountered during exploration. Record observed goods, recipe sources, locations and access notes."
 function L.Key(...) local out={};for i=1,select('#',...) do local s=tostring(select(i,...) or '');out[i]=#s..':'..s end;return table.concat(out) end
 function L.Name(v) if L.Text(v,160) and not v:find('%c') then return v end end
@@ -236,9 +241,10 @@ function ns.CreateLedgerJournal(saved)
         db.serviceIdentityMigration=2
     end
     if not L.Text(db.origin,100) then db.origin=tostring(L.Now())..'-'..math.random(1,999999999) end
-    local j={db=db,state=db.state,readOnly=readOnly,revision=0,cache={}}
+    local j={db=db,state=db.state,readOnly=readOnly,revision=0,cache={},tradeIcons={}}
     function j:Changed(id)
         local e=id and self:Get(id);id=e and e.id or id
+        if id then self.tradeIcons[id]=nil end
         self.revision=self.revision+1;self.cache[id or false]=nil;if self.onChange then self.onChange(id) end
     end
     function j:Get(id)
@@ -324,8 +330,14 @@ function ns.CreateLedgerJournal(saved)
         if self.onContactDiscovered then self.onContactDiscovered(e) end
         return e
     end
-    function j:Annotate(id,note,role,speciality,travelling)
+    function j:Annotate(id,note,role,speciality,travelling,mapIcon)
         local e=self:Get(id);if self.readOnly or not e or not L.Text(note,4000,true) then return nil,"Use plain notes, up to 4,000 bytes." end
+        -- Omitted by older callers. Only local, known texture keys can be saved.
+        if mapIcon~=nil then
+            if mapIcon=="auto" then e.mapIcon=nil
+            elseif L.mapIcons[mapIcon] then e.mapIcon=mapIcon
+            else return nil,"Choose a valid map icon." end
+        end
         if e.note~=note then e.note=note;e.noteOrigin=self:Origin(e,"notes",L.Now(),"recorded") end
         if type(role)=="table" then
             for key in pairs(e.manualRoles) do if role[key]~=true then e.manualRoles[key]=nil end end
@@ -397,6 +409,7 @@ function ns.CreateLedgerJournal(saved)
         if a.last then out.last=math.max(a.last,b.last or a.last) end
         out.favourite=a.favourite or b.favourite;out.ambiguous=nil;out.linkedAt=L.Now()
         out.travelling=a.travelling or b.travelling
+        out.mapIcon=b.mapIcon or a.mapIcon
         if a.migrationEvidence then
             out.migrationEvidence=out.migrationEvidence or {}
             for key,original in pairs(a.migrationEvidence) do if not out.migrationEvidence[key] then out.migrationEvidence[key]=L.Copy(original) end end
@@ -409,7 +422,7 @@ function ns.CreateLedgerJournal(saved)
         for key,id in pairs(db.reportKeys) do if id==sourceID then db.reportKeys[key]=destinationID end end
         for key,id in pairs(db.references) do if id==sourceID then db.references[key]=destinationID end end
         for key,id in pairs(db.contactAliases or {}) do if id==sourceID then db.contactAliases[key]=destinationID end end
-        self.cache[sourceID]=nil;self:Changed(destinationID);return out
+        self.cache[sourceID]=nil;self.tradeIcons[sourceID]=nil;self:Changed(destinationID);return out
     end
     function j:Begin(id,kind)
         local e=self:Get(id);if not e or self.readOnly then return end
