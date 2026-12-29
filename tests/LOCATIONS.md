@@ -145,14 +145,20 @@ particular enemy's coordinates. Live exact-coordinate availability is unverified
 - The guard always uses a 42-yard **radius**. Twenty-five samples comprise the
   centre and eight compass/diagonal directions at radii 14, 28 and 42 yards.
   Diagonal axes are scaled by sqrt(0.5); no sample lies outside the circle.
-  All samples must resolve to one outdoor zone ID. When that ID differs from
+  Normally all samples must resolve to one outdoor zone ID. When that ID differs from
   the player's enclosing zone, the live zone name must also confirm the enclosing
   zone. At Loch Modan 30.39, 12.20, all 25 lookups returned Wetlands while
   the player map was Loch Modan and all three range checks passed. The regression
   test replays this overlap and checks the locked entry and saved observer point.
-  Mixed zones, nil, API failures, secrets, malformed hierarchies and off-map
-  points reject the observation.
-  There are no gap retries, interpolated classifications or adaptive guard sizes.
+  Mixed zones, partial results, API failures, secrets, malformed hierarchies
+  and off-map points reject the observation. There are no gap retries,
+  interpolated classifications or adaptive guard sizes.
+- On Zephras Isle at 58.28, 26.77, the player map and live zone agreed but
+  all 25 successful position calls returned nil. Only accept this case for
+  a zone lookup on player map 2521 with the matching live name. Keep the raw
+  sample counts in the report. Confirm the fallback in game with a living
+  non-critter in range before combat, then check its cyan point and Atlas level.
+  The out-of-range target from the original report must still be skipped.
 - Coordinates use the queried map's world dimensions. The default query map is
   the enclosing zone; `zone`/`continent` commands can select the query map until
   reload. Micro maps normalize to enclosing zones; dungeon maps are unsupported.
@@ -161,7 +167,7 @@ particular enemy's coordinates. Live exact-coordinate availability is unverified
 - Passing observations add zone names (also to locked location snapshots) and
   cyan observer points through existing storage/backup paths. They do not add
   subzones or kill credit. Credited kills add only violet positions.
-- Probe revision 10's read-only report lists active nameplates and both
+- Probe revision 11's read-only report lists active nameplates and both
   soft targets, the readable NPC names and IDs, the latest passive decisions
   and their age, and the source of the last point saved. Check with plates
   off and on, then walk into range, hover the same creature and repeat the

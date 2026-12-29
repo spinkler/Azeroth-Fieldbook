@@ -210,8 +210,9 @@ function R.Build(journal,id,options)
             copy.private=p.private==true;copy.speaker=p.speaker;copy.sourceTitle=p.sourceTitle;copy.translation=L.Copy(p.translation);out.passages[#out.passages+1]=copy
         end
     end end
-    if options.includeLocations~=false then for i,p in ipairs(base and base.locations or e.locations or {}) do if selected(options.locations,i) then
-        out.locations[#out.locations+1]={meaning=p.meaning,zone=p.zone,subzone=p.subzone,mapID=p.mapID,x=p.x,y=p.y,label=p.label or '',source=p.source~='' and p.source or nil,at=p.at}
+    if options.includeLocations~=false then for i,p in ipairs(base and base.locations or L.LocalLocations(e)) do if selected(options.locations,i) then
+        local label=not base and L.IsInventoryRead(e,p) and L.INVENTORY_READ or p.label or ''
+        out.locations[#out.locations+1]={meaning=p.meaning,zone=p.zone,subzone=p.subzone,mapID=p.mapID,x=p.x,y=p.y,label=label,source=p.source~='' and p.source or nil,at=p.at}
     end end end
     local annotations=base and base.annotations or e
     for _,k in ipairs({'description','notes','theory','nextStep','tags','status'}) do if options[k]==true and annotations[k]~=nil then out.annotations[k]=L.Copy(annotations[k]) end end

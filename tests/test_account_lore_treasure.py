@@ -36,6 +36,12 @@ def client():
                 title=title or 'Inscription',locale='enUS',sourceKind='item'},
                 {number=1,raw='Preserved source',method='displayed',personallyViewed=true,first=true,last=true}))
         end
+        function hasLocation(entry,place)
+            for _,loc in ipairs(entry.locations) do
+                if loc.id==place.id and loc.zone==place.zone then return true end
+            end
+            return false
+        end
         function find(j,title)
             for _,e in pairs(j.entries or j.kinds) do if e.title==title or e.name==title then return e end end
         end
@@ -176,7 +182,7 @@ class AccountLoreTreasureTests(unittest.TestCase):
             assert(imported.pages[1].raw=='Preserved source' and imported.pages[1].personallyViewed)
             local texts={[imported.notes]=true,[imported.theory]=true};local foundPassage=false
             for _,p in ipairs(imported.passages) do texts[p.raw]=p.private;if p.id==passage.id then foundPassage=true end end
-            assert(foundPassage and imported.locations[1].id==place.id)
+            assert(foundPassage and hasLocation(imported,place))
             assert(texts['Second annotations'] and texts['Keep this theory'] and imported.tags[1]=='Private tag')
             assert(l.state.reading[aliasID].scroll==27)
             assert(l:Get(find(l,'Separate variant').variantOf)==imported)
@@ -227,7 +233,7 @@ class AccountLoreTreasureTests(unittest.TestCase):
                 assert(l:AddLocation(e.id,{zone='New place '..i}))
             end
             assert(L.ValidateEntry(e,e.id),'new annotations collided with imported child IDs')
-            assert(e.passages[1].id==p.id and e.locations[1].id==place.id)
+            assert(e.passages[1].id==p.id and hasLocation(e,place))
             l=init(2,true,b,tb);assert(l.invalid==0 and size(l.entries)==2)
         """)
 

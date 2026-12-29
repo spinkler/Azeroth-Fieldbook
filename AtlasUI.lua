@@ -575,8 +575,7 @@ U.AtlasLayout={zoneTop=143,mapTop=185,tabsTop=572}
 function U.FooterBackground(parent,shell,y)
     local paper=parent:CreateTexture(nil,"BACKGROUND")
     paper:SetPoint("TOPLEFT",332,y);paper:SetSize(600,123)
-    paper:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\ParchmentBook.png");paper:SetDesaturated(true)
-    shell:AddBackgroundLayer(paper,0.17,0.17,0.17,true)
+    shell:AddPanelPaper(paper)
     for _,edge in ipairs({{"TOPLEFT","TOPRIGHT",true},{"BOTTOMLEFT","BOTTOMRIGHT",true},{"TOPLEFT","BOTTOMLEFT",false},{"TOPRIGHT","BOTTOMRIGHT",false}}) do
         local border=parent:CreateTexture(nil,"BORDER")
         border:SetColorTexture(unpack(U.DetailGold))
@@ -610,8 +609,8 @@ function U.FooterFades(scroll,shell,topInset)
         for i=1,steps do
             local strip=edge:CreateTexture(nil,"ARTWORK")
             strip:SetPoint(top and "TOPLEFT" or "BOTTOMLEFT",0,(top and -1 or 1)*(i-1)*fadeHeight/steps)
-            strip:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\ParchmentBook.png");strip:SetDesaturated(true)
-            strip:SetAlpha(1-(i-1)/(steps-1));shell:AddBackgroundLayer(strip,0.17,0.17,0.17,true)
+            shell:AddPanelPaper(strip)
+            strip:SetAlpha(1-(i-1)/(steps-1))
             edge.strips[i]=strip
         end
         return edge
@@ -647,8 +646,7 @@ function U.InstallReaderTabs(c,shell,tabs)
     m.notesPaper=m.notesOverlay:CreateTexture(nil,"BACKGROUND")
     m.notesPaper:SetPoint("TOPLEFT",m.notesOverlay,"TOPLEFT",-10,4)
     m.notesPaper:SetPoint("BOTTOMRIGHT",m.notesOverlay,"BOTTOMRIGHT",10,-6)
-    m.notesPaper:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\ParchmentBook.png");m.notesPaper:SetDesaturated(true)
-    shell:AddBackgroundLayer(m.notesPaper,0.17,0.17,0.17,true)
+    shell:AddPanelPaper(m.notesPaper)
     m.detailButtons={};m.tabScroll={}
     local tabX=0
     for _,spec in ipairs(tabs) do
@@ -850,8 +848,7 @@ function U.Panel(parent,shell,title,back)
     p:SetPoint("TOPLEFT",38,-53);p:SetSize(884,652);p:EnableMouse(true)
     p:SetBackdrop({edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=20})
     local paper=p:CreateTexture(nil,"BACKGROUND");paper:SetPoint("TOPLEFT",5,-5);paper:SetPoint("BOTTOMRIGHT",-5,5)
-    paper:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\ParchmentBook.png");paper:SetDesaturated(true)
-    shell:AddBackgroundLayer(paper,0.17,0.17,0.17,true)
+    shell:AddPanelPaper(paper)
     p.title=U.Label(p,title,20,-18,720,"GameFontNormalLarge");p.title:SetWordWrap(false)
     p.back=ui.Button(p,"Back",770,-12,90,back)
     p.message=ui.Label(p,"",20,-615,835,"GameFontHighlightSmall");p.message:SetWordWrap(true)

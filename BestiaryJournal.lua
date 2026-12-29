@@ -2303,14 +2303,14 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         local trackingSections,sectionActive=db.accountTrackingSections,db.accountTrackingSectionsActive
         local trackingDefault=db.accountWideTracking
         local autoArchiveLore,loreOnlyOpenedPages=db.autoArchiveLore,db.loreOnlyOpenedPages
-        local autoRecordMail=db.autoRecordMail
+        local autoRecordMail,loreSinglePage=db.autoRecordMail,db.loreSinglePage
         local sectionVisibility=db.sectionVisibility
         local soulShards=db.soulShards
         for key in pairs(db) do db[key] = nil end
         db.soulShards=soulShards
         db.sectionVisibility=sectionVisibility
         db.autoArchiveLore,db.loreOnlyOpenedPages=autoArchiveLore,loreOnlyOpenedPages
-        db.autoRecordMail=autoRecordMail
+        db.autoRecordMail,db.loreSinglePage=autoRecordMail,loreSinglePage
         db.eventLog=eventLog
         db.combatLog=combatLog
         db.bestiaryBackups=savedBackups

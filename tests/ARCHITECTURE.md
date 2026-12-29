@@ -287,10 +287,11 @@ Outside these Lore modules, integration is limited to TOC loading and the new
 SavedVariable, initialization in `AzerothFieldbook.lua`, removal of the Lore
 wishlist definition, the existing Options/reset interfaces and AccountSections
 store selection. See [ACCOUNT_TRACKING.md](ACCOUNT_TRACKING.md) for one-time imports.
-`LoreSettings.lua` initializes `autoArchiveLore` and `loreOnlyOpenedPages` on the
-existing character settings root only when absent. `BestiaryPages.lua` presents
-the two controls in the shared Options page; `BestiaryJournal.lua` preserves
-their explicit values during Bestiary reset. Other section data, tracking,
+`LoreSettings.lua` initializes `autoArchiveLore`, `loreOnlyOpenedPages`,
+`autoRecordMail` and `loreSinglePage` on the existing character settings root
+only when absent. `BestiaryPages.lua` presents these controls in the shared
+Options page. `BestiaryJournal.lua` preserves them during Bestiary reset.
+Changing `loreSinglePage` refreshes the reader without touching capture. Other section data, tracking,
 appearance and navigation contracts remain independent.
 
 ## Adventurer's Annals

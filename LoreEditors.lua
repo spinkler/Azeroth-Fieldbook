@@ -214,7 +214,7 @@ function L.InstallEditors(c)
                 values.note=values.label;values.label=nil
                 local ok;ok,err=j:AddLocation(p.entryID,values)
                 if not ok then p.message:SetText(L.Safe(err or "Location could not be saved."));return end
-                p.drafts[p.key]=nil;p.key=nil;c:ClosePanel();state.location=#j:Get(p.entryID).locations;state.mapID=mapID;c:Refresh()
+                p.drafts[p.key]=nil;p.key=nil;c:ClosePanel();state.location=#L.LocalLocations(j:Get(p.entryID));state.mapID=mapID;c:Refresh()
             end)
             p.remove=U.Button(p,"Remove location…",262,-571,220,function()
                 c:Confirm("Remove location","Remove this location? Preserved text and other locations remain.",function()

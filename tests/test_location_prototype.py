@@ -53,6 +53,22 @@ def prototype_client():
     return lua
 
 
+def zephras_client():
+    lua=prototype_client()
+    lua.execute('''
+        mapID,mapName,px,py=2521,'Zephras Isle',.5828,.2677
+        function IsInInstance() return false,'none' end
+        local info=C_Map.GetMapInfo
+        function C_Map.GetMapInfo(id)
+            if id==2521 then return {mapID=id,name='Zephras Isle',mapType=3,parentMapID=947} end
+            return info(id)
+        end
+        function C_Map.GetMapWorldSize() return 5562.5,3708.3 end
+        function C_Map.GetMapInfoAtPosition() mapCalls=mapCalls+1;return nil end
+    ''')
+    return lua
+
+
 class LocationPrototypeTests(unittest.TestCase):
     def test_default_requires_personal_discovery_then_allows_background_locations(self):
         for unit,event in (('target','PLAYER_TARGET_CHANGED'),('mouseover','UPDATE_MOUSEOVER_UNIT')):
@@ -672,6 +688,55 @@ class LocationPrototypeTests(unittest.TestCase):
             assert(not check().allowed and loadRequests==2)
             local text=report()
             assert(text:find('API error',1,true) and not text:find('private range payload',1,true))
+        ''')
+
+    def test_zephras_nil_lookups_record_only_in_range_and_supply_atlas_levels(self):
+        lua=zephras_client()
+        for module in ('AtlasJournal.lua','AtlasReferences.lua'):
+            lua.execute((ROOT/module).read_text(encoding='utf-8'),'AzerothFieldbook',lua.globals().ns)
+        lua.execute('''
+            local atlas=ns.CreateAtlasReferences(journal)
+            item40Range=false
+            local text=report()
+            assert(text:find('target: SKIP: no positive proximity check',1,true))
+            assert(text:find('Samples: 0 current zone; 0 other zone; 25 unavailable',1,true))
+            fire('PLAYER_TARGET_CHANGED')
+            assert(entry() and not observations(2521) and not atlas:ObservedLevelRange(2521))
+            item40Range=true;mapCalls=0;captureTick()
+            assert(mapCalls==25 and entry().locations[mapName] and observations(2521).points[1+5828*10001+2677])
+            assert(not entry().killLocations and points()==0)
+            local low,high,chart=atlas:ObservedLevelRange(2521,true)
+            assert(low==5 and high==5 and chart.members[5][1]==42)
+            assert(report():find('Zephras Isle fallback',1,true))
+            mapName='Different zone';assert(not check().allowed,'live zone changed while stationary')
+            mapName='Zephras Isle';units.target.combat=true;assert(not check(true).allowed)
+        ''')
+
+    def test_zephras_fallback_rejects_partial_bad_or_unconfirmed_results(self):
+        lua=zephras_client()
+        lua.execute('''
+            local empty=C_Map.GetMapInfoAtPosition
+            for _,value in ipairs({C_Map.GetMapInfo(2521),C_Map.GetMapInfo(38),secret,false,{mapID=secret}}) do
+                C_Map.GetMapInfoAtPosition=function(_,x,y)
+                    if x==px and y==py then return value end
+                end
+                assert(not check(true).allowed,'one non-nil result must block the fallback')
+            end
+            C_Map.GetMapInfoAtPosition=function() error('no data') end
+            assert(not check(true).allowed)
+            C_Map.GetMapInfoAtPosition=nil;assert(not check(true).allowed)
+            C_Map.GetMapInfoAtPosition=empty
+            px=.001;assert(not check(true).allowed,'outside map')
+            px=.5828;mapName=secret;assert(not check(true).allowed)
+            mapName='Zephras Isle';mapID=37
+            local info=C_Map.GetMapInfo
+            C_Map.GetMapInfo=function(id)
+                local m=info(id);m.name=mapName;return m
+            end
+            assert(not check(true).allowed,'matching names alone cannot qualify another map')
+            C_Map.GetMapInfo=info
+            mapID=2521;function IsInInstance() return true end
+            assert(not check(true).allowed)
         ''')
 
     def test_uniform_wetlands_lookup_records_locked_squirrel_in_loch_modan(self):

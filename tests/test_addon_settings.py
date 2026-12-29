@@ -349,6 +349,11 @@ class AddonSettingsTests(unittest.TestCase):
             book.tabs.Journals.scripts.OnClick()
             local edit=book.autoLockKills
             edit:SetText('23')
+            assert(journals.loreSinglePage:GetChecked() and book.loreSinglePage:GetChecked())
+            click(journals.loreSinglePage,false)
+            assert(not book.loreSinglePage:GetChecked() and AzerothFieldbookDB.loreSinglePage==false)
+            click(book.loreSinglePage,true)
+            assert(journals.loreSinglePage:GetChecked() and AzerothFieldbookDB.loreSinglePage)
             click(journals.autoArchiveLore,false)
             assert(not book.autoArchiveLore:GetChecked() and edit:GetText()=='23')
             edit.scripts.OnEditFocusLost(edit)

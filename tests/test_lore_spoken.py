@@ -56,14 +56,25 @@ class LoreSpokenTests(unittest.TestCase):
             assert(m.spoken:IsShown())
         ''')
 
+    def test_single_page_selection_targets_only_the_chosen_recording(self):
+        self.lua.execute('''
+            ns.LoreSettings.Set('loreSinglePage',true)
+            local e=recorded();local rows=m.reader.sourceRows
+            assert(c.spokenTarget.page==11)
+            click(rows[2]);assert(not m.spoken:IsShown())
+            click(rows[3]);click(m.spoken);assert(played==13)
+        ''')
+
     def test_page_play_stop_and_external_queue_updates(self):
         self.lua.execute('''
             local e=recorded();local before=snapshot(saved)
-            assert(m.spoken:IsShown() and m.spoken:GetText()=='Play')
-            click(m.spoken);assert(played==11 and m.spoken:GetText()=='Stop')
-            click(m.spoken);assert(stopped==10 and m.spoken:GetText()=='Play')
-            narrating=true;tick();assert(m.spoken:GetText()=='Stop')
-            narrating=false;tick();assert(m.spoken:GetText()=='Play')
+            local b=m.spoken
+            assert(b:IsShown() and b:GetText()=='' and b:GetWidth()==24 and b:GetHeight()==24)
+            assert(b.play:GetTexture():find('ChatFrameExpandArrow') and b.play:IsShown() and not b.stop:IsShown())
+            click(b);assert(played==11 and b.stop:IsShown() and not b.play:IsShown())
+            click(b);assert(stopped==10 and b.play:IsShown() and not b.stop:IsShown())
+            narrating=true;tick();assert(b.stop:IsShown() and not b.play:IsShown())
+            narrating=false;tick();assert(b.play:IsShown() and not b.stop:IsShown())
             assert(snapshot(saved)==before)
             c:Page(2);click(m.spoken);assert(played==13)
         ''')
@@ -133,7 +144,7 @@ class LoreSpokenTests(unittest.TestCase):
         self.lua.execute('''
             local e=recorded();assert(m.name:GetWidth()==m.name:GetStringWidth())
             assert(j:Update(e.id,{title=string.rep('Long title ',18)}));c:Refresh()
-            assert(m.name:GetWidth()==430)
+            assert(m.name:GetWidth()+8+m.spoken:GetWidth()==482)
             assert(m.spoken.point[2]==m.name and m.spoken.point[3]=='RIGHT')
             audio=false;tick();assert(m.name:GetWidth()==482 and not m.spoken:IsShown())
         ''')

@@ -23,8 +23,18 @@ class LoreReportTests(unittest.TestCase):
         self.lua.execute('''
             e=assert(j:CapturePage({sessionID='quest-letter',title='Quest letter',identity='item:3248',subtype='Quest item'},
                 {number=1,raw='Synthetic source',first=true,last=true,method='displayed'}))
-            local received=assert(receive(build()))
+            local report=build()
+            assert(report.locations[1].label=='Inventory item read here')
+            local later=L.Copy(e.locations[1]);later.zone='Later zone';later.at=later.at+1
+            assert(j:AddLocation(e.id,later))
+            assert(j:AddLocation(e.id,{zone='A town',meaning='found-here',origin='manual'}))
+            local places=build().locations
+            assert(#places==2 and places[1].zone==report.locations[1].zone and places[2].zone=='A town')
+            assert(build({locations={[2]=true}}).locations[1].zone=='A town')
+            assert(#build({includeLocations=false}).locations==0)
+            local received=assert(receive(report))
             assert(received.subtype=='Quest item' and received.reports[1].subtype=='Quest item')
+            assert(received.reports[1].locations[1].label=='Inventory item read here' and #received.locations==0)
             local id=received.id;recipient=ns.CreateLoreJournal(recipient.db)
             assert(recipient:Get(id).subtype=='Quest item')
         ''')

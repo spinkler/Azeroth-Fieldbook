@@ -12,6 +12,41 @@ function L.IsMail(source)
     return source.subtype=='Mail'
 end
 for _,key in ipairs({'Public','Read','Text','Safe','AutomaticLabel','Number','Integer','Array','Count','Now','Position'}) do L[key]=ns.Atlas[key] end
+function L.InventoryItemID(e)
+    if e and e.kind=='writing' and not L.IsMail(e) then return (e.identity or ''):match('^item:(%d+)$') end
+end
+-- Derive this from the archived item identity so earlier readings get the
+-- same label without modifying their saved locations or deduplication keys.
+L.INVENTORY_READ='Inventory item read here'
+function L.IsInventoryRead(e,p)
+    return (p.meaning=='read-here' or p.claimedMeaning=='read-here') and
+        (p.label==L.INVENTORY_READ or (p.origin=='captured' and L.InventoryItemID(e)~=nil))
+end
+-- Merged or older entries can contain several readings in a different order.
+-- Keep the earliest usable pin, falling back to a text-only observation.
+local function firstInventoryRead(e)
+    if not L.InventoryItemID(e) then return end
+    local pin,unplaced
+    for _,p in ipairs(e.locations or {}) do
+        if p.origin=='captured' and p.meaning=='read-here' then
+            if L.Position(p) then
+                if not pin or p.at<pin.at then pin=p end
+            elseif not unplaced or p.at<unplaced.at then unplaced=p end
+        end
+    end
+    return pin or unplaced
+end
+function L.LocalLocations(e)
+    local rows=e and e.locations or {}
+    if #rows<2 then return rows end
+    local first=firstInventoryRead(e)
+    if not first then return rows end
+    local visible={}
+    for _,p in ipairs(rows) do
+        if p==first or not L.IsInventoryRead(e,p) then visible[#visible+1]=p end
+    end
+    return visible
+end
 function L.IsAutomatic(entry)
     return type(entry)=='table' and entry.origin=='captured'
 end
@@ -132,14 +167,14 @@ function L.CurrentLocation(meaning)
     p.precision=L.Position(p) and 'player' or 'unknown';p.method='observed'
     p.instance=instance;return L.Location(p,meaning or 'observation')
 end
-function L.LocationText(p)
+function L.LocationText(p,e)
     if type(p)~='table' then return 'Location unknown' end
     local label=p.zone and p.zone~='' and p.zone or 'Unknown zone'
     if p.subzone and p.subzone~='' then label=label..' / '..p.subzone end
     if p.floor and p.floor~='' then label=label..' / '..p.floor end
     if p.instance and p.instance~='' then label=label..' / '..p.instance end
     if L.Position(p) then label=label..string.format(' • %.2f, %.2f (%s)',p.x/100,p.y/100,p.precision=='player' and 'approximate player position' or 'manually placed') end
-    return label..' • '..(p.meaning or 'observation')
+    return label..' • '..(L.IsInventoryRead(e,p) and L.INVENTORY_READ or p.meaning or 'observation')
 end
 local function provenance(value,out)
     out.origin=value.origin or 'manual';out.nature=value.nature or 'annotation';out.method=value.method or 'manual'
@@ -682,6 +717,15 @@ function ns.CreateLoreJournal(saved)
         if s and (s.identity~=meta.identity or s.title~=meta.sourceTitle or s.locale~=meta.locale or s.sourceKind~=meta.sourceKind) then
             return nil,'The readable source changed during this session; begin a fresh capture.'
         end
+        -- The opening sample takes priority. If the map was unavailable at
+        -- BEGIN, retry at the first captured page and reuse it for this visit.
+        if L.InventoryItemID(meta) and (not loc or (L.IsInventoryRead(meta,loc) and not L.Position(loc))) then
+            if s then loc=s.locations[1] or loc
+            else
+                local current=L.CurrentLocation('read-here')
+                if not loc or (L.Position(current) and (not loc.mapID or current.mapID==loc.mapID)) then loc=current end
+            end
+        end
         if not s then
             if L.Count(self.sessions)>=32 then return nil,'Too many open reading sessions; close an earlier readable before starting another.' end
             s={identity=meta.identity,title=meta.sourceTitle,locale=meta.locale,sourceKind=meta.sourceKind,pages={},locations={}}
@@ -750,6 +794,11 @@ function ns.CreateLoreJournal(saved)
             or first and last and last<first then return nil,'Invalid known page boundary.' end
         if e and s.borrowed and ((first and e.firstPage and first~=e.firstPage) or (last and e.lastPage and last~=e.lastPage)) then
             s.variantOf=e.id;e=nil;s.borrowed=false;old=nil
+        end
+        -- Only the location is redundant. A reread can still fill missing pages.
+        if e and loc and L.IsInventoryRead(e,loc) then
+            local firstRead=firstInventoryRead(e)
+            if firstRead and (L.Position(firstRead) or not L.Position(loc)) then loc=nil end
         end
         local sessionLocations={}
         for _,location in ipairs(s.locations) do sessionLocations[#sessionLocations+1]=location end
@@ -849,7 +898,7 @@ function ns.CreateLoreJournal(saved)
         for _,tag in ipairs(e.tags) do out[#out+1]=tag end
         for _,p in pairs(e.pages) do out[#out+1]=L.Plain(p.raw);out[#out+1]=p.source;out[#out+1]=p.sourceTitle;out[#out+1]=p.claimedObserver end
         for _,p in ipairs(e.passages) do out[#out+1]=L.Plain(p.raw);out[#out+1]=p.source;out[#out+1]=p.speaker;out[#out+1]=p.sender;out[#out+1]=p.claimedObserver;translation(p) end
-        for _,p in ipairs(e.locations) do out[#out+1]=p.zone;out[#out+1]=p.subzone;out[#out+1]=p.note end
+        for _,p in ipairs(L.LocalLocations(e)) do out[#out+1]=p.zone;out[#out+1]=p.subzone;out[#out+1]=p.note end
         for _,p in ipairs(e.links) do out[#out+1]=p.label;out[#out+1]=p.explanation end
         for _,r in ipairs(e.reports or {}) do
             out[#out+1]=r.title;out[#out+1]=r.sourceTitle;out[#out+1]=r.sender;out[#out+1]=r.originalSource;out[#out+1]=r.receivedFrom or ''
@@ -870,7 +919,7 @@ function ns.CreateLoreJournal(saved)
                 and (not filters.status or filters.status=='' or e.status==filters.status)
                 and (query=='' or self:SearchText(e):find(query,1,true))
             if match and filters.zone and filters.zone~='' then
-                match=false;for _,p in ipairs(e.locations) do if p.zone==filters.zone or p.mapID==filters.zone then match=true;break end end
+                match=false;for _,p in ipairs(L.LocalLocations(e)) do if p.zone==filters.zone or p.mapID==filters.zone then match=true;break end end
                 for _,r in ipairs(e.reports or {}) do for _,p in ipairs(r.locations) do if p.zone==filters.zone or p.mapID==filters.zone then match=true;break end end end
             end
             if match and filters.origin and filters.origin~='' and filters.origin~='all' then

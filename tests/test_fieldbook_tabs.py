@@ -14,6 +14,29 @@ LORE_MODULES = ['LoreJournal.lua', 'LoreSettings.lua', 'LoreTracking.lua', 'Lore
 
 
 class FieldbookTabsTests(unittest.TestCase):
+    def test_panel_parchment_and_scroll_fades_follow_theme_and_brightness(self):
+        self.lua.execute('''
+            shell:ShowSection('lore')
+            local function check(page,tint)
+                for i=1,3 do
+                    assert(page.notesPaper.vertexColor[i]==tint)
+                    for _,edge in ipairs({page.details.topFade,page.details.bottomFade}) do
+                        for _,strip in ipairs(edge.strips) do assert(strip.vertexColor[i]==tint) end
+                    end
+                end
+            end
+            check(lore.main,0.20)
+            shell:SetDarkMode(true)
+            check(lore.main,0.17)
+            shell:ShowSection('atlas')
+            check(atlas.main,0.17)
+            shell:SetBackgroundBrightness(1.25)
+            check(atlas.main,0.17*1.25)
+            shell:SetDarkMode(false)
+            check(atlas.main,0.20*1.25)
+            check(lore.main,0.20*1.25)
+        ''')
+
     def test_options_categories_and_independent_scope_controls(self):
         self.lua.execute('''
             shell:ShowSection('bestiary');shell:TogglePage('options')
@@ -137,19 +160,24 @@ class FieldbookTabsTests(unittest.TestCase):
     def test_lore_options_defaults_false_persistence_and_bestiary_reset_scope(self):
         self.lua.execute('''
             assert(settings.autoArchiveLore==true and settings.loreOnlyOpenedPages==true)
-            assert(settings.autoRecordMail==false)
+            assert(settings.autoRecordMail==false and settings.loreSinglePage==true)
             shell:ShowSection('lore');shell:TogglePage('options')
             local options=shell.sections.bestiary.pages.options
             options.autoArchiveLore:SetChecked(false);options.autoArchiveLore.scripts.OnClick(options.autoArchiveLore)
             options.loreOnlyOpenedPages:SetChecked(false);options.loreOnlyOpenedPages.scripts.OnClick(options.loreOnlyOpenedPages)
             options.autoRecordMail:SetChecked(true);options.autoRecordMail.scripts.OnClick(options.autoRecordMail)
+            options.tabs.Journals.scripts.OnClick()
+            local single=options.loreSinglePage
+            assert(single:IsShown() and single.label:GetText()=='Display Lore items on a single page')
+            single:SetChecked(false);single.scripts.OnClick(single)
+            assert(settings.loreSinglePage==false)
             ns.LoreSettings.Initialize(settings)
             assert(settings.autoRecordMail and not settings.autoArchiveLore)
             assert(settings.autoArchiveLore==false and settings.loreOnlyOpenedPages==false)
             local e=assert(lore.journal:Create('mystery',{title='Preserved investigation',notes='Keep this'}))
             local db=lore.journal.db;local atlasStore=atlas.journal.records
             journal:ResetDatabase()
-            assert(settings.autoRecordMail==true)
+            assert(settings.autoRecordMail==true and settings.loreSinglePage==false)
             assert(settings.autoArchiveLore==false and settings.loreOnlyOpenedPages==false)
             assert(lore.journal.db==db and lore.journal:Get(e.id).notes=='Keep this')
             assert(atlas.journal.records==atlasStore)

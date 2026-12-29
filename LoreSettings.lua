@@ -1,6 +1,6 @@
 local _, ns = ...
 local S={};ns.LoreSettings=S
-local defaults={autoArchiveLore=true,loreOnlyOpenedPages=true,autoRecordMail=false}
+local defaults={autoArchiveLore=true,loreOnlyOpenedPages=true,autoRecordMail=false,loreSinglePage=true}
 function S.Initialize(db)
     if type(db)~="table" then return end
     S.db=db
@@ -15,7 +15,9 @@ end
 function S.Set(key,value)
     if defaults[key]==nil or not S.db then return end
     S.db[key]=value==true
-    if key=='autoRecordMail' then
+    if key=='loreSinglePage' then
+        if S.refreshReader then S.refreshReader() end
+    elseif key=='autoRecordMail' then
         if S.refreshMail then S.refreshMail() end
     elseif S.tracking then S.tracking:OptionsChanged() end
 end

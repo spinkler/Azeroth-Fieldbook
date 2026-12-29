@@ -645,6 +645,69 @@ class LoreItemTests(unittest.TestCase):
             begin(0);step(1);assert(writing().identity=='gameobject:177199')
         ''')
 
+    def test_inventory_opening_position_survives_movement_reread_and_reload(self):
+        lua = item_client()
+        lua.execute((ROOT / 'CreatureLocations.lua').read_text(encoding='utf-8'), 'AzerothFieldbook', lua.globals().ns)
+        lua.execute('''
+            openerGUID=nil
+            useBag();begin()
+            px=0.40;py=0.31;step(1)
+            local e=assert(writing())
+            local p=assert(e.locations[1])
+            assert(e.identity=='item:3248' and p.mapID==101 and p.x==2500 and p.y==7500)
+            assert(p.precision=='player' and p.meaning=='read-here' and ns.Lore.IsInventoryRead(e,p))
+            close();mapID=102;useBag();begin();step(1);close()
+            j=ns.CreateLoreJournal(saved);e=j:Get(e.id)
+            assert(#e.locations==1 and e.locations[1].mapID==101)
+            assert(e.locations[1].id==p.id and e.locations[1].at==p.at)
+            assert(e.locations[1].x==2500 and e.locations[1].y==7500)
+        ''')
+
+    def test_inventory_reread_adds_missing_page_without_moving_first_pin(self):
+        lua = item_client()
+        lua.execute((ROOT / 'CreatureLocations.lua').read_text(encoding='utf-8'), 'AzerothFieldbook', lua.globals().ns)
+        lua.execute('''
+            book.pages={'A','B'}
+            function ItemTextHasNextPage() return book.page==1 end
+            begin();step(1);close()
+            local e=assert(writing())
+            assert(e.pages[1] and not e.pages[2])
+            mapID=102;px=0.40;py=0.31;begin(2);step(1);close()
+            assert(j:WritingSummary(e).complete and e.pages[2].raw=='B')
+            assert(#e.locations==1 and e.locations[1].mapID==101 and e.locations[1].x==2500)
+        ''')
+
+    def test_inventory_waits_for_the_first_available_coordinates(self):
+        lua = item_client()
+        lua.execute((ROOT / 'CreatureLocations.lua').read_text(encoding='utf-8'), 'AzerothFieldbook', lua.globals().ns)
+        lua.execute('''
+            px=nil;py=nil;begin();step(1);close()
+            local e=assert(writing())
+            assert(#e.locations==1 and not e.locations[1].x)
+            mapID=102;begin();step(1);close()
+            assert(#e.locations==1)
+            px=0.28;py=0.56;begin();step(1);close()
+            mapID=101;px=0.62;begin();step(1);close()
+            local rows=ns.Lore.LocalLocations(e)
+            assert(#rows==1 and rows[1].mapID==102 and rows[1].x==2800 and rows[1].y==5600)
+        ''')
+
+    def test_inventory_retries_missing_position_once_for_all_pages(self):
+        lua = item_client()
+        lua.execute((ROOT / 'CreatureLocations.lua').read_text(encoding='utf-8'), 'AzerothFieldbook', lua.globals().ns)
+        lua.execute('''
+            book.pages={'A','B'}
+            function ItemTextHasNextPage() return book.page==1 end
+            px=nil;py=nil;begin()
+            px=0.37;py=0.58;step(1)
+            local e=assert(writing())
+            assert(e.locations[1].x==3700 and e.locations[1].y==5800)
+            px=0.40;py=0.31;book.page=2;t:Event('ITEM_TEXT_READY');step(1)
+            assert(e.pages[2] and #e.locations==1)
+            close();mapID=102;px=nil;py=nil;begin();step(1)
+            assert(#e.locations==1 and e.locations[1].mapID==101 and e.locations[1].x==3700)
+        ''')
+
     def test_quest_letter_with_missing_creator_is_captured_and_survives_reload(self):
         lua = item_client()
         lua.execute('''

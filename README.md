@@ -1,4 +1,4 @@
-# Azeroth Fieldbook 0.60.0 (Pre-1.0)
+# Azeroth Fieldbook 0.61.0 (Pre-1.0)
 
 Bestiary Options includes a master AFB tooltip switch (on by default) and separate
 spell observation/ID chat feedback (off by default). Player debuffs and Loss of
@@ -55,15 +55,22 @@ page navigation; keep the source open while it runs. Automatically retrieved
 pages remain distinct from pages you personally opened. Partial captures retain
 their text, and unavailable sources can be transcribed manually.
 
-- **Sources** shows saved pages, gaps, passages and translations. Use the
-  selector and arrows at the top of the tab to change pages. The date and
-  time tell you when a page was opened, retrieved automatically or recorded.
-  Select **Show source details** to see the full record. The Chronicle
-  remembers whether you left these details open for each entry.
+- **Sources** shows saved pages, gaps, passages and translations in one
+  scrollable view by default. For the page selector and arrows, turn off
+  **Options > Journals > Lorekeeper's Chronicle > Display Lore items on a single page**.
+  Select a page heading for narration or translation. Consecutive pages opened
+  or retrieved in the same minute show the timestamp on the first page only.
+  Hover over a page to shorten its divider and reveal **Show details**.
+  The divider returns to full width when the link is hidden.
+  Amber notices mark known gaps. Each view remembers its own place.
 - **Entry & notes** shows capture details, encounter dates, observations and
   private notes. Use **Edit** to update your own writing.
 - **Location** lists recorded positions and text-only references. Select a
   location to show its map, or click a pin to find the corresponding record.
+  **Inventory item read here** marks the first position the Chronicle could
+  record when you opened an item from your bags. Rereading it elsewhere
+  keeps that pin in place. If coordinates were unavailable, reopen the item
+  to record a position. The item's original location remains unknown.
   Dungeon and raid readings use the entrance observed by Adventurer’s Annals.
   When the entrance is unknown, the instance name is saved without a pin.
 - **Related** opens linked evidence. Choose **Manage links** to search for
@@ -122,9 +129,9 @@ qualify the displayed text. This applies to both carried books and world books.
 When several sources share a catalogue title, each source’s tooltip needs its
 own matching ID before the Unread hint clears.
 
-With **Spoken**, **Spoken Readables** and a matching voice pack enabled, a **Play**
-button appears beside the selected writing's title for a matching preserved page.
-It becomes **Stop** while that book is queued or speaking. Spoken's discovery
+With **Spoken**, **Spoken Readables** and a matching voice pack enabled, a square
+button with a play triangle appears beside the title for a matching preserved page.
+It shows a stop square while that book is queued or speaking. Spoken's discovery
 locks and whole-book setting apply; playback can continue through later pages.
 From **Entry & notes**, playback starts at the first matching preserved
 page. Personal notes and translations are not narrated. Archive playback leaves
@@ -983,10 +990,13 @@ live testing**. The creature must be alive, out of combat and positively confirm
 within 40 yards. If WoW hides the creature's combat state, the Bestiary skips
 the location. Your own combat state does not affect this check.
 The Bestiary checks your position and eight directions at 14, 28 and 42
-yards. All 25 samples must resolve to one zone. If they consistently resolve
-to a neighbouring zone, the Bestiary records your player map's enclosing zone
-only when the game's live zone name confirms it. Mixed or unreadable samples
-skip the observation. No surveying or debug commands are required.
+yards. Normally all 25 samples must resolve to one zone. If they consistently
+resolve to a neighbouring zone, the Bestiary records your player map's enclosing
+zone only when the game's live zone name confirms it.
+If WoW returns no zone for all 25 positions, the Bestiary accepts the sighting
+only on **Zephras Isle** and only when the player map and live zone agree.
+Partial results, errors, restricted data and off-map samples still block recording.
+No surveying or debug commands are required.
 Clicking a creature still creates its entry even when location recording is
 suppressed. A newly recorded zone announces **New Location Observed** when
 creature announcements are enabled. Saved zones stay silent after reload.

@@ -18,12 +18,25 @@ recorded date and time beside the gold link. The label distinguishes pages
 opened in the original reader from automatic retrieval and manual recording.
 Missing pages have no timestamp or details link.
 
+By default, **Display Lore items on a single page** replaces the
+selector and arrows with one scrollable list. Numbered pages and confirmed
+gaps appear in order, followed by unnumbered pages, passages, translations and
+their originals. A thin gold line fades from each left-aligned heading to the
+right edge. It shortens for **Show details** on hover and stays short while
+**Hide details** is visible. Consecutive pages with the same displayed date and minute
+show it only on the first page. A gap starts a new run. When the capture
+method changes within a minute, its label stays visible. Each saved source
+reveals its **Show details** link on hover. The full timestamp appears in the expanded
+record, where **Hide details** stays visible until collapsed. Selecting a page
+sets the target for Spoken and the translation editor without moving the text.
+The two modes have separate bookmarks. Reports keeps its own selector.
+
 Each entry remembers its active tab, source, details visibility and scroll offsets. The first
 visit to a previously saved entry restores its existing page and offset.
 The full-height reader has 517 units below the tabs. Location uses the top
 260 units for the compact map and controls, with scrollable records below.
 
-The shared Options page contains three character settings in
+The shared Options page contains four character settings in
 `AzerothFieldbookDB`, initialized only when missing:
 
 | Option | Default | Behaviour |
@@ -31,6 +44,7 @@ The shared Options page contains three character settings in
 | Automatically archive readable lore | ON | Quiet capture during supported interactions, independently of which section is open. OFF prevents new automatic capture and cancels traversal. Stored sources, editing and explicit capture/transcription remain available. |
 | Only archive pages I open | ON | Restricts automatic capture to pages presented by normal reader navigation. No automatic page requests. OFF enables bounded whole-book navigation where capabilities permit; turning it back ON cancels further navigation. |
 | Automatically record mail I open | OFF | Copies letters with readable text when opened in the default mail window. The Copy button beside Reply works independently of both book settings. |
+| Display Lore items on a single page | ON | Show all local sources in one scrollable view with numbered headings and amber notices for known gaps. Capture settings stay unchanged. |
 
 Whole-book capture can turn the original reader's pages. Keep the interaction
 open until it completes. A discreet reader footer shows progress; the Lore page
@@ -171,7 +185,8 @@ normal and legacy HTML checksums, with its unique-checksum fallback. Title-only
 matches, live ItemText state, missing pages, personal notes, passages and player
 translations are excluded. No missing archive text is filled from Spoken.
 
-The title's Play/Stop control follows the selected page; the overview uses the
+The title's 24 by 24 button shows a play triangle or a stop square. It follows
+the selected page. The overview uses the
 first matching preserved page. It hides for unavailable recordings, discovery
 locks, disabled parts and the Location and Related tabs. Before playback it rechecks
 `CompendiumHas(book)` and `HasAudio(page)`, then calls
@@ -446,9 +461,23 @@ disjoint partial reads. Overlapping pages must have identical raw source text,
 and known page boundaries must agree. Conflicting versions remain separate;
 ambiguous disjoint pages never choose between conflicting existing versions.
 Unnumbered, manual and received text is not promoted into local captured pages.
-Repeated events in one session remain idempotent. Read-here is always the
-interaction location, including for a carried item; found-here is never
-inferred from opening it.
+Repeated events in one session remain idempotent. For a confirmed item ID,
+**Inventory item read here** identifies the player's position when the reader
+opened. If coordinates are missing, the first archived page gets one more
+chance to supply them on the same map. Later pages reuse the reading position.
+The dungeon and raid entrance rules still apply. No acquisition point is inferred.
+
+The existing item identity and captured read-here location determine the label,
+including on older captures. An inventory writing keeps its first reading pin.
+If only a text observation is available, reopening the item can supply the
+first usable coordinates. Later readings can still add pages. For older or
+merged entries, the map, search and local report selections use the earliest
+positioned reading, or the earliest text observation if none has coordinates.
+Extra saved readings stay intact. Manual locations, reports and world objects
+retain their separate locations.
+Reading the Chronicle, hovering over a bag slot and opening a report never add
+a reading position. Selected locations carry the distinction in the existing
+report label field. Received locations remain attributed to the report.
 
 Version 0.16.3 keeps same-source adjacent page BEGIN events in one session and
 handles READY delivered before a post-call navigation hook. Earlier builds kept
@@ -624,7 +653,7 @@ Implementation ownership:
 | `LoreBook.lua`, `LoreEditors.lua`, `LoreMap.lua`, `LoreReferences.lua` | Catalogue, tabbed reader, four-kind editing, relationships and independent resizable Atlas map. |
 | `LoreReports.lua`, `LoreReportUI.lua` | Selected-source reports, exact previews, bounded literal validation and atomic import. |
 | `AzerothFieldbook.lua`, `AzerothFieldbook.toc`, `FieldbookSections.lua` | Additive loading, SavedVariables, initialization and replacement of the existing Lore placeholder. |
-| `BestiaryPages.lua`, `BestiaryJournal.lua` | Add the required shared Options group and preserve only the two new Lore preferences through Bestiary reset. Existing Bestiary behaviour/data are otherwise unchanged. |
+| `BestiaryPages.lua`, `BestiaryJournal.lua` | Show the shared Lore options and preserve all four character preferences through Bestiary reset. |
 | `tests/test_lore_*.py`, `tests/test_fieldbook_tabs.py` | Focused model/capture/report/widget checks plus real section order, Options and integration regressions. |
 | `AGENTS.md`, `README.md`, `CHANGELOG.md`, architecture/navigation/verification notes and this guide | Version 0.16.0, current feature boundaries and honest verification status. |
 
@@ -702,7 +731,10 @@ event sequence and outcome at the inn still need live confirmation.
 6. Exercise delayed/translated text and genuinely empty pages. Ensure no good
    text disappears and unknown pagination never produces a complete claim.
 7. Compare a carried readable with a fixed source. Open the carried item at an
-   inn: location must say Read here, not origin/found here. Test player-created
+   inn and check **Inventory item read here**. Move, turn a page, then reopen
+   the item elsewhere. Check that new pages are saved and the only automatic
+   pin stays at the inn after reload. Verify the normal **Read here** label
+   and distinct positions for the fixed source. Test player-created
    readable correspondence and mail exclusions where the client provides them.
 8. Speak to a lore NPC, target a different NPC and Save Passage. Check speaker,
    title and quotation attribution. Try the three quest-text surfaces without
@@ -716,9 +748,14 @@ event sequence and outcome at the inn still need live confirmation.
     Without an observed entrance, check that the dungeon name has no pin.
     Check pin and row selection in Location. Confirm that returning
     to Sources restores the selected page after viewing a report or location.
-    Check Show source details and Hide source details on a saved page. Verify
+    Turn off single-page display in Options > Journals. Check Show source
+    details and Hide source details on a saved page. Verify
     the date and time remain readable when collapsed, and that a missing page
     shows no date. Check the report selector independently of the page arrows.
+    Enable single-page display in Options > Journals. Verify that the selector
+    and both arrows disappear. Scroll through a partial book, check the muted
+    headings and amber gap notices, then fill a gap and check its text. Switch
+    back to paged reading and verify both bookmarks after a reload.
 11. Create a mystery, link writing/person/landmark evidence and an existing
     other-section record, set a theory/next step, resolve and reopen. Delete a
     linked source and then the mystery: surviving evidence must remain intact.

@@ -8,7 +8,7 @@ from atlas_test_harness import ENV
 def new_lore_ui():
     lua = new_ui_client([
         'Scrollbars.lua', 'CreatureLocations.lua', 'FieldbookShell.lua',
-        'AtlasJournal.lua', 'AtlasUI.lua', 'AtlasMap.lua', 'LoreJournal.lua',
+        'AtlasJournal.lua', 'AtlasUI.lua', 'AtlasMap.lua', 'LoreJournal.lua', 'LoreSettings.lua',
         'LoreReferences.lua', 'LoreMap.lua', 'LoreEditors.lua', 'LoreSpoken.lua', 'LoreBook.lua',
     ])
     lua.execute(ENV)
@@ -16,6 +16,8 @@ def new_lore_ui():
         timers={};C_Timer={After=function(_,fn) timers[#timers+1]=fn end}
         function flush() local pending=timers;timers={};for _,fn in ipairs(pending) do fn() end end
         L=ns.Lore;saved={};j=ns.CreateLoreJournal(saved)
+        -- Start with a saved paged preference for the page navigation tests.
+        ns.LoreSettings.Initialize({loreSinglePage=false})
         t={GetStatus=function() return 'Capture waits for a readable interaction.' end,
             RecordPerson=function() return j:Create('person',{title='Synthetic speaker'}) end,
             SavePassage=function() return nil,'No current dialogue.' end,
@@ -179,6 +181,169 @@ class LoreUITests(unittest.TestCase):
             assert(reader:GetHeight()==517 and not m.mapArea:IsShown())
             assert(m.notesOverlay.point[3]==-148 and m.notesOverlay:GetHeight()==553)
             assert(snapshot(e)==before,'Reading controls must not modify the preserved entry')
+        ''')
+
+    def test_single_page_orders_sources_marks_gaps_and_refreshes_in_place(self):
+        self.lua.execute('''
+            local e=writing()
+            e.pages[3].raw=string.rep('Long third page. ',260)
+            e.lastPage=nil
+            e.notes='Private notes'
+            e.reports={{sender='Courier',pages={{number=2,raw='Reported text',nature='source'}}}}
+            local before=snapshot(e)
+            c:Select(e.id)
+            ns.LoreSettings.Set('loreSinglePage',true)
+            local reader=m.reader
+            for _,control in ipairs({m.sourceMenu,m.pagePrevious,m.pageNext,m.reportMenu,
+                reader.text,reader.header,reader.sourceTime,reader.sourceToggle}) do assert(not control:IsShown()) end
+            local rows=reader.sourceRows
+            assert(#rows==3 and rows[1].top==0 and rows[2].top>rows[1]:GetHeight())
+            assert(rows[3].top>rows[2].top+rows[2]:GetHeight())
+            assert(rows[1].title:GetText():find('Page 1') and rows[1].title:GetText():find('Opened'))
+            assert(rows[1].text:GetText():find('First paragraph — café.',1,true))
+            assert(not rows[1].text:GetText():find('<HTML>',1,true))
+            assert(rows[2].title:GetText()=='Page 2 — missing' and not rows[2].details:IsShown())
+            assert(rows[2].text:GetText():find('has not been preserved',1,true))
+            assert(rows[2].text.textColor[2]<rows[1].text.textColor[2])
+            assert(rows[3].title:GetText():find('Retrieved') and rows[3].text:GetText()==e.pages[3].raw)
+            assert(rows[3].parent:GetHeight()>reader:GetHeight())
+            click(rows[3].details)
+            assert(rows[3].meta:IsVisible() and rows[3].meta:GetText():find('not personally opened',1,true))
+            assert(not rows[1].meta:IsShown() and snapshot(e)==before)
+            reader:SetVerticalScroll(65)
+            click(m.detailButtons.reports)
+            assert(m.reportMenu:IsVisible() and not rows[1]:IsShown())
+            c:Page(0,'report:1:page:1')
+            assert(reader.text:GetText()=='Reported text' and reader.header:IsVisible())
+            click(m.detailButtons.sources)
+            assert(reader:GetVerticalScroll()==65 and rows[3].meta:IsVisible())
+            e.pages[2]={number=2,raw='Recovered text',nature='source',method='displayed',at=now}
+            j:Changed(e);flush()
+            assert(rows[2].title:GetText():find('Page 2') and not rows[2].title:GetText():find('missing'))
+            assert(rows[2].details:IsVisible() and rows[2].text:GetText()=='Recovered text')
+            assert(rows[2].text.textColor[2]==rows[1].text.textColor[2])
+            assert(reader:GetVerticalScroll()==65)
+        ''')
+
+    def test_show_details_follows_the_hovered_page_and_its_link(self):
+        self.lua.execute('''
+            ns.LoreSettings.Initialize({})
+            local e=writing();c:Select(e.id)
+            local first,gap,third=unpack(m.reader.sourceRows)
+            local link=first.details
+            local caption=link.caption
+            local height,rule=first:GetHeight(),first.rule:GetWidth()
+            assert(not caption:IsVisible() and not third.details.caption:IsVisible())
+            first.scripts.OnEnter(first)
+            assert(caption:IsVisible() and not third.details.caption:IsVisible())
+            local short=first.rule:GetWidth()
+            assert(first:GetHeight()==height and short<rule)
+            assert(first.title:GetWidth()+10+rule==first:GetWidth())
+            assert(first.title:GetWidth()+10+short+link:GetWidth()<=first:GetWidth())
+            first.scripts.OnLeave(first)
+            link.scripts.OnEnter(link)
+            assert(caption:IsVisible() and caption:GetText()=='Show details')
+            click(link);link.scripts.OnLeave(link)
+            assert(first.meta:IsVisible() and caption:IsVisible() and caption:GetText()=='Hide details')
+            assert(first.rule:GetWidth()==short)
+            link.scripts.OnEnter(link);click(link)
+            assert(not first.meta:IsVisible() and caption:IsVisible() and caption:GetText()=='Show details')
+            first.scripts.OnEnter(first);link.scripts.OnLeave(link)
+            assert(caption:IsVisible())
+            first.scripts.OnLeave(first)
+            assert(first.rule:GetWidth()==rule)
+            gap.scripts.OnEnter(gap)
+            assert(gap.title:GetWidth()+10+gap.rule:GetWidth()==gap:GetWidth())
+            assert(not caption:IsVisible() and not gap.details.caption:IsVisible())
+            gap.scripts.OnLeave(gap)
+            third.scripts.OnEnter(third)
+            assert(third.details.caption:IsVisible() and not caption:IsVisible())
+            third.scripts.OnLeave(third);third.details.scripts.OnEnter(third.details)
+            click(m.detailButtons.overview);click(m.detailButtons.sources)
+            assert(not third.details.caption:IsVisible())
+        ''')
+
+    def test_single_page_fades_from_left_and_shows_the_first_timestamp_in_each_run(self):
+        self.lua.execute('''
+            ns.LoreSettings.Initialize({})
+            ns.AtlasUI.Date=function(at) return at<now+60 and '27 Dec 2026, 21:34' or '27 Dec 2026, 21:35' end
+            local e=writing()
+            local function add(number,offset,method)
+                e.pages[number]={number=number,raw='Text',at=now+offset,nature='source',
+                    origin='captured',method=method or 'displayed',personallyViewed=true}
+            end
+            add(2,1);add(3,59);add(4,60);add(5,65);add(6,70,'automatic');add(7,75,'automatic')
+            add(9,80,'automatic');add(10,0)
+            e.lastPage=10
+            c:Select(e.id)
+            local rows=m.reader.sourceRows
+            local function heading(i) return plain(rows[i].title:GetText()) end
+            assert(heading(1):find('Opened 27 Dec 2026, 21:34',1,true))
+            assert(heading(2)=='Page 2' and heading(3)=='Page 3')
+            assert(heading(4):find('Opened 27 Dec 2026, 21:35',1,true) and heading(5)=='Page 5')
+            assert(heading(6):find('Retrieved') and not heading(6):find('21:35') and heading(7)=='Page 7')
+            assert(heading(8):find('missing',1,true) and heading(9):find('Retrieved 27 Dec 2026, 21:35',1,true))
+            assert(heading(10):find('Opened 27 Dec 2026, 21:34',1,true))
+            for _,row in ipairs(rows) do
+                assert(row.title.justifyH=='LEFT' and row.title.point[2]==0)
+                local point=row.rule.point
+                assert(point[1]=='LEFT' and point[2]==row.title and point[3]=='RIGHT' and point[5]==0)
+                assert(row.rule:IsShown() and row.title:GetWidth()+point[4]+row.rule:GetWidth()<=row:GetWidth())
+            end
+            assert(rows[2].rule:GetWidth()>rows[1].rule:GetWidth())
+            click(rows[2].details)
+            assert(rows[2].meta:GetText():find('Opened 27 Dec 2026, 21:34',1,true))
+            assert(heading(2)=='Page 2')
+        ''')
+
+    def test_single_page_keeps_empty_unknown_and_translated_sources_distinct(self):
+        self.lua.execute('''
+            ns.LoreSettings.Initialize({})
+            local e=writing()
+            e.pages[2]={number=2,raw='',nature='source'}
+            e.pages['unknown:1']={raw='Unnumbered fragment',nature='source'}
+            c:Select(e.id)
+            local rows=m.reader.sourceRows
+            assert(rows[2].text:GetText()=='[This source page was empty.]' and rows[2].details:IsVisible())
+            assert(rows[4].title:GetText():find('Page order unknown') and rows[4].text:GetText()=='Unnumbered fragment')
+            c:Translation()
+            local p=c.panels.translation
+            p.from:SetText('Darnassian');p.raw:SetText('Translation of the first page');click(p.save)
+            assert(rows[5].title:GetText():find('Darnassian') and rows[5].text:GetText()=='Translation of the first page')
+            assert(m.reading.source==rows[5].id and rows[6].title:GetText():find('Original for'))
+            assert(rows[6].text:GetText()==rows[1].text:GetText())
+        ''')
+
+    def test_single_page_bookmarks_selection_and_reused_rows(self):
+        self.lua.execute('''
+            local a=writing()
+            a.pages[3].raw=string.rep('Third page of a long work. ',240)
+            local b=assert(j:Create('writing',{title='Transcript'}))
+            local p=assert(j:AddPassage(b.id,{raw='Handwritten |Ticon|t text',nature='source',origin='manual',method='manual'}))
+            c:Select(a.id);c:Page(2);m.reader:SetVerticalScroll(82)
+            ns.LoreSettings.Set('loreSinglePage',true)
+            local rows=m.reader.sourceRows
+            assert(m.reader:GetVerticalScroll()==0 and m.reading.source=='page:1')
+            m.reader:SetVerticalScroll(128);click(rows[3])
+            assert(m.reading.source=='page:3' and m.reader:GetVerticalScroll()==128)
+            c:Translation()
+            assert(c.panels.translation.originalDetails.sourceRaw==a.pages[3].raw);c:ClosePanel()
+            c:Select(b.id)
+            assert(rows[1].id=='passage:'..p.id and rows[1].title:GetText():find('Passage 1'))
+            assert(not rows[1].text:GetText():find('|T',1,true) and not rows[2]:IsShown())
+            assert(m.reader:GetVerticalScroll()==0)
+            c:Select(a.id)
+            assert(m.reader:GetVerticalScroll()==128 and m.reading.source=='page:3')
+            ns.LoreSettings.Set('loreSinglePage',false)
+            assert(m.sourceMenu:IsVisible() and m.sourceMenu:GetText()=='Page 3')
+            assert(m.pagePrevious:IsVisible() and m.pageNext:IsVisible() and not rows[1]:IsShown())
+            assert(m.reader:GetVerticalScroll()==82 and m.reader.text:GetText()==a.pages[3].raw)
+            click(m.pagePrevious);assert(m.reader.text.textColor[2]<1)
+            ns.LoreSettings.Set('loreSinglePage',true)
+            assert(m.reader:GetVerticalScroll()==128 and m.reading.source=='page:3')
+            c:Page(0,'page:1');assert(m.reader:GetVerticalScroll()==0)
+            c:Page(0,'page:3');assert(m.reader:GetVerticalScroll()==rows[3].top)
+            assert(m.reading.scroll==rows[3].top)
         ''')
 
     def test_source_details_follow_each_entry_and_keep_the_original_capture_time(self):
@@ -408,6 +573,40 @@ class LoreUITests(unittest.TestCase):
             click(p.save);assert(#e.locations==2 and e.locations[2].meaning=='landmark' and e.locations[2].x==6000)
             assert(not AzerothFieldbookAtlasDB)
             c:SetView('entry');assert(not m.mapArea:IsShown() and m.reader:IsShown() and m.detailButtons.overview.afbSelected)
+        ''')
+
+    def test_inventory_reading_positions_are_distinct_from_world_and_manual_locations(self):
+        self.lua.execute('''
+            local item=assert(j:CapturePage({sessionID='carried',title='Letter',identity='item:123'},
+                {number=1,raw='Letter text',first=true,last=true}))
+            -- Older or merged records can have a later reading stored first.
+            local later=L.CurrentLocation('read-here')
+            later.zone='Later zone';later.x=4500;later.at=item.locations[1].at+10
+            assert(j:AddLocation(item.id,later))
+            item.locations[1],item.locations[2]=item.locations[2],item.locations[1]
+            assert(j:AddLocation(item.id,{zone='A town',meaning='found-here',origin='manual'}))
+            local before=snapshot(item)
+            c:Select(item.id);click(m.detailButtons.locations)
+            assert(m.map.displayedMapID==101 and m.map.pins[1]:IsShown())
+            assert(m.locationMenu:GetText():find('Inventory item read here',1,true))
+            assert(m.locationDescription.text:GetText():find('25.00, 75.00',1,true))
+            assert(c:LocationRows():find('Player position when opened',1,true))
+            assert(c:Overview(item):find('Inventory item',1,true))
+            assert(c:SourceText(item,{page=item.pages[1]}):find('inventory item',1,true))
+            assert(#c.locations==2 and #item.locations==3)
+            assert(not m.map.pins[2] or not m.map.pins[2]:IsShown())
+            assert(L.LocationLabel(c.locations[2]):find('Found here') and not L.IsInventoryRead(item,c.locations[2]))
+            assert(#j:List({zone='Later zone'})==0 and #j:List({query='Later zone'})==0)
+            assert(snapshot(item)==before)
+            local world=assert(j:CapturePage({sessionID='world',title='Plaque',identity='gameobject:123',
+                location=L.CurrentLocation('read-here')},{number=1,raw='World text',first=true,last=true}))
+            c:Select(world.id);click(m.detailButtons.locations)
+            assert(m.locationMenu:GetText():find('Read here') and not c:LocationRows():find('Inventory item'))
+            assert(not c:Overview(world):find('Inventory item'))
+            local elsewhere=L.CurrentLocation('read-here');elsewhere.x=4500
+            assert(j:CapturePage({sessionID='world-again',title='Plaque',identity='gameobject:123',
+                location=elsewhere},{number=1,raw='World text',first=true,last=true}))
+            assert(#world.locations==2 and #L.VisibleLocations(world)==2)
         ''')
 
     def test_dungeon_read_uses_matching_annals_entrance(self):

@@ -73,7 +73,8 @@ function locations.Observation()
 end
 
 -- Automatic live-test observations: positive range <=40 yards and a fixed
--- 42-yard map guard. Unknown samples reject; no gap inference or surveying.
+-- 42-yard map guard. Only Zephras Isle permits 25 nil lookup results.
+local ZEPHRAS_ISLE=2521
 locations.prototypeEnabled=true
 locations.prototypeLookup="zone"
 locations.BORDER_YARDS=42
@@ -172,7 +173,7 @@ local function lookupPosition(row,query,x,y,zone)
     local ok,info=pcall(fn,query.mapID,x,y)
     if not ok then row.detail="position lookup API error";return end
     if not public(info) then row.detail="secret lookup result";return end
-    if info==nil then row.detail="position lookup returned nil";return end
+    if info==nil then row.nilLookup=true;row.detail="position lookup returned nil";return end
     if type(info)~="table" then row.detail="invalid lookup result";return end
     classifyPosition(row,read(function() return info.mapID end),zone)
 end
@@ -222,7 +223,7 @@ function locations.BorderCheck(force,lookup)
         result.reason="yard scale unavailable";return result
     end
     result.width,result.height=w,h
-    local mixedZones=false
+    local mixedZones,nilLookups=false,0
     for _,offset in ipairs(probeOffsets) do
         local dx,dy=offset[1],offset[2]
         local qx,qy=x+dx/w,y+dy/h
@@ -230,13 +231,20 @@ function locations.BorderCheck(force,lookup)
         if finite(qx,0,1) and finite(qy,0,1) then lookupPosition(row,query,qx,qy,zone)
         else row.state="outside query map" end
         result.rows[#result.rows+1]=row
+        if row.nilLookup then nilLookups=nilLookups+1 end
         local category=row.state=="same zone" and "same" or (row.state=="different zone" and "different" or "unknown")
         result.counts[category]=result.counts[category]+1
         if row.zoneID~=result.rows[1].zoneID then mixedZones=true end
     end
     result.centre=result.rows[1]
     result.centreMismatch=result.centre.state=="different zone"
-    if result.counts.unknown>0 then
+    -- On Zephras Isle the client can return nil for the entire circle.
+    -- Only count successful nil responses, never errors, secrets or off-map samples.
+    if nilLookups==#probeOffsets and map.mapID==ZEPHRAS_ISLE and zone.mapID==ZEPHRAS_ISLE
+        and result.lookup=="zone" and map.name==zone.name and result.liveZoneName==zone.name then
+        result.allowed=true
+        result.reason="Zephras Isle fallback (25 nil lookups and a matching live zone)"
+    elseif result.counts.unknown>0 then
         result.reason="border lookup unavailable"
     elseif mixedZones then
         result.reason="another zone within border guard"
@@ -323,7 +331,7 @@ local function reportNearby(say,journal)
 end
 function locations.ReportPrototype(say,journal)
     say("Nearby observations: "..(locations.prototypeEnabled and "recording on (default)" or "recording paused until /reload"))
-    say("Probe revision 10: positive range <=40 yards; all 25 samples within 42 yards must agree. Uniform overlaps require the live zone to confirm the player map.")
+    say("Probe revision 11 requires positive range <=40 yards and 25 samples within 42 yards. Uniform overlaps require live zone confirmation. Only Zephras Isle accepts 25 nil results with a matching live zone.")
     say("Each individual can qualify once while remembered. Seeing it fight excludes further observations even after combat ends. Credited kills record positions separately.")
     if journal then
         local stats=journal.prototypeLocationStats

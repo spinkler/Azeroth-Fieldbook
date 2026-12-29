@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.61.0 - 2026-12-29
+
+- **Bestiary** can now record nearby creatures on Zephras Isle when all 25 map lookups return no zone and the live zone confirms the island. New sightings supply **Observed levels** in Traveller's Atlas. Range and combat checks still apply. Updated the location report, help and regression tests.
+- Lightened the parchment behind journal text, matching panels and scroll fades when **Dark Mode** is off. Added a test for switching themes and adjusting brightness.
+- **Lorekeeper’s Chronicle** adds **Display Lore items on a single page** under **Options > Journals**. It starts on, replacing the Sources selector and arrows with continuous scrolling and left-aligned page headings with fading gold lines. Consecutive pages with matching timestamps show the time once. The divider reaches the right edge and shortens on hover to reveal **Show details**. **Hide details** stays visible while the record is open. Known gaps have amber notices in both views. Each view remembers its own place. Select a page for Spoken narration or translation. Updated help and added tests for the setting, page order, gap filling, bookmarks, hover controls and page selection.
+- **Spoken** now uses a square play/stop button beside the writing's title. **Inventory item read here** distinguishes your reading position from a world object on the map and in shared locations. The Chronicle keeps the first available reading position for each inventory book. Rereads can fill missing pages without adding pins. Older extra pins are hidden and their records preserved. Added tests for playback controls, missing coordinates, rereads, reloads, report labels and preservation of manual locations during account imports.
+
 ## v0.60.0 - 2026-12-29
 
 - **Bestiary** now centres the **No locations recorded yet** heading and guide across the full Locations panel. The map background and side text stay hidden so the journal artwork shows through. Updated the guide and added tests for empty entries, unavailable maps and switching back to recorded locations.

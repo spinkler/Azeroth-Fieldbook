@@ -16,13 +16,18 @@ local statusNames={unread="Unread",partial="Partial archive",complete="Complete 
 local mysteryNames={open="Open",investigating="Investigating",resolved="Resolved by me"}
 local natureNames={source="Preserved source text",translation="Player translation",observation="Direct observation",account="Reported account",interpretation="Personal interpretation",annotation="Annotation",paraphrase="Paraphrase",rumour="Rumour",theory="Working theory"}
 local function dateText(at) return at and U.Date(at) or "Time unknown" end
+local function sourceMethod(p)
+    -- A later visit does not change how the page was first captured.
+    if p.method=="automatic" then return "Retrieved" end
+    if p.origin=="captured" and p.personallyViewed then return "Opened" end
+    return "Recorded"
+end
 local function sourceTime(p)
     if not p.at then return "Time unknown" end
-    -- The timestamp belongs to the original capture, even if the player later
-    -- opens a page that the book traversal retrieved automatically.
-    if p.method=="automatic" then return "Retrieved "..dateText(p.at) end
-    if p.origin=="captured" and p.personallyViewed then return "Opened "..dateText(p.at) end
-    return "Recorded "..dateText(p.at)
+    return sourceMethod(p).." "..dateText(p.at)
+end
+local function sourceDate(row)
+    return row.page and sourceTime(row.page) or ("Translation recorded "..dateText(row.translationAt))
 end
 local function nonempty(value,fallback) return type(value)=="string" and value~="" and value or fallback end
 local function latestReceipt(report)
@@ -100,6 +105,130 @@ local function sourceReader(c,shell)
     local text=U.Label(body,"",0,0,width,"GameFontHighlight")
     text:SetWordWrap(true);text:SetSpacing(4)
     local path,size,flags=text:GetFont()
+    local function setBody(label,value,source,missing)
+        if path and type(size)=="number" then label:SetFont(path,size+(source and 4 or 0),flags) end
+        if missing then label:SetTextColor(0.94,0.65,0.43)
+        elseif source then label:SetTextColor(1,1,1)
+        else label:SetTextColor(0.75,0.8,0.8) end
+        label:SetText(L.Safe(value or ""))
+    end
+
+    -- One measured label per page keeps long works scrollable without joining
+    -- their text or losing the individual targets for narration and translation.
+    reader.sourceRows={}
+    local detailWidth=110
+    local gold=CreateColor and CreateColor(0.86,0.72,0.47,1)
+    local clear=CreateColor and CreateColor(0.86,0.72,0.47,0)
+    local function refreshDetails(row)
+        local visible=row.details:IsShown() and (row.meta:IsShown() or row.hoverOwner~=nil)
+        row.details.caption:SetShown(visible)
+        local length=width-row.title:GetWidth()-10-(visible and detailWidth+10 or 0)
+        row.rule:SetShown(length>=16)
+        if length>=16 then row.rule:SetSize(length,1) end
+    end
+    local function createSourceRow()
+        local row=CreateFrame("Button",nil,body)
+        row:SetWidth(width)
+        row.title=U.Label(row,"",0,-2,width-detailWidth,"GameFontHighlightSmall")
+        row.title:SetTextColor(0.80,0.72,0.56);row.title:SetWordWrap(true)
+        row.rule=row:CreateTexture(nil,"ARTWORK")
+        row.rule:SetPoint("LEFT",row.title,"RIGHT",10,0)
+        if gold and row.rule.SetGradient then
+            row.rule:SetTexture("Interface\\Buttons\\WHITE8X8")
+            row.rule:SetGradient("HORIZONTAL",gold,clear)
+        else row.rule:SetColorTexture(0.86,0.72,0.47,0.55) end
+        row.details=CreateFrame("Button",nil,row)
+        row.details:SetPoint("TOPRIGHT");row.details:SetSize(detailWidth,20)
+        row.details.caption=U.Label(row.details,"",0,-2,detailWidth,"GameFontHighlightSmall")
+        row.details.caption:SetJustifyH("RIGHT");row.details.caption:SetTextColor(0.82,0.73,0.54)
+        row.details:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+        row.meta=U.Label(row,"",0,0,width,"GameFontHighlight")
+        row.meta:SetWordWrap(true);row.meta:SetSpacing(3);row.meta:SetTextColor(0.65,0.65,0.65)
+        row.text=U.Label(row,"",0,0,width,"GameFontHighlight")
+        row.text:SetWordWrap(true);row.text:SetSpacing(4)
+        -- Keep the hit area stable as the pointer crosses from text to link.
+        local function enter(self)
+            row.hoverOwner=self
+            refreshDetails(row)
+        end
+        local function leave(self)
+            if row.hoverOwner==self or not row:IsVisible() then
+                row.hoverOwner=nil
+                refreshDetails(row)
+            end
+        end
+        for _,target in ipairs({row,row.details}) do
+            target:SetScript("OnEnter",enter)
+            target:SetScript("OnLeave",leave)
+            target:SetScript("OnHide",leave)
+        end
+        row:SetScript("OnClick",function()
+            m.position.source=row.id
+            c:RefreshReader(c.journal:Get(c.state.selected),"sources")
+        end)
+        row.details:SetScript("OnClick",function()
+            local p=m.position
+            if type(p.expanded)~="table" then p.expanded={} end
+            p.expanded[row.id]=not p.expanded[row.id] or nil
+            m.readerKey=nil
+            c:RefreshReader(c.journal:Get(c.state.selected),"sources")
+        end)
+        return row
+    end
+    local function layoutSources(sources,position)
+        local count,top=0,0
+        local lastDate,lastMethod
+        local e=sources and c.journal:Get(c.state.selected)
+        for _,source in ipairs(sources or {}) do
+            if source.tab=="sources" then
+                count=count+1
+                local row=reader.sourceRows[count]
+                if not row then row=createSourceRow();reader.sourceRows[count]=row end
+                row.id,row.top=source.id,top
+                row:ClearAllPoints();row:SetPoint("TOPLEFT",0,-top)
+                local content,meta,lore=c:SourceText(e,source)
+                local expanded=meta~=nil and type(position.expanded)=="table" and position.expanded[source.id]==true
+                -- Group consecutive numbered pages by the displayed minute.
+                -- Preserve a change of capture method even within the same minute.
+                local page=source.number and source.page
+                local date=page and page.at and dateText(page.at)
+                local method=page and sourceMethod(page)
+                local when
+                if date and date==lastDate then
+                    if method~=lastMethod then when=method end
+                elseif meta then when=sourceDate(source) end
+                lastDate,lastMethod=date,method
+                row.title:SetText(L.Safe(source.label)..(when and ("    "..U.DetailPaint(when,"939590")) or ""))
+                local space=width-(meta and detailWidth or 0)
+                local span=math.ceil(row.title:GetUnboundedStringWidth() or row.title:GetStringWidth())+2
+                row.title:SetWidth(math.min(space,span))
+                row.details:SetShown(meta~=nil)
+                row.details.caption:SetText(expanded and "Hide details" or "Show details")
+                row.meta:SetShown(expanded)
+                refreshDetails(row)
+                local y=math.max(24,row.title:GetStringHeight()+10)
+                if expanded then
+                    row.meta:ClearAllPoints();row.meta:SetPoint("TOPLEFT",0,-y)
+                    row.meta:SetText(L.Safe(meta));y=y+row.meta:GetStringHeight()+12
+                end
+                row.text:ClearAllPoints();row.text:SetPoint("TOPLEFT",0,-y)
+                setBody(row.text,lore or content,meta~=nil,source.missing)
+                row:SetHeight(math.ceil(y+row.text:GetStringHeight()));row:Show()
+                top=top+row:GetHeight()+24
+            end
+        end
+        for i=count+1,#reader.sourceRows do reader.sourceRows[i]:Hide() end
+        return math.max(0,top-12)
+    end
+    function reader:MarkSource(id)
+        local top
+        for _,row in ipairs(self.sourceRows) do
+            if not row:IsShown() then break end
+            row.rule:SetAlpha(row.id==id and 0.68 or 0.40)
+            if row.id==id then top=row.top end
+        end
+        return top
+    end
     reader.overviewRows={}
     local function createRow()
         local row=CreateFrame("Button",nil,body)
@@ -118,7 +247,7 @@ local function sourceReader(c,shell)
         end)
         return row
     end
-    function reader:SetText(content,metadata,lore,blocks,selected,position)
+    function reader:SetText(content,metadata,lore,blocks,selected,position,allSources)
         local hasSource=metadata~=nil
         local localSource=selected and selected.tab=="sources"
         local report=selected and selected.tab=="reports"
@@ -128,8 +257,7 @@ local function sourceReader(c,shell)
         toggle:SetShown(collapsible==true)
         stamp:SetShown(collapsible and not expanded or false)
         if collapsible then
-            local when=selected.page and sourceTime(selected.page) or ("Translation recorded "..dateText(selected.translationAt))
-            stamp:SetText(when)
+            stamp:SetText(sourceDate(selected))
             toggle:SetWidth(expanded and width or width-math.min(stamp:GetStringWidth(),stamp:GetWidth())-10)
             toggle.caption:SetText(expanded and "Hide source details" or "Show source details")
             top=54
@@ -139,11 +267,10 @@ local function sourceReader(c,shell)
         header:ClearAllPoints();header:SetPoint("TOPLEFT",0,-top)
         if header:IsShown() then top=top+header:GetStringHeight()+20 end
         text:ClearAllPoints();text:SetPoint("TOPLEFT",0,-top)
-        if path and type(size)=="number" then text:SetFont(path,size+(hasSource and 4 or 0),flags) end
-        if hasSource then text:SetTextColor(1,1,1) else text:SetTextColor(0.75,0.8,0.8) end
-        text:SetText(L.Safe(hasSource and lore or content))
-        text:SetShown(not blocks)
-        local contentHeight=blocks and 0 or top+text:GetStringHeight()+12
+        setBody(text,hasSource and lore or content,hasSource,selected and selected.missing)
+        text:SetShown(not blocks and not allSources)
+        local contentHeight=layoutSources(allSources,position)
+        if text:IsShown() then contentHeight=top+text:GetStringHeight()+12 end
         for i,block in ipairs(blocks or {}) do
             local row=self.overviewRows[i]
             if not row then row=createRow();self.overviewRows[i]=row end
@@ -266,6 +393,7 @@ function ns.CreateLoreBook(journal,tracking,shell,references)
         if e.sourceTitle and e.sourceTitle~="" then lines[#lines+1]="Observed source title: "..e.sourceTitle end
         if e.kind=="writing" then
             local s=journal:WritingSummary(e)
+            if L.InventoryItemID(e) then lines[#lines+1]="Inventory item. The pin shows your first recorded reading position." end
             lines[#lines+1]=(statusNames[s.status] or "Partial archive").." • Pages captured: "..s.captured..(s.last and s.first==1 and " / "..s.last or " • total unknown")
             if #s.missing>0 then lines[#lines+1]="Missing pages: "..table.concat(s.missing,", ") end
             if s.reason and s.reason~="" then lines[#lines+1]="Capture detail: "..s.reason end
@@ -300,7 +428,7 @@ function ns.CreateLoreBook(journal,tracking,shell,references)
     end
     function c:SourceText(e,row)
         if row.overview then return self:Overview(e) end
-        if row.missing then return "This page has not been preserved. Missing text is never filled from an external source." end
+        if row.missing then return "This page has not been preserved." end
         if row.translationOriginal then
             local t=row.translationOriginal
             local metadata='Original supplied with translation\n'..t.sourceTitle..'\n'..L.TranslationLabel(t)..
@@ -314,8 +442,8 @@ function ns.CreateLoreBook(journal,tracking,shell,references)
             local metadata=provenance(p,row.report,L.IsMail(source))
             if source.subtype and source.subtype~="" then metadata=metadata.."\nSource type: "..source.subtype end
             if not row.report then
-                local itemID=(e.identity or ""):match('^item:(%d+)$')
-                if itemID then metadata=metadata.."\nSource item ID: "..itemID end
+                local itemID=L.InventoryItemID(e)
+                if itemID then metadata=metadata.."\nSource item ID: "..itemID.." (inventory item)" end
             end
             local lore=p.raw=="" and "[This source page was empty.]" or L.Plain(p.raw or "")
             return metadata.."\n\n"..lore,metadata,lore
@@ -337,6 +465,10 @@ function ns.CreateLoreBook(journal,tracking,shell,references)
         for i,p in ipairs(self.locations) do
             local title=L.LocationLabel(p)
             local details={}
+            if not p.reported and L.IsInventoryRead(nil,p) then
+                local label=L.Position(p) and p.source=="" and "Player position when opened" or "Opened"
+                details[#details+1]=label.." "..dateText(p.at)
+            end
             if p.sender then details[#details+1]="Received from: "..p.sender end
             if p.senderClaim then details[#details+1]="Sender claim (not authenticated): "..p.senderClaim end
             if p.source and p.source~="" then details[#details+1]="Source: "..p.source end
@@ -347,6 +479,9 @@ function ns.CreateLoreBook(journal,tracking,shell,references)
             lines[i]=title.."\n"..text
         end
         if #blocks==0 then
+            if L.InventoryItemID(journal:Get(state.selected)) then
+                return "Inventory item. Open it from your bags to record your reading position."
+            end
             return "Add an observation or deliberately place a landmark. A mentioned place does not create a discovered location."
         end
         return table.concat(lines,"\n\n"),nil,nil,blocks
@@ -379,8 +514,9 @@ function ns.CreateLoreBook(journal,tracking,shell,references)
         local m=self.main;if not m or not m.spoken then return end
         local available,playing=false,false
         if ns.LoreSpoken then available,playing=ns.LoreSpoken:Status(self.spokenTarget) end
-        m.spoken:SetShown(available);m.spoken:SetText(playing and "Stop" or "Play")
-        local width=available and 430 or 482
+        m.spoken:SetShown(available)
+        m.spoken.play:SetShown(not playing);m.spoken.stop:SetShown(playing)
+        local width=available and 482-m.spoken:GetWidth()-8 or 482
         m.name:SetWidth(available and math.min(m.name:GetUnboundedStringWidth() or m.name:GetStringWidth(),width) or width)
     end
     function c:RefreshSpoken(e,row,sources)
@@ -413,7 +549,7 @@ function ns.CreateLoreBook(journal,tracking,shell,references)
         tabs.reports:SetEnabled(first.reports~=nil)
         tabs.locations:SetEnabled(e~=nil)
         tabs.related:SetEnabled(e~=nil)
-        local r,tab,position,selected,key,content,metadata,lore,blocks
+        local r,tab,position,selected,key,content,metadata,lore,blocks,allSources
         if e then
             r=state.reading[e.id]
             if type(r)~="table" then r={};state.reading[e.id]=r end
@@ -430,24 +566,29 @@ function ns.CreateLoreBook(journal,tracking,shell,references)
                 tab=e.kind=="writing" and sources[2] and sources[2].tab or "overview"
             end
             r.tab=tab
-            position=r.tabs[tab]
-            if type(position)~="table" then position={};r.tabs[tab]=position end
+            if tab=="sources" and ns.LoreSettings and ns.LoreSettings.Get("loreSinglePage") then allSources=sources end
+            -- Page offsets and whole-work offsets use different coordinates.
+            local bookmark=allSources and "singlePage" or tab
+            position=r.tabs[bookmark]
+            if type(position)~="table" then position={};r.tabs[bookmark]=position end
             if not L.Number(position.scroll,0,10000000) then position.scroll=0 end
             if first[tab] then
                 selected=byID[sourceID or position.source]
                 if not selected or selected.tab~=tab then selected=first[tab] end
                 if position.source~=selected.id then position.scroll=0;position.source=selected.id end
                 r.source,r.scroll=position.source,position.scroll
-                content,metadata,lore,blocks=self:SourceText(e,selected)
+                if not allSources then content,metadata,lore,blocks=self:SourceText(e,selected) end
             elseif tab=="locations" then content,metadata,lore,blocks=self:LocationRows()
             else content,metadata,lore,blocks=self:RelatedRows(e) end
-            key=e.id..":"..(selected and selected.id or tab)
+            -- Any page can change when a gap is filled, even if selection stays put.
+            local part=allSources and ("singlePage:"..journal.revision) or selected and selected.id or tab
+            key=e.id..":"..part
         else
             content="The Atlas remembers where something is. Lorekeeper's Chronicle remembers what you found out about it—and what you still don't understand.\n\nEncounter a source, preserve its words, add your thoughts, connect your evidence and leave yourself a reason to return.\n\nAutomatic book capture works in the background. It never opens this window or changes your selected entry."
         end
         for name,button in pairs(tabs) do button:SetSelected(tab==name) end
         state.view=tab=="locations" and "location" or "entry"
-        local paging=tab=="sources"
+        local paging=tab=="sources" and not allSources
         m.sourceMenu:SetShown(paging);m.pagePrevious:SetShown(paging);m.pageNext:SetShown(paging)
         m.reportMenu:SetShown(tab=="reports")
         if paging then m.sourceMenu:SetText(L.Safe(selected.label))
@@ -468,13 +609,21 @@ function ns.CreateLoreBook(journal,tracking,shell,references)
             m.reader:SetPoint("TOPLEFT",0,-TAB_INSET-inset)
             m.reader:SetHeight(READER_HEIGHT-inset)
         end
-        if m.readerContent~=content or m.readerKey~=key or tab=="locations" or tab=="related" then
-            m.reader:SetText(content,metadata,lore,blocks,selected,position)
+        local redraw=m.readerContent~=content or m.readerKey~=key or tab=="locations" or tab=="related"
+        if redraw then
+            m.reader:SetText(content,metadata,lore,blocks,selected,position,allSources)
             m.readerContent=content;m.readerKey=key
-            m.reader:SetVerticalScroll(position and position.scroll or 0)
+        end
+        local top=allSources and m.reader:MarkSource(selected.id)
+        -- Jump to explicit targets (such as a newly saved translation). Clicking
+        -- a visible page just selects it without moving the reader.
+        local jump=sourceID and top
+        if redraw or jump then
+            m.reader:SetVerticalScroll(jump or (position and position.scroll) or 0)
             m.reader:RefreshScrollBar()
         end
         m.reading,m.position=r,position
+        if jump then self:Remember() end
         self:RefreshSpoken(e,selected,sources)
     end
     function c:DrawIndex(scroll)
@@ -513,6 +662,7 @@ function ns.CreateLoreBook(journal,tracking,shell,references)
         m.locationMenu:SetText(p and L.Safe(L.LocationLabel(p)) or "No recorded location")
         m.locationMenu:SetEnabled(p~=nil)
         local position=p and (p.x and p.y and string.format("%.2f, %.2f",p.x/100,p.y/100) or "Coordinates unknown")
+        if p and not p.reported and L.IsInventoryRead(e,p) then position="Inventory item\n"..position end
         m.locationDescription:SetText(p and (position..(p.note and p.note~="" and "\n"..p.note or ""))
             or "Add a location or keep this entry as text.",m.locationKey~=(p and p.id))
         m.locationKey=p and p.id
@@ -653,7 +803,7 @@ function ns.CreateLoreBook(journal,tracking,shell,references)
                 local zones=root:CreateButton("Zone / location");zones:SetScrollMode(420)
                 checkbox(zones,"All recorded zones","zone",nil)
                 local all={};for _,e in pairs(journal.entries) do
-                    for _,p in ipairs(e.locations) do if p.zone~="" then all[p.zone]=true end end
+                    for _,p in ipairs(L.LocalLocations(e)) do if p.zone~="" then all[p.zone]=true end end
                     for _,r in ipairs(e.reports or {}) do for _,p in ipairs(r.locations or {}) do if p.zone and p.zone~="" then all[p.zone]=true end end end
                 end
                 local names={};for name in pairs(all) do names[#names+1]=name end;table.sort(names)
@@ -761,16 +911,22 @@ function ns.CreateLoreBook(journal,tracking,shell,references)
         local titlePath,titleSize,titleFlags=m.name:GetFont()
         if titlePath and titleSize then m.name:SetFont(titlePath,titleSize+2,titleFlags) end
         U.RevealClippedText(m,m.name)
-        m.spoken=U.Button(m,"Play",0,0,44,function()
+        m.spoken=U.Button(m,"",0,0,24,function()
             local ok,err
             if ns.LoreSpoken then ok,err=ns.LoreSpoken:Toggle(c.spokenTarget) end
             if not ok then c:Message(err) end
             c:UpdateSpokenButton()
         end)
         m.spoken:ClearAllPoints();m.spoken:SetPoint("LEFT",m.name,"RIGHT",8,0)
+        m.spoken.play=m.spoken:CreateTexture(nil,"OVERLAY")
+        m.spoken.play:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
+        m.spoken.play:SetSize(14,16);m.spoken.play:SetPoint("CENTER",1,0)
+        m.spoken.stop=m.spoken:CreateTexture(nil,"OVERLAY")
+        m.spoken.stop:SetColorTexture(1,0.82,0.14,1)
+        m.spoken.stop:SetSize(10,10);m.spoken.stop:SetPoint("CENTER")
         m.spoken:SetScript("OnEnter",function(self)
             if GameTooltip then
-                GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText("Spoken narration")
+                GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(self.stop:IsShown() and "Stop Spoken narration" or "Play Spoken narration")
                 GameTooltip:AddLine("Play or stop this writing's recording from the selected page. Spoken's whole-book setting may continue through later pages. Archive playback does not mark the original book found or read.",1,1,1,true)
                 GameTooltip:Show()
             end
@@ -878,7 +1034,7 @@ function ns.CreateLoreBook(journal,tracking,shell,references)
         c:Refresh()
     end
     shell:RegisterSection("lore",{title="Lorekeeper's Chronicle",icon=icons.writing,frameName="AzerothFieldbookLoreSection",build=build,sharedEventLog=true,
-        help=L.HELP or "Lorekeeper's Chronicle preserves writings, significant places, people and personal investigations. Use search and Filters to find known entries by kind, location or source.\n\nOpen a supported readable source to archive its text. Automatically archive readable lore and Only archive pages I open both start on in Options. Turn off the second option to request the whole accessible book where supported; keep the reader open while pages are retrieved. An interrupted capture can leave a partial archive. Automatically retrieved pages are labelled separately from pages presented to you; neither proves you read or understood them.\n\nUse Record… > Capture / retry current text for an open supported source, or Record… > Transcribe writing for a manual entry. After saving, Sources / manage > Add passage / transcription lets you enter source text. Edit keeps your description and private notes separate from that text.\n\nFor People, use Record… > Record current Person with a supported NPC selected or in conversation. Save Passage preserves the currently displayed supported gossip or quest text. Manual person and Add passage / transcription let you record other sources yourself.\n\nIn Sources, use the selector and arrows to browse pages, passages and translations. The date and time show when a source was opened, retrieved or recorded. Select Show source details to see the full record. Entry & notes holds your observations. Reports has its own selector for material sent to you. Open Location to browse the map and manage recorded positions. Archived text remains available away from its source and after reload. A partial archive contains only the pages actually preserved.\n\nUse Record… > Record Landmark to create a place entry. Select a pin or a row in Location to inspect a position. Use Place landmark on map to mark one deliberately. Read here records where text was encountered, not where a carried letter originated. Approximate observation positions are distinct from landmark positions.\n\nCreate Mystery records a question, working theory, next step and status. Open evidence in Related. Use Manage links to add or remove connections. Resolved by me is your conclusion and can be reopened. Removing a link does not delete its evidence.\n\nFor a copyable report, select Share > Export report, choose the pages, passages and locations, then Prepare exact preview. Private notes and interpretations start excluded. To receive one, use Share > Import report, paste the text, Preview pasted report, then Accept reported material. Received material retains source attribution and stays separate from your own encounters; accepting it does not verify its claims.\n\nFor a player translation, share the original page with another player. They select it in their reader and use Sources / manage > Add translation of selected text. They can enter readable text or choose their own readable capture, then export Local sources with Passages / translations included. Select your original entry when importing the reply and check Attach to selected entry. Both the translation and its original snapshot remain in the reader, with language labels and translator credit. Translations are player contributions, not automatic decoding.\n\nAccount-wide tracking in Options applies to Lore too. It starts on; turn it off to use this character's separate archive after /reload. Existing character entries import once; later changes in the two scopes stay separate.",
+        help=L.HELP or "Lorekeeper's Chronicle preserves writings, significant places, people and personal investigations. Use search and Filters to find known entries by kind, location or source.\n\nOpen a supported readable source to archive its text. Automatically archive readable lore and Only archive pages I open both start on in Options. Turn off the second option to request the whole accessible book where supported; keep the reader open while pages are retrieved. An interrupted capture can leave a partial archive. Automatically retrieved pages are labelled separately from pages presented to you; neither proves you read or understood them.\n\nUse Record… > Capture / retry current text for an open supported source, or Record… > Transcribe writing for a manual entry. After saving, Sources / manage > Add passage / transcription lets you enter source text. Edit keeps your description and private notes separate from that text.\n\nFor People, use Record… > Record current Person with a supported NPC selected or in conversation. Save Passage preserves the currently displayed supported gossip or quest text. Manual person and Add passage / transcription let you record other sources yourself.\n\nSources shows pages, passages and translations in one scrollable view by default. For a page selector and arrows, turn off Display Lore items on a single page in Options > Journals. Select a page heading for narration or translation. Amber notices mark known gaps. Matching times appear once per run of pages. Hover over a page to reveal Show details. In paged mode, select Show source details for the full record. Entry & notes holds your observations. Reports has its own selector for material sent to you. Open Location to browse the map and manage recorded positions. Archived text remains available away from its source and after reload. A partial archive contains only the pages actually preserved.\n\nUse Record… > Record Landmark to create a place entry. Select a pin or a row in Location to inspect a position. Use Place landmark on map to mark one deliberately. Inventory item read here marks the first recorded position where you opened an item from your bags. Rereading it leaves the pin in place. Its original location remains unknown. Approximate observation positions are distinct from landmark positions.\n\nCreate Mystery records a question, working theory, next step and status. Open evidence in Related. Use Manage links to add or remove connections. Resolved by me is your conclusion and can be reopened. Removing a link does not delete its evidence.\n\nFor a copyable report, select Share > Export report, choose the pages, passages and locations, then Prepare exact preview. Private notes and interpretations start excluded. To receive one, use Share > Import report, paste the text, Preview pasted report, then Accept reported material. Received material retains source attribution and stays separate from your own encounters; accepting it does not verify its claims.\n\nFor a player translation, share the original page with another player. They select it in their reader and use Sources / manage > Add translation of selected text. They can enter readable text or choose their own readable capture, then export Local sources with Passages / translations included. Select your original entry when importing the reply and check Attach to selected entry. Both the translation and its original snapshot remain in the reader, with language labels and translator credit. Translations are player contributions, not automatic decoding.\n\nAccount-wide tracking in Options applies to Lore too. It starts on; turn it off to use this character's separate archive after /reload. Existing character entries import once; later changes in the two scopes stay separate.",
         onOpen=function(context)
             c.main.map:Invalidate()
             if context and context.entryID and journal:Get(context.entryID) then
@@ -886,6 +1042,13 @@ function ns.CreateLoreBook(journal,tracking,shell,references)
                 c:Select(context.entryID)
             else c:Refresh() end
         end})
+    if ns.LoreSettings then
+        ns.LoreSettings.refreshReader=function()
+            if c.main and c.main.detailButtons.sources.afbSelected then
+                c:RefreshReader(journal:Get(state.selected),"sources")
+            end
+        end
+    end
     local previous=journal.onChange
     journal.onChange=function(...)
         if previous then previous(...) end

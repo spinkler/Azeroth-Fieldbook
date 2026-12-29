@@ -5,7 +5,10 @@ L.locationLabels['read-here']=L.locationLabels.read;L.locationLabels['found-here
 L.locationLabels.mentioned="Mentioned place (not discovered)"
 function L.VisibleLocations(e)
     local rows={}
-    for _,p in ipairs(e and e.locations or {}) do rows[#rows+1]=p end
+    for _,p in ipairs(L.LocalLocations(e)) do
+        if L.IsInventoryRead(e,p) then p=L.Copy(p);p.label=L.INVENTORY_READ end
+        rows[#rows+1]=p
+    end
     for index,r in ipairs(e and e.reports or {}) do for number,p in ipairs(r.locations or {}) do
         local copy=L.Copy(p);copy.id="report:"..index..":"..number;copy.origin="reported";copy.reported=true
         copy.claimedMeaning=copy.meaning;copy.meaning="reported";copy.sender=r.receivedFrom;copy.senderClaim=r.sender;rows[#rows+1]=copy
@@ -14,14 +17,16 @@ function L.VisibleLocations(e)
 end
 function L.LocationLabel(p)
     if not p then return "No location recorded." end
+    local inventory=L.IsInventoryRead(nil,p)
     local meaning=L.locationLabels[p.meaning] or p.meaning or "Location"
+    if inventory and not p.claimedMeaning then meaning=L.INVENTORY_READ end
     local text=meaning..": "..((p.zone and p.zone~="") and p.zone or "Unknown zone")
     if p.subzone and p.subzone~="" then text=text.." / "..p.subzone end
     if p.instance and p.instance~="" and p.source=="Adventurer’s Annals entrance" then text=text.." / "..p.instance.." entrance" end
     if p.x and p.y then text=text..string.format(" • %.2f, %.2f",p.x/100,p.y/100)
     else text=text.." • coordinates unknown" end
     if p.origin=="reported" then text=text.." • received report" end
-    if p.claimedMeaning then text=text.." (claimed "..(L.locationLabels[p.claimedMeaning] or p.claimedMeaning)..")" end
+    if p.claimedMeaning then text=text.." (claimed "..(inventory and L.INVENTORY_READ or L.locationLabels[p.claimedMeaning] or p.claimedMeaning)..")" end
     return text
 end
 function ns.CreateLoreMap(parent,journal,getSelection,onSelect,onPlace)

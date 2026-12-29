@@ -46,14 +46,14 @@ function ns.CreateLoreReportUI(parent,journal,getSelected,onChanged,shell)
         MenuUtil.CreateContextMenu(self,function(_,root)
             root:SetScrollMode(440)
             for _,kind in ipairs({'pages','passages','locations','references'}) do
-                local values=base[kind] or (kind=='references' and base.links) or {}
+                local values=kind=='locations' and base==e and L.LocalLocations(e) or base[kind] or (kind=='references' and base.links) or {}
                 local menu=root:CreateButton(kind);menu:SetScrollMode(400)
                 menu:CreateButton('All',function() c.selection[kind]=nil;invalidate() end)
                 menu:CreateButton('None',function() c.selection[kind]={};invalidate() end)
                 local keys={};for key in pairs(values) do keys[#keys+1]=key end
                 table.sort(keys,function(a,b) if type(a)==type(b) then return a<b end;return tostring(a)<tostring(b) end)
                 for _,key in ipairs(keys) do local k=key;local category=kind;local item=values[k]
-                    local caption=category=='pages' and ('Page '..tostring(item.number or '?')) or category=='locations' and L.LocationText(item)
+                    local caption=category=='pages' and ('Page '..tostring(item.number or '?')) or category=='locations' and L.LocationText(item,base)
                         or category=='references' and (item.label or item.name) or (item.source or item.nature or 'Passage')..' '..tostring(k)
                     if category=='passages' and item.translation then caption=L.TranslationLabel(item.translation) end
                     menu:CreateCheckbox(L.Safe(caption or tostring(k)),function() return c.selection[category]==nil or c.selection[category][k]==true end,function()

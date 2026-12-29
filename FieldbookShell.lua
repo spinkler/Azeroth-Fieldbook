@@ -359,8 +359,7 @@ function ns.FieldbookUI.DeletePanel(parent,shell,title,typed)
     p:SetFrameLevel(parent:GetFrameLevel()+30);p:EnableMouse(true)
     p:SetBackdrop({edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=20})
     local paper=p:CreateTexture(nil,"BACKGROUND");paper:SetPoint("TOPLEFT",5,-5);paper:SetPoint("BOTTOMRIGHT",-5,5)
-    paper:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\ParchmentBook.png");paper:SetDesaturated(true)
-    shell:AddBackgroundLayer(paper,0.17,0.17,0.17,true)
+    shell:AddPanelPaper(paper)
     p.paper=paper
     p.title=label(p,title,14,-18,232,"GameFontNormalSmall")
     p.title:SetTextColor(1,0.82,0.14)
@@ -418,7 +417,10 @@ end
 local function applyBackgroundLayer(layer,brightness,darkMode)
     local red,green,blue=layer.red,layer.green,layer.blue
     layer.texture:SetDesaturated(layer.desaturated or darkMode)
-    if darkMode and not layer.fixedStyle then
+    if layer.panelPaper then
+        local tint=darkMode and 0.17 or 0.20
+        red,green,blue=tint,tint,tint
+    elseif darkMode and not layer.fixedStyle then
         brightness=brightness*0.34
         green,blue=red,red
     end
@@ -429,7 +431,10 @@ ns.FieldbookUI.ApplyBackgroundLayer=applyBackgroundLayer
 function ns.CreateFieldbookShell(settings)
     settings=settings or {}
     local shell={sections={}, order={}}
-    local book, addBackgroundLayer
+    local book, registerBackgroundLayer
+    local function addBackgroundLayer(texture,red,green,blue,fixedStyle,desaturated)
+        registerBackgroundLayer({texture=texture,red=red,green=green,blue=blue,fixedStyle=fixedStyle,desaturated=desaturated})
+    end
     local baseScale=1
     local tabTop, tabGap, tabPadding, tabInset = 40, 2, 6, 2
     local layoutWidth,layoutHeight,layoutRight,layoutMaxScale
@@ -565,8 +570,7 @@ function ns.CreateFieldbookShell(settings)
         local darkMode = settings.getDarkMode and settings.getDarkMode() or false
         ns.FieldbookDarkMode=darkMode==true
         local backgroundLayers = {}
-        addBackgroundLayer = function(texture, red, green, blue, fixedStyle, desaturated)
-            local layer = {texture=texture, red=red, green=green, blue=blue, fixedStyle=fixedStyle, desaturated=desaturated}
+        registerBackgroundLayer = function(layer)
             backgroundLayers[#backgroundLayers + 1] = layer
             applyBackgroundLayer(layer,backgroundBrightness,darkMode)
         end
@@ -797,6 +801,11 @@ function ns.CreateFieldbookShell(settings)
     function shell:AddBackgroundLayer(texture,red,green,blue,fixedStyle,desaturated)
         self:EnsureFrame()
         addBackgroundLayer(texture,red,green,blue,fixedStyle,desaturated)
+    end
+    function shell:AddPanelPaper(texture)
+        self:EnsureFrame()
+        texture:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\ParchmentBook.png")
+        registerBackgroundLayer({texture=texture,panelPaper=true})
     end
     function shell:SetDarkMode(enabled)
         self:EnsureFrame():SetDarkMode(enabled)

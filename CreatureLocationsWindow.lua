@@ -387,7 +387,7 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
     end
     local observationGuide="Outside instances, mouse over or target a living creature within |cffffd10040 yards|r. Fieldbook also checks nameplates and soft targets for known creatures. While flying, target it directly.\n\n"
         .."WoW must confirm the range and that the creature is |cffffd100out of combat|r. You can be in combat. If Fieldbook has seen it fighting, try another one.\n\n"
-        .."Fieldbook marks your position once per individual. All 25 map checks within |cffffd10042 yards|r must agree on one zone. Try moving away from zone borders."
+        .."Fieldbook marks your position once per individual. It uses 25 map checks within |cffffd10042 yards|r. Try moving away from zone borders."
     local function showMapState(available,chosen)
         -- Keep the zone picker usable if a recorded zone's terrain fails to load.
         local hasZone=chosen~=nil
