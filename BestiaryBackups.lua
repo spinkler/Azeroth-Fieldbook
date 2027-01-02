@@ -126,16 +126,19 @@ local locationSamples=boundedMap(positive,record({name=names,width=positive,heig
         points=boundedMap(positive,record({x=function(v) return integer(v,0,10000) end,
             y=function(v) return integer(v,0,10000) end,approximate=boolean,seenAt=natural},
             {"x","y","approximate","seenAt"}),256)},{"name","points"}),64)
+local loot=record({
+    samples=natural,
+    items=map(positive,record({quantity=natural,drops=natural},{"quantity","drops"})),
+    rates=map(positive,record({samples=natural,quests=map(positive,natural),priorQuantity=natural,priorDrops=natural},{"samples"})),
+    recent=array(record({guid=names,items=map(positive,natural)},{"guid","items"})),
+},{"samples","items","recent"})
 local entry=record({id=positive,name=names,category=names,rank=names,levelMin=positive,levelMax=positive,
     factionAffiliation=enum({Alliance=true,Horde=true}),
     factionQuestObjective=positive,
     disposition=enum({Hostile=true,Neutral=true}),
     killLocations=locationSamples,observationLocations=locationSamples,levelsByZone=map(names,levels),
     firstEncounteredAt=timestamp,
-    loot=record({samples=natural,items=map(positive,record({quantity=natural,drops=natural},{"quantity","drops"})),
-        recent=array(record({guid=names,items=map(positive,natural)},{"guid","items"}))},{"samples","items","recent"}),
-    pickpocketLoot=record({samples=natural,items=map(positive,record({quantity=natural,drops=natural},{"quantity","drops"})),
-        recent=array(record({guid=names,items=map(positive,natural)},{"guid","items"}))},{"samples","items","recent"}),
+    loot=loot,pickpocketLoot=loot,skinningLoot=loot,
     kills=natural,soulCaptures=natural,soulQuality=function(v) return integer(v,0,6) end,
     sightings=natural,confirmed=boolean,autoLocked=boolean,personalEncountered=boolean,lockedBasic=basic,
     locations=flags,subzones=map(names,flags),offenses=flags,ignoredInferredOffenses=flags,resistances=flags,immunities=flags,ignoredTypeImmunities=flags,behaviours=flags,
@@ -188,6 +191,15 @@ local function normalize(snapshot)
     for id,e in pairs(saved.entries) do
         if ns.MigrateDisposition then ns.MigrateDisposition(e) end
         if e.id~=id then error("identity") end
+        for _,field in ipairs({"loot","pickpocketLoot","skinningLoot"}) do
+            local source=e[field]
+            for itemID,rate in pairs(source and source.rates or {}) do
+                local item=source.items[itemID]
+                if rate.samples>source.samples or (item and item.drops>rate.samples)
+                    or (rate.priorQuantity==nil)~=(rate.priorDrops==nil)
+                    or (rate.quests and not next(rate.quests)) then error("loot samples") end
+            end
+        end
         for _,field in ipairs({"killLocations","observationLocations"}) do
             for _,map in pairs(e[field] or {}) do
                 if (map.width==nil)~=(map.height==nil) or (map.width and (map.width>100000 or map.height>100000)) then error("map size") end

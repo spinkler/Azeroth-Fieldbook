@@ -229,7 +229,9 @@ class GatherMate2Tests(unittest.TestCase):
             function ns.UseWorldMapGatheringIcons() return icons end
             function world.texture:SetDesaturated(v) self.desaturated=v end
             pins:Refresh()
-            assert(world.texture.desaturated and world.texture.vertexColor[1]<1 and mini:GetWidth()==9)
+            assert(world.texture.desaturated and world.texture.vertexColor[1]<1 and mini:GetWidth()==16)
+            assert(mini.texture.texture:find('MinimapRings.png',1,true) and mini.texture.texCoord[1]==0.5)
+            assert(mini:GetFrameLevel()==Minimap:GetFrameLevel() and not mini:IsMouseEnabled())
             ns.RegisterWorldMapLayer('Points',function() return false end,function() end)
             modifier(nil,root);assert(entries.GatherMate2.selected() and not entries.Nodes.selected())
             entries.GatherMate2.toggle();nextFrame()
@@ -238,7 +240,10 @@ class GatherMate2Tests(unittest.TestCase):
             journal:SetShowNodesOn('minimap',true)
             gather('Silverleaf','live');pins:Refresh()
             assert(not world.imported and not world.texture.desaturated and world.texture.vertexColor[1]==1)
-            assert(not mini.imported and mini:GetWidth()==6 and mini.border.vertexColor[1]==0.05)
+            assert(not mini.imported and mini:GetWidth()==16 and mini.texture.texCoord[1]==0)
+            eq(mini:GetFrameLevel(),Minimap:GetFrameLevel())
+            assert(mini.texture.subLevel>pins.miniPins[2].texture.subLevel)
+            eq(pins.miniPins[2].alpha,mini.alpha)
             entries.GatherMate2.toggle();nextFrame()
             assert(not world.imported and pins.worldPins[2].imported and pins.visibleCount==4)
             pins:SetDrawerSelection({['herb:silverleaf']=true},37)

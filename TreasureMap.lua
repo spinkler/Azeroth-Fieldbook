@@ -1,5 +1,63 @@
 local _, ns = ...
 local T=ns.Treasure
+
+-- The outside maps always show all known finds in their zone, independent
+-- of the open entry, catalogue filters and zoom of the journal map.
+function ns.CreateTreasureMapPins(journal,onWorldChange)
+    local controller=ns.CreateNodeMapPins("treasure",journal,"Treasure",onWorldChange)
+    function controller:LayerEnabled(layer) return journal:ShowNodesOn(layer) end
+    local function recentFirst(a,b)
+        local left,right=a.encounter.origin.at or 0,b.encounter.origin.at or 0
+        if left~=right then return left>right end
+        return a.encounter.id<b.encounter.id
+    end
+    function controller:Nodes(mapID,view)
+        for _,cached in pairs(self.cache) do
+            if cached.mapID==mapID then self.cache[view]=cached;return cached.nodes end
+        end
+        local nodes,byPosition={},{}
+        for _,v in ipairs(journal:Markers(nil,mapID,true)) do
+            local point=v.location
+            local key=point.x*10001+point.y
+            local node=byPosition[key]
+            if not node then
+                node={kind="treasure",point=point,encounter=v,count=0}
+                byPosition[key]=node
+                nodes[#nodes+1]=node
+            end
+            -- Repeat visits must not stack rings or consume extra pin slots.
+            node.count=node.count+1
+            if (v.origin.at or 0)>(node.encounter.origin.at or 0) then node.encounter,node.point=v,point end
+        end
+        table.sort(nodes,recentFirst)
+        self.cache[view]={mapID=mapID,nodes=nodes}
+        return nodes
+    end
+    function controller:StyleWorld(p,node,level)
+        p:SetFrameLevel(level)
+        if not p.texture then
+            p:SetSize(14,14)
+            p.texture=p:CreateTexture(nil,"ARTWORK")
+            p.texture:SetAllPoints()
+            p.texture:SetTexCoord(4/64,60/64,4/64,60/64)
+        end
+        local v=node.encounter
+        if p.context==v.context and p.reported==v.reported then return end
+        p.context,p.reported=v.context,v.reported
+        p.texture:SetTexture(v.context=="world" and T.WORLD_ICON or T.ICON)
+        p.texture:SetVertexColor(v.reported and 0.55 or 1,v.reported and 0.7 or 1,1)
+    end
+    function controller:Tooltip(node)
+        local v=node.encounter
+        GameTooltip:SetText(T.Safe(journal:Title(journal:Get(v.kindID))))
+        GameTooltip:AddLine(T.Safe(T.LocationText(v.location)),1,1,1,true)
+        GameTooltip:AddLine(T.Safe((v.reported and "Reported by " or "Recorded by ")..v.origin.source.." • "..T.Date(v.origin.at)),0.75,0.8,1,true)
+        if node.count>1 then GameTooltip:AddLine(node.count.." recorded finds here.",1,1,1) end
+        GameTooltip:AddLine("Current availability unknown.",1,0.82,0.45)
+    end
+    return controller
+end
+
 function ns.CreateTreasureMap(parent,journal,state,onEncounter)
     local adapter={};local points={}
     function adapter:Get(id) return points[id] end

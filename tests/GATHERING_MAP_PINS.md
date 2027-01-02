@@ -1,5 +1,25 @@
 # Gathering world-map visibility
 
+## Minimap rings
+
+The shared renderer in `NodeMapPins.lua` sets each ring to the minimap's own
+frame level on the background layer. A lower frame level could put the entire
+marker behind the terrain. The [Forever minimap widget API](https://github.com/Gethe/wow-ui-source/blob/forever/Interface/AddOns/Blizzard_APIDocumentationGenerated/MinimapFrameAPIDocumentation.lua)
+does not provide a separate tracking blip frame. The centre of each ring stays
+transparent regardless of how the client composites its markers.
+
+`Artwork/MinimapRings.png` has two 64-pixel cells displayed at 16 UI units.
+The first is solid around the rim and the second is dashed for GatherMate2.
+Both have a dark edge for pale ground. Rings pass clicks through and respond
+to hover only while Shift is held.
+
+In Forever, compare live herb and ore markers on snowy and dark terrain with
+Fieldbook rings toggled on and off. Check rotation, zoom, cursor tooltips and
+the opacity slider at 0%, 65% and 100%. Confirm that the native marker remains
+visible with a ring directly on it. Repeat with an imported position and a
+Treasure Journal find. The Lua tests check frame settings and interaction.
+Only the game can verify the final native draw order.
+
 ## Resource icon transparency
 
 The world map draws one RGBA texture with normal blending and a white tint.

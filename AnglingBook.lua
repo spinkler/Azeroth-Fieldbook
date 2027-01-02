@@ -600,24 +600,20 @@ function ns.CreateAnglingBook(journal,tracking,shell)
         c.fishCornerFade=ns.FieldbookUI.IllustrationCornerFade(content,shell,16)
         local spine=ns.FieldbookUI.PageDivider(m)
         m.pageTitle=ns.FieldbookUI.SectionTitle(m,"Angler’s Almanac")
-        m.views={}
+        m.views=ns.FieldbookUI.TabRow(m,42,-140,VIEWS,function(key) c:SetView(key) end)
         local viewHelp={
             waters="Browse recorded waters and remembered fishing spots. Select a place to see its map location and observations.",
             pools="Browse observed pool types. Select a type to see its recorded catches and fishing spots.",
             catches="Browse recorded catch items. Select an item to see where and how it was caught.",
         }
-        local x=42
-        for _,spec in ipairs(VIEWS) do
-            local key,label,width=unpack(spec)
-            m.views[key]=ns.FieldbookUI.DataTab(m,label,x,-140,width,function() c:SetView(key) end)
-            x=x+width+1
-            m.views[key]:SetScript("OnEnter",function(self)
+        for key,tab in pairs(m.views) do
+            tab:SetScript("OnEnter",function(self)
                 if GameTooltip then
                     GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(self:GetText())
                     GameTooltip:AddLine(viewHelp[key],1,1,1,true);GameTooltip:Show()
                 end
             end)
-            m.views[key]:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+            tab:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
         end
         m.search=U.Search(m,70,-110,168,200);m.search:SetText(c:State().query)
         m.search:HookScript("OnTextChanged",function() if not c.rendering then local s=c:State();s.query=m.search:GetText();s.offset=0;s.indexScroll=0;c:Refresh() end end)

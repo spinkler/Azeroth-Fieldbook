@@ -40,6 +40,35 @@ class KillAttribution(unittest.TestCase):
         self.assertEqual(lua.eval('kills()'), 0, 'unknown eligibility at death must not use an old living sample')
         self.assertEqual(lua.eval('points()'), 0)
 
+    def test_cleared_tag_on_late_corpse_cannot_reverse_an_observed_denial(self):
+        for event in ['tick()', "fire('UNIT_HEALTH','target')", "fire('PLAYER_TARGET_CHANGED')"]:
+            with self.subTest(event=event):
+                lua = new_client()
+                lua.execute(f"""
+                    victim=beginKill('other');units.target.denied=true
+                    {event}
+                    corpse=units.target;units.target=nil
+                    fire('UNIT_DIED',victim)
+                    corpse.dead=true;corpse.denied=false;corpse.combat=false
+                    units.mouseover=corpse;fire('UPDATE_MOUSEOVER_UNIT');tick()
+                    fire('UNIT_HEALTH','mouseover')
+                    assert(kills()==0 and points()==0,'a lootable or skinnable corpse cannot prove an earlier tap')
+                """)
+
+    def test_a_live_reset_or_changed_tag_allows_fresh_death_evidence(self):
+        for reset in ['units.target.combat=false', 'units.target.denied=false']:
+            with self.subTest(reset=reset):
+                lua = new_client()
+                lua.execute(f"""
+                    victim=beginKill('reset');units.target.denied=true;tick()
+                    {reset};tick()
+                    corpse=units.target;units.target=nil
+                    fire('UNIT_DIED',victim)
+                    corpse.dead=true;corpse.denied=false;corpse.combat=false
+                    units.mouseover=corpse;fire('UPDATE_MOUSEOVER_UNIT');tick()
+                    assert(kills()==1)
+                """)
+
     def test_solo_kill_and_duplicate_notifications_follow_live_capture(self):
         lua = new_client()
         lua.execute(r'''

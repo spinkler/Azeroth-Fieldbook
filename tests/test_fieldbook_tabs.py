@@ -42,9 +42,11 @@ class FieldbookTabsTests(unittest.TestCase):
             shell:ShowSection('bestiary');shell:TogglePage('options')
             local options=shell.sections.bestiary.pages.options
             assert(options.activeTab=='General' and options.darkMode:IsShown())
+            assert(options.tabs.General.selected:IsShown() and not options.tabs.Data.selected:IsShown())
             assert(not options.autoLockEnabled:IsShown() and not options.trackingSections.atlas:IsShown())
             options.tabs.Data.scripts.OnClick()
             assert(options.activeTab=='Data' and not options.darkMode:IsShown())
+            assert(options.tabs.Data.selected:IsShown() and not options.tabs.General.selected:IsShown())
             assert(options.backupButton:IsShown() and options.trackingSections.atlas:IsShown())
             local atlas=options.trackingSections.atlas
             atlas:SetChecked(false);atlas.scripts.OnClick(atlas)
@@ -552,6 +554,7 @@ class FieldbookTabsTests(unittest.TestCase):
                 assert(shell:GetFrame()==root and root:IsShown())
                 for other,tab in ipairs(root.sectionTabs) do
                     assert(tab.SelectedTexture:IsShown()==(other==index),'exactly one gold selection')
+                    assert((tab.Icon.vertexColor[1]==1)==(other==index),'only the selected icon is at full brightness')
                     assert(shell.sections[shell.order[other]].frame==nil or
                         shell.sections[shell.order[other]].frame:IsShown()==(other==index))
                 end
@@ -623,12 +626,14 @@ class FieldbookTabsTests(unittest.TestCase):
             assert(content.rumoursButton:IsShown())
             content.rumoursButton.scripts.OnClick()
             content.backupWindow:Open(false)
-            StaticPopup_Hide=function(name) hiddenPopup=name end
+            local hiddenPopups={}
+            StaticPopup_Hide=function(name) hiddenPopups[name]=true end
             assert(AzerothFieldbookCreatureNotes:IsShown() and AzerothFieldbookRumours:IsShown())
             click(2)
             assert(not shell.sections.bestiary.pages.help:IsShown() and not content.damageForm:IsShown())
             assert(not AzerothFieldbookCreatureNotes:IsShown() and not AzerothFieldbookRumours:IsShown())
-            assert(not AzerothFieldbookBackups:IsShown() and hiddenPopup=='AZEROTHFIELDBOOK_BESTIARY_RESET_CONFIRM')
+            assert(not AzerothFieldbookBackups:IsShown() and hiddenPopups.AZEROTHFIELDBOOK_BESTIARY_RESET_CONFIRM)
+            assert(hiddenPopups.AZEROTHFIELDBOOK_RESET_LOOT_ITEM)
             click(1)
             assert(content.dataTabs.damage.afbSelected and content.damageScroll:IsVisible())
             assert(not content.damageForm:IsShown(), 'return to Damage without reopening a partial entry')

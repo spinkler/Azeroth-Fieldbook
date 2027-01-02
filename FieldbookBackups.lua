@@ -222,6 +222,7 @@ local function bestiary(root)
     -- Reuse the accepted schema as a check, never its lossy projection as the
     -- restored value. Legacy partial stores are checked after detached defaults.
     local b=root.bestiary
+    if b.questLootTallies~=nil then need(ns.ValidQuestLootTallies(b),"Invalid Bestiary quest loot counts.") end
     local function check(v)
         local valid=ns.BestiaryBackups.Validate({version=1,created=0,addonVersion="backup",scope="character",bestiary=v},false)
         need(valid,"Bestiary data is not supported for restoration; the raw copy can still be exported.")

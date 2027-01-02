@@ -158,6 +158,13 @@ function ns.CreateTreasureJournal(saved)
         if self.onChange then self.onChange(id) end
     end
     function j:Get(id) return self.kinds[id] end
+    function j:ShowNodesOn(map)
+        return (map=="worldMap" or map=="minimap") and db[map]==true
+    end
+    function j:SetShowNodesOn(map,enabled)
+        if self.readOnly or (map~="worldMap" and map~="minimap") then return end
+        db[map]=enabled==true
+    end
     function j:Next(prefix)
         prefix=prefix..(db.idPrefix or "")
         repeat db.serial=db.serial+1 until not db.kinds[prefix..db.serial] and not db.encounters[prefix..db.serial]

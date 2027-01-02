@@ -271,6 +271,37 @@ class SectionVisibilityTests(unittest.TestCase):
             visit();assert(t.visits.merchant)
         ''')
 
+    def test_gathering_and_treasure_rings_share_opacity_and_pause_independently(self):
+        book_client().execute('''
+            assert(not shell:GetFrame(),'pins work before opening the book')
+            Minimap=CreateFrame('Frame');Minimap:SetSize(200,200)
+            C_Minimap={GetViewRadius=function() return 100 end}
+            C_Map={GetBestMapForUnit=function() return 37 end,
+                GetMapInfo=function() return {mapID=37,name='Test'} end,
+                GetMapWorldSize=function() return 4000,3000 end,
+                GetPlayerMapPosition=function() return {x=0.2,y=0.3} end}
+            gathering.journal:RecordInteraction('herb','Silverleaf',
+                {mapID=37,name='Test',point={x=2100,y=3000,seenAt=10}},'Test',10)
+            assert(treasure.journal:Record(nil,{name='Chest',form='world',category='container'},
+                {context='world',location={mapID=37,x=1900,y=3000,precision='manual'},
+                facts={sighted=true},capture='missing'},'manual'))
+            journal:SetMinimapNodeOpacity(0.45)
+            for _,book in ipairs({gathering,treasure}) do
+                book.journal:SetShowNodesOn('minimap',true)
+                book.mapPins:Refresh()
+                eq(book.mapPins.miniPins[1].alpha,0.45)
+            end
+            local herb,chest=gathering.mapPins.miniPins[1],treasure.mapPins.miniPins[1]
+            ns.SetFieldbookSectionEnabled('gathering',false)
+            assert(chest:IsVisible() and not herb:IsShown() and not herb.node)
+            ns.SetFieldbookSectionEnabled('treasure',false)
+            assert(not chest:IsShown() and not chest.node and treasure.journal:ShowNodesOn('minimap'))
+            ns.SetFieldbookSectionEnabled('gathering',true)
+            assert(herb:IsVisible() and not chest:IsShown())
+            ns.SetFieldbookSectionEnabled('treasure',true)
+            assert(herb:IsVisible() and chest:IsVisible() and not shell:GetFrame())
+        ''')
+
     def test_treasure_discards_cast_and_delayed_bag_work(self):
         lua = visibility_client(treasure, treasure.new_treasure)
         lua.execute('''

@@ -3,7 +3,7 @@
 ## IconTexture: Interface\Icons\INV_Misc_Book_02
 ## Notes: A personal monster journal for World of Warcraft.
 ## Author: Spinkler
-## Version: 0.61.0
+## Version: 0.62.0
 ## X-Curse-Project-ID: 1708795
 ## OptionalDeps: ShardSource, GatherMate2
 ## SavedVariablesPerCharacter: AzerothFieldbookDB, AzerothFieldbookGatheringDB, AzerothFieldbookAtlasDB, AzerothFieldbookAnglingDB, AzerothFieldbookLedgerDB, AzerothFieldbookTreasureDB, AzerothFieldbookLoreDB, AzerothFieldbookAnnalsDB
@@ -48,6 +48,7 @@ RumoursWindow.lua
 BackupWindow.lua
 FieldbookShell.lua
 WorldMapLayers.lua
+NodeMapPins.lua
 GatheringJournal.lua
 GatheringModels.lua
 GatherMate2Import.lua

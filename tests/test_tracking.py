@@ -36,6 +36,9 @@ alice.bestiary.entries[42].rumours={{kind='ability',value='Rumour',sender='Carol
 alice.bestiary.entries[42].beastLore={level=9,observed=1000000,rows={{left='Diet:',right='Meat'}}}
 alice.bestiary.entries[42].beastLoreSource='WHISPER';alice.bestiary.entries[42].beastLoreSender='Carol'
 alice.bestiary.entries[42].pickpocketLoot={samples=1,items={[123]={quantity=2,drops=1}},recent={}}
+alice.bestiary.entries[42].skinningLoot={samples=2,items={[123]={quantity=3,drops=1}},recent={}}
+alice.bestiary.entries[42].loot={samples=10,items={[123]={quantity=4,drops=2},[124]={quantity=1,drops=1}},
+    rates={[123]={samples=3,quests={[4]=1}},[124]={samples=2,quests={[7]=1}},[125]={samples=1}},recent={}}
 alice.bestiary.points.spent=1
 alice.bestiary.points.reservations.outgoing=1
 alice.bestiary.sharing={sequence=5,receipts={},incoming={},outgoing={id='outgoing',stage='preflight',recipient='Carol'}}
@@ -57,6 +60,9 @@ bob=character(25,'Frostbolt',11,'Westfall')
 bob.bestiary.entries[42].levelsByZone={Westfall={[11]=true}}
 bob.bestiary.entries[42].autoLocked=true
 bob.bestiary.entries[42].pickpocketLoot={samples=1,items={[123]={quantity=3,drops=1}},recent={}}
+bob.bestiary.entries[42].skinningLoot={samples=3,items={[123]={quantity=1,drops=1}},recent={}}
+bob.bestiary.entries[42].loot={samples=12,items={[123]={quantity=1,drops=1},[124]={quantity=5,drops=3}},
+    rates={[123]={samples=4,quests={[5]=2},priorDrops=1,priorQuantity=1},[125]={samples=2}},recent={}}
 bob.uiScale=1.25
 bob.bestiary.entries[42].idNotes={spells={2,3},text='Bob notes'}
 bob.bestiary.entries[42].damage[9]={low=7,high=20,reports=1}
@@ -69,6 +75,13 @@ ns.CreateBestiaryJournal(bob,function() end):Ensure(43,false,nil,{level=9})
 local b,bobAccount=open(bob)
 assert(b:IsEntryAutoLocked(42),'merging automatically locked pages retains the origin')
 eq(b.entries[42].pickpocketLoot.samples,2);eq(b.entries[42].pickpocketLoot.items[123].quantity,5)
+eq(b.entries[42].skinningLoot.samples,5);eq(b.entries[42].skinningLoot.items[123].quantity,4)
+local merged=b.entries[42].loot
+eq(merged.samples,22);eq(merged.items[123].drops,3);eq(merged.rates[123].samples,7)
+eq(merged.rates[123].quests[4],1);eq(merged.rates[123].quests[5],2);eq(merged.rates[123].priorQuantity,1)
+eq(merged.items[124].drops,1);eq(merged.rates[124].samples,2);eq(merged.rates[124].priorQuantity,5)
+eq(bob.bestiary.entries[42].loot.items[124].quantity,5,'legacy character data stays intact')
+eq(merged.rates[125].samples,3);assert(not merged.items[125])
 assert(bobAccount==account and bob.accountTrackingKey~=key)
 eq(b.entries[42].kills,50,'different characters contribute their recorded kills')
 assert(b.entries[42].abilities.Fireball and b.entries[42].abilities.Frostbolt and b.entries[43])

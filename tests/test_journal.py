@@ -313,7 +313,7 @@ do
     controller:Refresh()
     check(book.dataTabs.abilities.afbSelected and not book.damageButton:IsShown(),'abilities open by default')
     check(click('Damage') and book.damageButton:IsVisible(),'Damage opens the history and record control')
-    check(book.lootHeading.text=='Loot · 4 observed corpses','the loot panel remains visible')
+    check(book.lootHeading.text=='Loot · All sources','the loot panel defaults to all sources')
     check(book.lootRows[1].stats.text=='6 items · 2/4 corpses · 50.0%','quantity differs from drop rate')
     check(book.damageHeading.text=='Damage taken' and book.lootRows[1]:IsVisible(),'loot stays above the damage tab')
     C_Item=nil;GetItemInfo=itemInfo
@@ -328,12 +328,17 @@ do
         return id,nil,nil,nil,nil,id==60 and 4 or 7,id==50 and 6 or 2
     end}
     controller:Refresh()
-    check(book.lootRows[1].itemID==60 and book.lootRows[2].itemID==123 and book.lootRows[3].itemID==50,'skinning materials sort last; armour stays normal')
-    check(book.skinningHeading:IsShown() and book.skinningHeading.text=='Skinning','skinning heading shown')
-    check(book.lootRows[3].stats.text=='2 items · 1/4 corpses · 25.0%','grouping preserves observed quantities/rates')
-    check(click('Recorded Abilities') and book.skinningHeading:IsVisible(),'skinning remains on the page when changing tabs')
-    C_Item={GetItemInfo=itemInfo};journal.entries[42].loot.items[50]=nil
-    controller:Refresh();check(not book.skinningHeading:IsShown(),'heading hidden when no skinning items remain')
+    check(book.lootRows[1].itemID==50 and book.lootRows[2].itemID==60 and book.lootRows[3].itemID==123,'legacy loot has no proven source')
+    check(not book.skinningButton:IsShown(),'materials alone do not make a skinning tab')
+    check(book.lootRows[1].stats.text=='2 items · 1/4 corpses · 25.0%','legacy rates stay intact')
+    journal.entries[42].skinningLoot={samples=2,items={[60]={quantity=3,drops=1}},recent={}}
+    controller:Refresh()
+    check(book.skinningButton:IsVisible(),'a skinned item reveals the icon')
+    book.skinningButton.scripts.OnClick()
+    check(book.lootRows[1].stats.text=='3 items · 1/2 skins · 50.0%','skin rates use their own samples')
+    check(click('Recorded Abilities') and book.skinningButton:IsVisible() and book.skinningMode,'skinning remains on the page when changing tabs')
+    C_Item={GetItemInfo=itemInfo};journal.entries[42].skinningLoot=nil
+    controller:Refresh();check(not book.skinningButton:IsShown() and not book.skinningMode,'no skins restores normal loot')
     click('Damage')
     journal.entries[42].loot=nil;GetItemInfo=prior;C_Item=priorItemAPI
 end

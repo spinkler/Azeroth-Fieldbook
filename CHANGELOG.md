@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.62.0 - 2027-01-02
+
+- The Chronicle recognises seven more readable items in tooltips. Added a check that leaving the Bestiary closes both the journal reset and individual loot reset confirmations.
+
+- **Lorekeeper’s Chronicle** now opens writings as one scrolling page by default. Fading gold dividers reveal source details on hover. Gaps have amber notices, and each view remembers your place. Choose individual pages for Spoken narration or translation, or switch back under **Options → Journals**. Spoken has a square play/stop button beside the title.
+- **Inventory item read here** marks where you read a book from your bags. The Chronicle keeps the first available position, including in reports. Rereads can fill missing pages. Older extra pins stay hidden and their records are preserved. Updated help and tests for reading, playback, bookmarks, location reports and account imports.
+- **Bestiary** can record nearby creatures on Zephras Isle when all 25 map samples return no zone and the live zone confirms the island. Range and combat checks still apply. New sightings supply **Observed levels** in Traveller’s Atlas. Updated the location report, help and tests.
+- Lightened the parchment, matching panels and scroll fades with Dark Mode off. Added coverage for theme changes and brightness.
+
+- Fieldbook now draws hollow rings at the minimap’s background level so live tracking markers have a clear centre. Dashed rings mark GatherMate2 imports. Hold **Shift** and hover a ring for details. **Minimap node opacity** in **Options → General → Appearance** starts at 65% and adjusts all Fieldbook rings from 0% to 100%.
+- **Treasure Journal** adds **Show treasure on world map** and **Show treasure on minimap** above **Record a find**. Both start off. Chest icons and violet rings mark past world finds and recorded acquisitions. The world map’s **Treasure** filter follows the same world map setting. Updated help and added tests for pin visibility, opacity, saved choices and changes to recorded finds.
+- Item tooltips now list your Bestiary’s top five sources by observed drop chance. Each line includes the creature, loot method and sample counts. Hold **Ctrl** to see all sources. **Show loot sources in item tooltips** starts on under **Options → General → Tooltips and cast IDs**. Updated help and added tests for sorting, live loot changes and the saved preference.
+- The Bestiary groups quest drops under a grey **Quest items** heading after ordinary drops, even with **Show all loot sources** off. Older items in WoW’s Quest class also appear here and keep their original rates.
+- **Show all loot sources** in the Bestiary loot sort menu defaults to on and respects each character’s saved choice. It adds grey **Skinning** and **Pickpocketing** sections after **Quest items** and includes pickpocketed items in search. Items sort within each section and keep their own rates and resets. The new icons beside the filter appear only for sources with items and use the location map’s gold glow when selected.
+- **Bestiary** now shows **Skinning** separately when it can match your successful cast to a corpse. Unskinned kills leave skinning rates alone. Skinning someone else's corpse adds no ordinary loot sample. Existing drops stay in Loot because the original method is unknown.
+- Fixed a kill-credit edge case where inspecting a corpse after another player's tag cleared could override a denial seen during the fight. Added tests for late corpse checks, tag changes and combat resets.
+- Quest drops marked **on quest** include eligible misses before the first drop, even across reloads and logouts. Fieldbook saves each character’s pending counts by creature and loot source until quest completion or abandonment. Overlapping quests count a source once. A matched item objective stops counting when finished.
+- **Ctrl+right-click** a Bestiary loot row and confirm **Reset item** to recalculate it from future eligible observations for that creature and source. Each row shows its own count and percentage, also used for drop chance sorting. Other items and kills stay intact. Updated help, item search, account imports, backups and tests for these changes.
+- In both themes, inactive tabs have a muted fill and thin edges. Tabs and labels stay in place as you switch pages. The active tab has a gold outline and an underline flush with the row’s continuous bottom edge. Journal readers, the Almanac sidebar, Options, the Annals legend and Names & sent history share this style. Inactive journal icons are dimmer.
+- **Dark Mode** starts on for new characters. Existing characters keep their appearance, including those who never changed the setting. Updated the guide and added tests for first use, theme changes, tab selection and unavailable tabs.
+
 ## v0.61.0 - 2026-12-29
 
 - **Bestiary** can now record nearby creatures on Zephras Isle when all 25 map lookups return no zone and the live zone confirms the island. New sightings supply **Observed levels** in Traveller's Atlas. Range and combat checks still apply. Updated the location report, help and regression tests.

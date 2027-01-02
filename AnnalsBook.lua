@@ -723,9 +723,10 @@ function ns.CreateAnnalsBook(j,shell)
             self.journey:SetShown(page=='journey');self.events:SetShown(page=='events')
             self.journeyTab:SetSelected(page=='journey');self.eventsTab:SetSelected(page=='events')
         end
-        m.legend.journeyTab=U.Button(m.legend,'Journey',16,-39,100,function() m.legend:SelectPage('journey') end)
-        m.legend.eventsTab=U.Button(m.legend,'Events',122,-39,100,function() m.legend:SelectPage('events') end)
-        U.StyleSelection(m.legend.journeyTab);U.StyleSelection(m.legend.eventsTab)
+        local legendTabs=ns.FieldbookUI.TabRow(m.legend,16,-39,{
+            {'journey','Journey',102},{'events','Events',102},
+        },function(page) m.legend:SelectPage(page) end)
+        m.legend.journeyTab,m.legend.eventsTab=legendTabs.journey,legendTabs.events
         m.legend:SelectPage('journey')
         U.Label(m.legend.journey,'Player arrow',16,-76,208,'GameFontNormalSmall')
         U.Label(m.legend.journey,'Trail',262,-76,208,'GameFontNormalSmall')

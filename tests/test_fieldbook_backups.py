@@ -38,6 +38,8 @@ SUPPORT = r'''
         j.atlas.saved.subzoneCoverage={version=1,maps={[1]={Coast='1388138817701770'}}}
         j.atlas.saved.subzones={[1]={{kind='interior',mapID=1,name='Village',x=2362,y=5554,excluded=true}}}
         local e=j.bestiary:Ensure(42,false,'Forest Lurker',{level=9})
+        e.skinningLoot={samples=2,items={[123]={quantity=3,drops=1}},recent={}}
+        e.loot={samples=8,items={},rates={[123]={samples=1,quests={[99]=1}}},recent={}}
         assert(j.bestiary:SetCreatureNotes(42,tag..' private Bestiary notes'))
         assert(j.bestiary:AddManual(42,'Poison','private observation',123,{Poison=true}))
         -- Use the production discovery path so this current-format backup has
@@ -96,6 +98,47 @@ def reload_client(lua, initialize=True):
 
 
 class WholeFieldbookBackupTests(unittest.TestCase):
+    def test_pending_quest_loot_round_trip_and_validation(self):
+        setup = r'''
+            local j=journals(true).bestiary
+            local e=j:Ensure(42,false,'Boar',{level=9})
+            e.personalEncountered=true
+            local observer=ns.StartBestiaryLoot(j)
+            C_QuestLog={GetNumQuestLogEntries=function() return 1 end,
+                GetInfo=function() return {questID=17} end,
+                GetQuestObjectives=function() return {{type='item',text='Boar Hoof: 0/2',finished=false}} end}
+            function UnitIsDead() return true end
+            function GetNumLootItems() return 1 end
+            function GetLootSourceInfo() return 'Creature-0-1-2-3-42-'..corpseNumber,1 end
+            function GetLootSlotLink() return item and 'item:100' end
+            function GetLootSlotInfo() return nil,'Boar Hoof',1,nil,nil,false,true end
+            function loot(n,drop)
+                corpseNumber,item=n,drop
+                observer.scripts.OnEvent(observer,'LOOT_READY')
+                observer.scripts.OnEvent(observer,'LOOT_CLOSED')
+            end
+        '''
+        lua=client(account=True)
+        lua.execute(setup + r'''
+            loot(61);loot(62)
+            local wire=assert(B.Capture())
+            local saved=assert(B.Decode(wire))
+            assert(B.CanRestore(saved))
+            local pending=saved.stores.AzerothFieldbookAccountDB.bestiary.questLootTallies
+            local group=pending[AzerothFieldbookDB.accountTrackingKey][1]
+            assert(group.creatures[42].loot.samples==2 and group.active[17][1])
+            assert(not disk(pending):find('Boar Hoof') and not disk(pending):find('Creature-'))
+            assert(not j:CreateBackup().bestiary.questLootTallies,'portable Bestiary excludes active personal quests')
+            group.creatures[42].loot.samples=3
+            assert(not B.CanRestore(saved),'pending counts cannot exceed observed sources')
+            assert(B.RequestRestore(wire))
+        ''')
+        fresh=reload_client(lua)
+        fresh.execute(setup + r'''
+            loot(62);loot(63,true)
+            assert(e.loot.rates[100].samples==3 and e.loot.items[100].drops==1)
+        ''')
+
     def test_full_reset_waits_for_reload_and_clears_all_accessible_stores(self):
         lua=client(account=True)
         lua.execute("""
@@ -186,6 +229,8 @@ class WholeFieldbookBackupTests(unittest.TestCase):
             local previous=assert(B.Decode(AzerothFieldbookBackupDB.recovery))
             assert(previous.stores.AzerothFieldbookAccountDB.bestiary.entries[42].idNotes.text=='After backup')
             assert(acc.bestiary.entries[42].idNotes.text=='Shared private Bestiary notes')
+            assert(acc.bestiary.entries[42].skinningLoot.items[123].quantity==3)
+            assert(acc.bestiary.entries[42].loot.rates[123].quests[99]==1)
             restoredAccount=literal(acc);AzerothFieldbookDB.accountWideTracking=false
         ''')
         off=reload_client(fresh)

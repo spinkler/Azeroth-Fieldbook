@@ -647,14 +647,8 @@ function U.InstallReaderTabs(c,shell,tabs)
     m.notesPaper:SetPoint("TOPLEFT",m.notesOverlay,"TOPLEFT",-10,4)
     m.notesPaper:SetPoint("BOTTOMRIGHT",m.notesOverlay,"BOTTOMRIGHT",10,-6)
     shell:AddPanelPaper(m.notesPaper)
-    m.detailButtons={};m.tabScroll={}
-    local tabX=0
-    for _,spec in ipairs(tabs) do
-        local key,label,width=unpack(spec)
-        local tab=ns.FieldbookUI.DataTab(m.notesOverlay,label,tabX,0,width,function() c:SelectTab(key) end)
-        m.detailButtons[key]=tab
-        tabX=tabX+width+1
-    end
+    m.tabScroll={}
+    m.detailButtons=ns.FieldbookUI.TabRow(m.notesOverlay,0,0,tabs,function(key) c:SelectTab(key) end)
 end
 
 function U.InstallMapReader(c,shell,tabs,createMap,layout)

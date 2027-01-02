@@ -1,4 +1,4 @@
-# Azeroth Fieldbook 0.61.0 (Pre-1.0)
+# Azeroth Fieldbook 0.62.0 (Pre-1.0)
 
 Bestiary Options includes a master AFB tooltip switch (on by default) and separate
 spell observation/ID chat feedback (off by default). Player debuffs and Loss of
@@ -162,6 +162,14 @@ tabs expands the reader. The map’s top-right arrow switches between compact an
 maximised views while keeping your zoom and position. Pins mark past finds.
 Current availability is unknown.
 
+Above **Record a find**, **Show treasure on world map** and **Show treasure on
+minimap** start off. Each shows past world finds and recorded acquisitions
+with coordinates, even when the book is closed. The catalogue filters and
+selected entry only affect the journal. Hover a chest on the world map or
+hold **Shift** and hover a violet minimap ring to see the location and date.
+Repeat visits to one spot share a marker. Bag openings and carried items
+alone never add pins.
+
 Readable openable bag items are recorded in the background as **Observed
 carried**. Strictly matched portable loot can record a partial contents
 inspection; neither bag changes nor loot visibility prove personal recovery.
@@ -270,7 +278,9 @@ Almanac** records personal fishing knowledge. **Merchant’s Ledger** remembers
 encountered contacts, goods, training and useful services. **Treasure Journal**
 records historical container knowledge. **Lorekeeper's Chronicle** preserves encountered
 writings, significant places, noteworthy people and personal investigations.
-Hover a tab for its name; the selected tab has a gold border. Switching
+Hover a tab for its name. The selected icon has a gold border and the other
+icons are dimmed. Inside the book, a gold outline and underline mark the active
+tab. Grey labels mark unavailable tabs. Switching
 tabs retains the Bestiary's creature selection, filters, list/ability browsing
 positions and unfinished fields. Creature-entry actions select the Bestiary.
 
@@ -431,10 +441,11 @@ observed automatically.
   The main map overlay defaults off and reuses the cached, time-budgeted renderer.
   Enable its layers through the main map's **Filters** dropdown, which
   has an **Azeroth Fieldbook** group with independent **Points**, **Labels**,
-  **Zones**, **Merchants** and **Nodes** checkboxes. Its sub-zone layers initially
+  **Zones**, **Merchants**, **Nodes** and **Treasure** checkboxes. Its sub-zone layers initially
   follow the Atlas selections; changing a main-map filter saves separate choices.
   Main-map Points off hides all survey dots. Nodes uses the existing world-map
-  herb/mineral setting without changing the minimap.
+  herb/mineral setting. Treasure uses the Treasure Journal’s world map setting.
+  Both leave the minimap unchanged.
   **Merchants** starts off and remembers its previous setting. Its submenu
   starts with **All types**, including contacts who offer services without
   selling goods. Each contact appears under one main service. An innkeeper
@@ -564,10 +575,10 @@ validation](tests/ATLAS.md) for limits, sharing contracts and the live-client ch
 Use the **Show nodes** checkboxes at the bottom of the Compendium to display
 your recorded positions on the **world map** and **minimap** independently.
 Both default to off in the active journal. World map markers appear in the
-recorded zone. Minimap markers show
-nearby positions and follow movement, zoom and rotation. Hover a marker for its
-resource name and approximate coordinates. These are historical positions, not
-live node availability. Minimap pins hide when position or view-radius information
+recorded zone. Minimap rings show nearby positions and follow movement, zoom
+and rotation. Hover a world map marker or hold **Shift** and hover a minimap
+ring for the resource name and approximate coordinates. These positions show
+where you gathered in the past. Minimap pins hide when position or view-radius information
 is unavailable. Dense maps display up to 512 recent world-map positions and 128
 nearest minimap positions; all recorded positions remain in the journal and its
 per-resource Locations view. The main window's **Options** cog is accessible from every section. Every section
@@ -578,7 +589,13 @@ The world map uses green dots for herbs and gold dots for ore by default.
 Under **Options → General → Appearance**, turn on **Use herb and ore icons instead
 of dots on the world map** to show each item's icon, including for selections in
 the Gatherer's drawer. If the item icon is unavailable, the map uses the Herbalism
-or Mining icon. The minimap and the Compendium's **Locations** view keep their dots.
+or Mining icon. The Compendium's **Locations** view keeps its dots.
+
+**Minimap node opacity** under **Options → General → Appearance** adjusts the
+green herb, gold ore and violet treasure rings together. It starts at 65%.
+The centre stays clear for live tracking markers. Set it to 0% to hide all
+Fieldbook rings without changing your map checkboxes. World map pins and
+WoW’s own markers keep their normal opacity.
 
 The gathering journal starts empty. Mouse over a herb or mineral to discover
 its name, type and zone from its readable world-object tooltip, even without
@@ -635,9 +652,10 @@ note drafts remain when switching entries or sections during the same session.
    disable GatherMate2. Repeat the import to add new locations.
 
 All imports start unconfirmed, including locations originally supplied by
-GatherMate2_Data. Look for muted green or gold rings on the world map and
-minimap, or blue-grey icons if you use world map resource icons. Hover a pin
-to see its source. Both imported layers start visible.
+GatherMate2_Data. Look for muted green or gold rings on the world map,
+or blue-grey icons if you use world map resource icons. Imported minimap
+rings are dashed. Hover a world map pin or hold **Shift** and hover a
+minimap ring to see its source. Both imported layers start visible.
 
 While any unconfirmed locations remain, the Compendium shows **Show GatherMate2
 nodes on world map** and **Show GatherMate2 nodes on minimap** below the
@@ -767,6 +785,10 @@ Both pages share the last top-left position, so dragging either page also sets
 where the other opens. Help includes a separate **Knowledge** block with sections
 for earning knowledge through discovery and kills, and using it to share creature information.
 
+New characters start with **Dark Mode** on. Existing characters keep their
+current appearance. To use regular parchment, turn off **Dark Mode** under
+**Options → General → Appearance**.
+
 **Fieldbook backups** in Options, or `/fieldbook backups`, protects all eight
 journals. Choose **Save Fieldbook**, review the date, source character and record
 counts, then **Export selected**. Copy every numbered part into a separate text
@@ -890,22 +912,77 @@ selected overlay. Left-click the active map button again to close the drawer.
 Select a creature in the book to see its portrait and **Loot** side by side.
 Five standard drops fit at once. Scroll for more, hover over an item to see its
 tooltip or use the funnel to filter by quality. Right-click the funnel to reset
-the filter. **Pickpocket Loot** appears in the header for creatures with recorded
-picks. Click it again to return to corpse drops.
+the filter. The **Skinning** and **Pickpocket** icons beside the funnel appear
+only when this creature has recorded items from that activity. Click an icon
+to see just those items. It glows gold while selected. Click again to return
+to the main loot list.
 
 Click the arrow beside the loot filter to sort by **Rarity**, **Drop chance**,
 **Name**, **Count** or **Item ID**. Choose **Ascending** or **Descending**.
-**Count** uses the total number of items. **Drop chance** uses the percentage
-of observed corpses or successful picks that yielded the item. Each character
-starts with **Item ID** in ascending order and remembers one choice for both
-loot views. Changing the loot order leaves the creature list unchanged.
+**Count** uses the number of items. **Drop chance** compares the unrounded
+percentage for each row. Each character starts with **Item ID** in ascending
+order and remembers one choice across loot views. Changing the loot order
+leaves the creature list unchanged.
 
-Each drop shows the total quantity, the number of corpses containing that item
-and the observed percentage. The sample includes readable loot sources with
-money only. The Bestiary skips empty or unavailable loot and remembers the 128
-most recent corpses per creature across openings and reloads. **Skinning**
-groups leatherworking materials after other drops and sorts them separately. This keeps
-older records and rates intact even when the original loot method is unknown.
+The main loot list shows ordinary drops first, then a grey **Quest items**
+heading for drops linked to a quest or classified by WoW as quest items.
+Older items can appear here even if their original observations lack a quest
+link. Only rows marked **on quest** use quest-specific rates.
+
+**Show all loot sources** is on by default. It adds **Skinning** and
+**Pickpocketing** after **Quest items**. Uncheck it in the loot sort menu to
+show only corpse drops, still grouped into ordinary and quest items. Your
+character remembers this choice. Each section appears only when it has visible
+items and sorts independently. If the same item comes from two sources, each
+gets its own row with an independent drop chance and reset.
+
+Hover over an item or open its chat link to see the top five sources recorded
+in your active Bestiary. Hold **Ctrl** to see them all. Each line shows the
+creature, how you got the item, the observed drop rate and the number of drops
+out of eligible observations. The highest unrounded rate comes first. Ties
+favour larger samples. This list includes Skinning and Pickpocketing even when
+the loot panel shows only corpse drops.
+
+**Show loot sources in item tooltips** starts on for each character under
+**Options → General → Tooltips and cast IDs**. Turning off **Enable all AFB
+tooltips** or hiding the Bestiary also hides these lines.
+
+In the Bestiary loot panel, each row also shows the total quantity. A stack of
+three on one corpse counts as three items and one drop.
+
+- **Loot** counts distinct, readable corpse loot sources, including money-only
+  corpses. Empty or unreadable windows supply no sample. The kill counter is separate.
+- **Skinning** counts a successful player Skinning cast matched to a single
+  readable creature loot source. Skinning someone else's corpse adds no kill
+  or ordinary loot sample. An item can appear in both lists if you found it
+  both ways. Older records stay in Loot because their source was never recorded.
+- **Pickpocket Loot** counts matched successful picks, including empty picks.
+
+Rows marked **on quest** count only observations while you have a related
+quest. When Fieldbook identifies the specific item objective, it stops counting
+once you finish that objective. If two quests need the same item, each source
+still counts once. A quest flag without a verifiable match is skipped.
+
+While your quest log is readable, Fieldbook saves counts by creature and
+loot source for your active quests. These counts survive reloads and logouts.
+When an item first reveals a quest connection, its rate includes eligible
+misses from that attempt, even after hundreds of other loots. Each character
+keeps separate pending counts in the account Bestiary. Completing or abandoning
+a quest clears that attempt's pending counts. Learned item links and recorded
+drop rates remain. The tooltip lists earlier unverified drops separately.
+
+**Ctrl+right-click** a row and confirm **Reset item** to start that item's
+statistics over for this creature and loot view. The row disappears until the
+item drops again. Eligible misses count from the reset, including any before
+the next drop. For example, if you reset one item after four corpses and loot
+four more, that row might show **3/4 corpses · 75.0%** alongside an untouched
+row showing **2/8 corpses · 25.0%**. The heading still shows eight observed
+corpses. Kills stay intact. The reset affects the active Bestiary, including
+all characters using it when account-wide tracking is on.
+
+The Bestiary also remembers the last 128 sources per creature and loot view
+across reloads to avoid counting reopened windows twice. This limit applies
+only to duplicate detection.
 
 The six tabs below the portrait leave the loot list in place. **Locations** is
 the leftmost tab. **Recorded Abilities** opens by default. The Bestiary remembers
@@ -951,8 +1028,7 @@ model behind the expanded map. The vertical zone list moves below the map
 with the legend beside it. Click the yellow-bordered down arrow to restore
 the model and loot. The map
 animates between sizes. Click the arrow again during the transition to
-reverse it. **Rumours** and **Pickpocket Loot** restore the loot panel
-when you open them from the expanded view.
+reverse it. Opening **Rumours** also restores the loot panel.
 Reopening the book restores the compact view. The map uses the client's artwork
 and explored terrain. Previously saved
 kill locations remain available. Kill totals alone cannot recover missing coordinates.
@@ -1157,6 +1233,7 @@ unlocked entries. Toggle **Show kill count in creature tooltips** under Options
 
 Search by creature name, creature type, or an item in the observed drop table.
 Full and partial item names match, including items listed under **Skinning**.
+Search includes pickpocketed items while **Show all loot sources** is on.
 The square arrow beside Search opens **Sort**, with **Name**, **Kills**, **Max
 Level**, **Min Level**, and **First Encountered** and separate **Ascending** / **Descending** choices.
 It defaults to **Name / Ascending** and remembers your character's selection.
@@ -1183,7 +1260,9 @@ Each creature entry can contain:
   including pets, party and raid members, or outside help. Mob level, XP, actual
   loot drops and the group's loot distribution do not gate credit. Denied tags
   do not count. Death and readable eligibility must belong to the same creature
-  GUID; first discovering an old corpse cannot add a kill.
+  GUID. First discovering an old corpse cannot add a kill. If you saw another
+  player's tag during combat, a later corpse inspection alone cannot grant
+  credit after that tag clears.
 
 Magic schools are color-coded in the creature summary. Creature observations
 remain manual where the client does not expose reliable addon-readable evidence.

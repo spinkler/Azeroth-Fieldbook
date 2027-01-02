@@ -402,29 +402,43 @@ local function readLootItem(id)
     local info=type(getInfo)=="function" and {pcall(getInfo,id)} or {}
     local name=itemInfoField(info,2)
     local quality=itemInfoField(info,4)
-    local classID,subclassID=itemInfoField(info,13),itemInfoField(info,14)
-    if classID==nil or subclassID==nil then
-        local instant=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
-        if type(instant)=="function" then
-            local classes={pcall(instant,id)}
-            classID,subclassID=itemInfoField(classes,7),itemInfoField(classes,8)
-        end
-    end
     return {
         text=itemInfoField(info,3) or name or ("Item "..id),
         sortName=type(name)=="string" and name~="" and name:lower() or nil,
         icon=itemInfoField(info,11) or "Interface\\Icons\\INV_Misc_QuestionMark",
         quality=type(quality)=="number" and quality>=0 and quality<=5 and quality or -1,
-        skinning=classID==7 and subclassID==6,
+        -- The Quest item class can identify older drops for display only.
+        questItem=itemInfoField(info,13)==12,
     }
 end
 
-local function lootSortValue(field,id,item,info)
+local lootFields=ns.BestiaryLootFields
+local lootSections={
+    loot={order=1},
+    questItems={order=2,title="Quest items"},
+    skinningLoot={order=3,title="Skinning"},
+    pickpocketLoot={order=4,title="Pickpocketing"},
+}
+local lootSources={
+    loot={title="Loot",noun="corpse",empty="No item drops observed yet.",
+        hint="This is the share of observed corpses that held this item. Corpses with only coins count too."},
+    pickpocketLoot={title="Pickpocket Loot",noun="pick",empty="No pickpocket items observed yet.",
+        hint="This is the share of successful picks that yielded this item. Empty picks count too."},
+    skinningLoot={title="Skinning",noun="skin",empty="No skinning items observed yet.",
+        hint="This is the share of skinned corpses that yielded this item. Each observed skin counts once."},
+}
+local function lootField(book)
+    return book.pickpocketMode==true and "pickpocketLoot" or book.skinningMode==true and "skinningLoot" or "loot"
+end
+local lootSamples=ns.BestiaryLootSamples
+local function lootSortValue(field,id,item,info,loot)
     if field=="rarity" then return info.quality>=0 and info.quality or nil end
     if field=="name" then return info.sortName end
     if field=="count" then return item.quantity end
-    -- Every row has the same sample count. Compare unrounded rates by numerator.
-    if field=="chance" then return item.drops end
+    if field=="chance" then
+        local samples=lootSamples(loot,id)
+        return item.drops/math.max(1,samples)
+    end
     return id
 end
 
@@ -770,17 +784,20 @@ function ns.CreateBestiaryBook(journal,shell)
         if name == nil then queueLootSearchName(itemID) end
         if type(name) == "string" then return name end
     end
-    local function onLootChanged(id,pocket,newItems)
+    local function showsLoot(source)
+        return lootPanel.combined or source==lootField(book)
+    end
+    local function onLootChanged(id,source,newItems)
         if id==selected then
             lootPanel.dirty=true
-            if pocket==(book.pickpocketMode==true) then
+            if showsLoot(source) then
                 local field=journal:GetLootSort()
                 if newItems or (lootPanel.rowCount>1 and (field=="count" or field=="chance")) then
                     lootPanel.layoutDirty=true
                 end
             end
         end
-        if pocket or not newItems or lootSearch.query=="" then return end
+        if not newItems or lootSearch.query=="" or (source=="pickpocketLoot" and not journal:GetCombinedLoot()) then return end
         for _,itemID in ipairs(newItems) do
             local name=cachedLootSearchName(journal,itemID)
             if name and name:find(lootSearch.query,1,true) then lootSearch.dirty=true end
@@ -836,6 +853,7 @@ function ns.CreateBestiaryBook(journal,shell)
     local function setSelection(id,initialTab)
         if journal:IsFactionAffiliated(id) then id=nil end
         if id~=selected then
+            if StaticPopup_Hide then StaticPopup_Hide("AZEROTHFIELDBOOK_RESET_LOOT_ITEM") end
             hideLootMenus()
             book.lootScroll:SetVerticalScroll(0)
             book.damageScroll:SetVerticalScroll(0)
@@ -1014,7 +1032,7 @@ function ns.CreateBestiaryBook(journal,shell)
         book.creatureNotesButton:SetShown(not journal:GetHideBestiaryNotesButton())
         -- Pack actions from the right so the name gets each unused slot back.
         local inset,action=24,nil
-        for _,control in ipairs({book.pickpocketButton,book.beastLoreButton,book.rumoursButton,book.creatureNotesButton}) do
+        for _,control in ipairs({book.beastLoreButton,book.rumoursButton,book.creatureNotesButton}) do
             if control:IsShown() then
                 if control.headerInset~=inset then
                     control:ClearAllPoints()
@@ -1041,21 +1059,28 @@ function ns.CreateBestiaryBook(journal,shell)
         book.summaryArea:ClearAllPoints()
         book.summaryArea:SetPoint("TOPLEFT",x,-92)
     end
+    local function hasDrops(loot)
+        return loot and loot.items and next(loot.items)~=nil
+    end
     local function refreshLootControls(e)
-        local hasPockets=e and e.pickpocketLoot and ((e.pickpocketLoot.samples or 0)>0 or next(e.pickpocketLoot.items or {})~=nil)
-        if book.pocketEntry~=selected or not hasPockets then book.pickpocketMode=false end
-        book.pocketEntry=selected
+        local hasPockets,hasSkins=e and hasDrops(e.pickpocketLoot),e and hasDrops(e.skinningLoot)
+        if lootPanel.entry~=e or not hasPockets then book.pickpocketMode=false end
+        if lootPanel.entry~=e or not hasSkins then book.skinningMode=false end
+        lootPanel.entry=e
+        lootPanel.combined=lootField(book)=="loot" and journal:GetCombinedLoot()
         local showControls=not (rumoursWindow and rumoursWindow:IsShown())
-        local showPockets=hasPockets==true and showControls
-        book.pickpocketButton:SetShown(showPockets)
+        book.pickpocketButton:SetShown(hasPockets==true and showControls)
         book.pickpocketButton:SetSelected(book.pickpocketMode==true)
-        layoutHeader()
-        local loot=e and (book.pickpocketMode and e.pickpocketLoot or e.loot)
-        local hasLoot=loot and next(loot.items or {})~=nil and showControls
-        book.lootFilter:SetShown(hasLoot==true)
-        book.lootSortButton:SetShown(hasLoot==true)
-        if not hasLoot then hideLootMenus() end
-        return loot
+        book.skinningButton:SetShown(hasSkins==true and showControls)
+        book.skinningButton:SetSelected(book.skinningMode==true)
+        -- Leave the combined view reachable even on a creature known only
+        -- from skins or pockets. Filtering never hides the source toggles.
+        local hasLoot=e and (hasDrops(e.loot) or hasPockets or hasSkins)
+        local canFilter=lootPanel.combined and hasLoot or e and hasDrops(e[lootField(book)])
+        book.lootFilter:SetShown(showControls and canFilter==true)
+        book.lootSortButton:SetShown(showControls and hasLoot==true)
+        if not showControls or not hasLoot then hideLootMenus() end
+        book.LayoutLootHeader()
     end
     local function fitScroll(scroll,child,height)
         child:SetHeight(math.max(scroll:GetHeight(),height))
@@ -1112,7 +1137,8 @@ function ns.CreateBestiaryBook(journal,shell)
         local hasRumours=e~=nil and rumoursWindow~=nil and journal.GetRumours~=nil and #journal:GetRumours(selected)>0
         book.rumoursButton:SetShown(hasRumours)
         if not hasRumours and rumoursWindow and rumoursWindow:IsShown() then rumoursWindow:Hide() end
-        local displayedLoot=refreshLootControls(e)
+        layoutHeader()
+        refreshLootControls(e)
         if book.modelEntryID~=selected or book.modelPersonal~=(e and e.personalEncountered==true or false) then
             safeModel(selected)
         end
@@ -1432,19 +1458,46 @@ function ns.CreateBestiaryBook(journal,shell)
             or (#names.." recorded abilities"..(abilityY>abilityHeight and " - scroll to review" or "")))
         if #names == 0 then book.abilityCount:SetTextColor(0.55,0.58,0.58)
         else book.abilityCount:SetTextColor(unpack(ink)) end
-        refreshLootPanel(displayedLoot)
+        refreshLootPanel()
     end
-    local function refreshLootCounts(loot,layout)
-        local samples=loot and loot.samples or 0
-        local pocket=book.pickpocketMode
-        local source=pocket and "pick" or "corpse"
-        if samples~=1 then source=source.."s" end
-        book.lootHeading:SetText((pocket and "Pickpocket Loot · " or "Loot · ")..samples.." observed "..source)
+    local function placeLootHeader(section,y)
+        local header=book.lootHeaders[section]
+        if not header then
+            header=CreateFrame("Frame",nil,book.lootChild)
+            book.lootHeaders[section]=header
+            header:SetWidth(book.lootChild:GetWidth())
+            local caption=header:CreateFontString(nil,"OVERLAY",textFont("GameFontHighlightSmall"))
+            header.caption=caption
+            caption:SetPoint("CENTER")
+            caption:SetText(lootSections[section].title)
+            caption:SetTextColor(0.70,0.70,0.70)
+            -- Anchor both rules to the text so the gap follows the font size.
+            for _,side in ipairs({"LEFT","RIGHT"}) do
+                local line=header:CreateTexture(nil,"ARTWORK")
+                line:SetColorTexture(0.55,0.55,0.55,0.65)
+                line:SetHeight(1)
+                local left=side=="LEFT"
+                line:SetPoint(side,header,side,left and 3 or -3,0)
+                line:SetPoint(left and "RIGHT" or "LEFT",caption,side,left and -7 or 7,0)
+            end
+        end
+        header:ClearAllPoints()
+        header:SetPoint("TOPLEFT",0,-y)
+        header:SetHeight(math.max(20,header.caption:GetStringHeight()+6))
+        header:Show()
+        return y+header:GetHeight()
+    end
+    local function refreshLootCounts(layout)
         for i=1,lootPanel.rowCount do
             local row=book.lootRows[i]
+            local loot=lootPanel.entry[row.field]
+            local source=lootSources[row.field]
             local item=loot.items[row.itemID]
+            local total,rate=lootSamples(loot,row.itemID)
+            local unit=source.noun..(total==1 and "" or "s")
+            if rate and rate.quests then unit=lootPanel.combined and unit.." on quest" or "on quest" end
             row.stats:SetText(string.format("%d %s · %d/%d %s · %.1f%%",item.quantity,
-                item.quantity==1 and "item" or "items",item.drops,samples,source,100*item.drops/math.max(1,samples)))
+                item.quantity==1 and "item" or "items",item.drops,total,unit,100*item.drops/math.max(1,total)))
             local height=math.max(32,row.nameHeight+row.stats:GetStringHeight()+2)
             if row.heightNeeded~=height then
                 row.heightNeeded=height
@@ -1455,14 +1508,14 @@ function ns.CreateBestiaryBook(journal,shell)
         -- Quantity changes normally leave the list in place. Reflow only for
         -- a new set of drops or when the text actually wraps differently.
         if not layout then return end
-        local y=0
+        for _,header in pairs(book.lootHeaders) do header:Hide() end
+        local y,lastSection=0,nil
         for i=1,lootPanel.rowCount do
             local row=book.lootRows[i]
-            if row.skinning and (i==1 or not book.lootRows[i-1].skinning) then
-                if not book.skinningHeading then book.skinningHeading=label(book.lootChild,"Skinning",0,0,296,"GameFontNormal") end
-                book.skinningHeading:ClearAllPoints();book.skinningHeading:SetPoint("TOPLEFT",0,-y-4)
-                book.skinningHeading:Show();y=y+24
+            if row.section~=lastSection and lootSections[row.section].title then
+                y=placeLootHeader(row.section,y)
             end
+            lastSection=row.section
             row:ClearAllPoints();row:SetPoint("TOPLEFT",0,-y)
             y=y+row.heightNeeded+2
         end
@@ -1526,32 +1579,51 @@ function ns.CreateBestiaryBook(journal,shell)
         fitScroll(book.damageScroll,book.damageChild,contentHeight)
         if book.notesForm:IsShown() then refreshDamageNotes() end
     end
-    refreshLootPanel = function(displayedLoot)
+    refreshLootPanel = function()
         for _,row in ipairs(book.lootRows) do row:Hide() end
-        if book.skinningHeading then book.skinningHeading:Hide() end
-        book.noLoot:SetText(book.pickpocketMode and "No pickpocket items observed yet." or "No item drops observed yet.")
+        local view=lootField(book)
+        book.noLoot:SetText(lootSources[view].empty)
         local field,descending=journal:GetLootSort()
-        local itemIDs={}
-        for id,item in pairs(displayedLoot and displayedLoot.items or {}) do
-            local info=lootPanel.items[id]
-            if not info then info=readLootItem(id);lootPanel.items[id]=info end
-            if not book.lootQualityHidden[info.quality] then
-                info.sortValue=lootSortValue(field,id,item,info)
-                itemIDs[#itemIDs+1]=id
+        -- An item can drop in several ways. Share its cached name and icon,
+        -- but sort, display and reset each source's own row independently.
+        local drops,hasItems={},false
+        for order,key in ipairs(lootFields) do
+            local loot=lootPanel.entry and lootPanel.entry[key]
+            if showsLoot(key) and hasDrops(loot) then
+                hasItems=true
+                for id,item in pairs(loot.items) do
+                    local info=lootPanel.items[id]
+                    if not info then info=readLootItem(id);lootPanel.items[id]=info end
+                    if not book.lootQualityHidden[info.quality] then
+                        local rate=loot.rates and loot.rates[id]
+                        -- Only the main list has sections. Keep the actual source
+                        -- for counts, tooltips and resets even under Quest items.
+                        local section="loot"
+                        if view=="loot" then
+                            section=(info.questItem or rate and rate.quests) and "questItems" or key
+                        end
+                        drops[#drops+1]={id=id,field=key,section=section,order=order,rate=rate,
+                            value=lootSortValue(field,id,item,info,loot)}
+                    end
+                end
             end
         end
-        if next(displayedLoot and displayedLoot.items or {}) and #itemIDs==0 then book.noLoot:SetText("No drops match the quality filter.") end
-        table.sort(itemIDs,function(a,b)
-            local left,right=lootPanel.items[a],lootPanel.items[b]
-            if not book.pickpocketMode and left.skinning~=right.skinning then return not left.skinning end
-            local x,y=left.sortValue,right.sortValue
-            if x==y then return a<b end
+        if hasItems and #drops==0 then book.noLoot:SetText("No drops match the quality filter.") end
+        table.sort(drops,function(a,b)
+            -- Sections stay in reading order even for descending sorts.
+            if a.section~=b.section then return lootSections[a.section].order<lootSections[b.section].order end
+            local x,y=a.value,b.value
+            if x==y then
+                if a.id==b.id then return a.order<b.order end
+                return a.id<b.id
+            end
             -- Missing item metadata stays last until GET_ITEM_INFO_RECEIVED.
             if x==nil or y==nil then return x~=nil end
             if descending then return x>y end
             return x<y
         end)
-        for i,id in ipairs(itemIDs) do
+        for i,drop in ipairs(drops) do
+            local id=drop.id
             local info=lootPanel.items[id]
             local row=book.lootRows[i]
             if not row then
@@ -1562,26 +1634,50 @@ function ns.CreateBestiaryBook(journal,shell)
                 row.stats=label(row,"",35,-16,255,"GameFontHighlightSmall")
                 row.stats:SetWordWrap(true)
                 row.stats:SetTextColor(0.8,0.72,0.52)
-                row:SetScript("OnEnter",function(self)
+                function row:ShowLootTooltip()
                     GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetHyperlink("item:"..self.itemID)
-                    GameTooltip:AddLine(book.pickpocketMode and "Observed rate: picks with this item / recorded successful picks, including picks with no items." or "Observed rate: corpses with this item / observed loot sources.",0.8,0.72,0.52,true)
-                    if self.skinning then GameTooltip:AddLine("Skinning groups leatherworking materials by item category; historical loot method was not recorded.",0.8,0.72,0.52,true) end
+                    local rate=self.rate
+                    GameTooltip:AddLine(lootSources[self.field].hint,0.8,0.72,0.52,true)
+                    if rate and rate.quests then
+                        GameTooltip:AddLine("Only observations on the related quest count. A known item objective must still be unfinished.",0.8,0.72,0.52,true)
+                        if rate.priorQuantity then
+                            GameTooltip:AddLine(("Earlier records excluded from this rate (quantity %d, drops %d)."):format(rate.priorQuantity,rate.priorDrops),0.8,0.72,0.52,true)
+                        end
+                    elseif rate then
+                        GameTooltip:AddLine("Only observations since this item was reset count.",0.8,0.72,0.52,true)
+                    end
+                    GameTooltip:AddLine("Ctrl+right-click to reset this item.",1,0.82,0.14,true)
                     GameTooltip:Show()
+                end
+                row:SetScript("OnEnter",row.ShowLootTooltip)
+                row:RegisterForClicks("RightButtonUp")
+                row:SetScript("OnClick",function(self,mouseButton)
+                    if mouseButton~="RightButton" or not IsControlKeyDown() or not StaticPopup_Show or ns.InitializationBlocked then return end
+                    local field=self.field
+                    local entry=journal.entries[selected]
+                    local loot=entry and entry[field]
+                    if not showsLoot(field) or not loot or not loot.items[self.itemID] then return end
+                    local scope=journal:IsAccountWideTrackingActive() and "account-wide" or "character"
+                    local detail=("%s\n%s · %s\n\nThis row will disappear from your %s Bestiary until the next drop. Only eligible observations after this reset will count. Other drops and kills stay unchanged."):format(
+                        self.name:GetText(),journal:GetCreatureName(selected),lootSources[field].title,scope)
+                    StaticPopup_Show("AZEROTHFIELDBOOK_RESET_LOOT_ITEM",detail,nil,
+                        {id=selected,field=field,itemID=self.itemID,item=loot.items[self.itemID],
+                            view=lootField(book),combined=lootPanel.combined})
                 end)
                 row:SetScript("OnLeave",function() GameTooltip:Hide() end)
                 row:SetScript("OnHide",function(self) if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
                 book.lootRows[i]=row
             end
-            row.skinning=not book.pickpocketMode and info.skinning
+            row.field,row.section,row.rate=drop.field,drop.section,drop.rate
             row.itemID=id;row.name:SetText(info.text)
             row.icon:SetTexture(info.icon)
             row.nameHeight=math.max(15,row.name:GetStringHeight()+1)
             row.stats:ClearAllPoints();row.stats:SetPoint("TOPLEFT",35,-row.nameHeight-1)
             row:Show()
         end
-        lootPanel.rowCount=#itemIDs
-        refreshLootCounts(displayedLoot,true)
-        book.noLoot:SetShown(#itemIDs==0)
+        lootPanel.rowCount=#drops
+        refreshLootCounts(true)
+        book.noLoot:SetShown(#drops==0)
     end
     local function startBookUpdates()
         local elapsed, lootSearchElapsed, nameRevision = 0, 0, ns.PlayerNames and ns.PlayerNames.revision or 0
@@ -1610,9 +1706,9 @@ function ns.CreateBestiaryBook(journal,shell)
                     local layoutDirty=lootPanel.layoutDirty
                     lootPanel.dirty,lootPanel.layoutDirty=false,false
                     local entry=selected and journal.entries[selected]
-                    local loot=refreshLootControls(entry)
+                    refreshLootControls(entry)
                     if entry then
-                        if layoutDirty then refreshLootPanel(loot) else refreshLootCounts(loot) end
+                        if layoutDirty then refreshLootPanel() else refreshLootCounts() end
                     end
                 end
             end
@@ -2335,6 +2431,22 @@ function ns.CreateBestiaryBook(journal,shell)
         book.confirm:Hide()
     end
     local function buildLoot(detail)
+        if StaticPopupDialogs then
+            StaticPopupDialogs.AZEROTHFIELDBOOK_RESET_LOOT_ITEM={
+                text="Reset this item's drop statistics?\n\n%s",
+                button1="Reset item",button2=CANCEL,
+                OnAccept=function(_,data)
+                    if not data or not book.lootScroll:IsVisible() or selected~=data.id
+                        or data.view~=lootField(book) or data.combined~=lootPanel.combined or not showsLoot(data.field) then return end
+                    if journal:ResetLootItem(data.id,data.field,data.itemID,data.item) then
+                        refreshLootControls(journal.entries[selected])
+                        refreshLootPanel()
+                        if lootSearch.query~="" then lootSearch.dirty=false;refreshSearchResults() end
+                    end
+                end,
+                timeout=0,whileDead=true,hideOnEscape=true,preferredIndex=3,
+            }
+        end
         book.lootBorder=CreateFrame("Frame",nil,detail,"BackdropTemplate")
         book.lootBorder:SetPoint("TOPLEFT",579,-portraitTop); book.lootBorder:SetSize(346,portraitHeight)
         book.lootBorder:SetBackdrop({bgFile="Interface\\Tooltips\\UI-Tooltip-Background",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12,insets={left=2,right=2,top=2,bottom=2}})
@@ -2345,8 +2457,54 @@ function ns.CreateBestiaryBook(journal,shell)
         lootHeading:SetWordWrap(false)
         local function updateLootList()
             book.lootScroll:SetVerticalScroll(0)
-            refreshLootPanel(refreshLootControls(journal.entries[selected]))
+            refreshLootControls(journal.entries[selected])
+            refreshLootPanel()
         end
+        local function selectSource(field)
+            if StaticPopup_Hide then StaticPopup_Hide("AZEROTHFIELDBOOK_RESET_LOOT_ITEM") end
+            book.pickpocketMode=field=="pickpocketLoot"
+            book.skinningMode=field=="skinningLoot"
+            updateLootList()
+        end
+        local function sourceButton(field,spellID,fallback,title,tip)
+            local control=CreateFrame("Button",nil,book.lootBorder)
+            control:SetSize(24,24)
+            local api=C_Spell and C_Spell.GetSpellTexture or GetSpellTexture
+            local texture
+            if type(api)=="function" then
+                local ok,value=pcall(api,spellID)
+                if ok and not (issecretvalue and issecretvalue(value)) and
+                    ((readableNumber(value) and value>0) or (type(value)=="string" and value~="")) then texture=value end
+            end
+            -- Crop the baked border and let the dark icon corners blend
+            -- directly into the loot panel without a square button face.
+            local icon=ui.GlowIcon(control,texture or fallback,0.07)
+            icon:SetBlendMode("ADD")
+            control:SetScript("OnClick",function()
+                hideLootMenus()
+                if GameTooltip then GameTooltip:Hide() end
+                selectSource(lootField(book)==field and "loot" or field)
+            end)
+            control:SetScript("OnEnter",function(self)
+                if not GameTooltip then return end
+                GameTooltip:SetOwner(self,"ANCHOR_TOP")
+                GameTooltip:SetText(title)
+                local back=journal:GetCombinedLoot() and "Click to show all loot sources." or "Click to return to corpse loot."
+                GameTooltip:AddLine(self.afbSelected and back or tip,1,1,1,true)
+                GameTooltip:Show()
+            end)
+            local function leave(self)
+                if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+            end
+            control:SetScript("OnLeave",leave)
+            control:SetScript("OnHide",leave)
+            control:Hide()
+            return control
+        end
+        book.skinningButton=sourceButton("skinningLoot",8613,"Interface\\Icons\\INV_Misc_Pelt_Wolf_01","Skinning",
+            "Click to show only items obtained by skinning this creature.")
+        book.pickpocketButton=sourceButton("pickpocketLoot",921,"Interface\\Icons\\INV_Misc_Bag_11","Pickpocket",
+            "Click to show only items pickpocketed from this creature.")
         local sort=sortButton(book.lootBorder,0,0,24,"Sort loot\nCount uses total items. Drop chance uses the observed percentage.",function()
             book.lootFilterMenu:Hide()
             local menu=book.lootSortMenu
@@ -2362,9 +2520,30 @@ function ns.CreateBestiaryBook(journal,shell)
             updateLootList()
         end)
         local sortMenu=book.lootSortMenu
+        local combined=CreateFrame("CheckButton",nil,sortMenu,"UICheckButtonTemplate")
+        book.combinedLootCheck=combined
+        combined:SetSize(24,24)
+        combined:SetPoint("TOPLEFT",10,-sortMenu:GetHeight()+9)
+        combined:SetHitRectInsets(0,-136,0,0)
+        combined.label=label(combined,"Show all loot sources",26,-5,136,"GameFontHighlightSmall")
+        sortMenu:SetHeight(sortMenu:GetHeight()+27)
+        combined:SetChecked(journal:GetCombinedLoot())
+        combined:SetScript("OnClick",function(self)
+            journal:SetCombinedLoot(self:GetChecked())
+            selectSource("loot")
+            if lootSearch.query~="" then refreshSearchResults() end
+        end)
+        combined:SetScript("OnEnter",function(self)
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+            GameTooltip:SetText("Show all loot sources")
+            GameTooltip:AddLine("Include Skinning and Pickpocket items in Loot. Each source keeps its own drop chance and reset.",1,1,1,true)
+            GameTooltip:Show()
+        end)
+        combined:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
         sortMenu:SetPoint("TOPRIGHT",sort,"BOTTOMRIGHT",0,-2)
         ui.DismissOnOutsideClick(sortMenu,sort)
-        sortMenu:SetScript("OnShow",function() sort:SetSelected(true) end)
+        sortMenu:SetScript("OnShow",function() sort:SetSelected(true);combined:SetChecked(journal:GetCombinedLoot()) end)
         sortMenu:SetScript("OnHide",function() sort:SetSelected(false) end)
         sortMenu:Hide()
         sort:HookScript("OnHide",function() sortMenu:Hide() end)
@@ -2422,11 +2601,16 @@ function ns.CreateBestiaryBook(journal,shell)
             if not success or type(itemID) ~= "number" then return end
             if lootSearch.names[itemID] == false then queueLootSearchName(itemID) end
             if not book:IsVisible() then return end
+            -- All three views share metadata, even if the item arrived while
+            -- a different loot source was selected.
+            lootPanel.items[itemID]=nil
             local e = selected and journal.entries[selected]
-            local loot = e and (book.pickpocketMode and e.pickpocketLoot or e.loot)
-            if loot and loot.items and loot.items[itemID] then
-                lootPanel.items[itemID]=nil
-                lootPanel.dirty,lootPanel.layoutDirty=true,true
+            for _,key in ipairs(lootFields) do
+                local loot=e and e[key]
+                if showsLoot(key) and loot and loot.items and loot.items[itemID] then
+                    lootPanel.dirty,lootPanel.layoutDirty=true,true
+                    break
+                end
             end
         end)
 
@@ -2472,10 +2656,39 @@ function ns.CreateBestiaryBook(journal,shell)
         end
         local function layoutLootHeader()
             local scrolling=book.lootScrollBar and book.lootScrollBar:IsShown()
+            local inset=scrolling and 26 or 6
             sort:ClearAllPoints()
-            sort:SetPoint("TOPRIGHT",book.lootBorder,"TOPRIGHT",scrolling and -26 or -6,-4)
-            lootHeading:SetWidth(scrolling and 248 or 268)
+            sort:SetPoint("TOPRIGHT",book.lootBorder,"TOPRIGHT",-inset,-4)
+            local left=sort
+            local width=book.lootBorder:GetWidth()-inset-20
+            if sort:IsShown() then width=width-sort:GetWidth() end
+            if filter:IsShown() then left=filter;width=width-filter:GetWidth()-4 end
+            for _,control in ipairs({book.pickpocketButton,book.skinningButton}) do
+                if control:IsShown() then
+                    control:ClearAllPoints()
+                    control:SetPoint("RIGHT",left,"LEFT",-4,0)
+                    left=control
+                    width=width-control:GetWidth()-4
+                end
+            end
+            lootHeading:SetWidth(width)
+            if lootPanel.combined then
+                lootHeading:SetText("Loot · All sources")
+            else
+                local field=lootField(book)
+                local loot=lootPanel.entry and lootPanel.entry[field]
+                local samples=loot and loot.samples or 0
+                local source=lootSources[field]
+                local noun=source.noun..(samples==1 and "" or "s")
+                lootHeading:SetText(source.title.." · "..samples.." observed "..noun)
+                local needed=lootHeading.GetUnboundedStringWidth and lootHeading:GetUnboundedStringWidth() or lootHeading:GetStringWidth()
+                if needed and needed>width then
+                    local title=field=="pickpocketLoot" and "Pickpocket" or source.title
+                    lootHeading:SetText(title.." · "..samples.." "..noun)
+                end
+            end
         end
+        book.LayoutLootHeader=layoutLootHeader
         local refreshLootScrollBar=lootScroll.RefreshScrollBar
         function lootScroll:RefreshScrollBar()
             refreshLootScrollBar(self)
@@ -2487,6 +2700,7 @@ function ns.CreateBestiaryBook(journal,shell)
         end
         layoutLootHeader()
         book.lootRows={}
+        book.lootHeaders={}
         book.noLoot=label(book.lootChild,"No item drops observed yet.",3,-3,281,"GameFontHighlightSmall")
         book.noLoot:SetTextColor(0.55,0.58,0.58)
     end
@@ -2696,14 +2910,6 @@ function ns.CreateBestiaryBook(journal,shell)
         end)
         styleSelection(book.beastLoreButton,nil,true)
         book.beastLoreButton:Hide()
-        book.pickpocketButton=button(book.creaturePage,"Pickpocket Loot",0,0,128,function()
-            if creatureLocations then creatureLocations:SetExpanded(false) end
-            book.pickpocketMode=not book.pickpocketMode
-            book.lootScroll:SetVerticalScroll(0)
-            refreshLootPanel(refreshLootControls(journal.entries[selected]))
-        end)
-        styleSelection(book.pickpocketButton,nil,true)
-        book.pickpocketButton:Hide()
         local beastLore=dataPanel("AzerothFieldbookKnownBeastLore")
         beastLore:SetScript("OnHide",function(self) self.recipient:ClearFocus() end)
         label(beastLore,"Known Beast Lore",0,0,300,"GameFontNormalLarge"):SetTextColor(1,0.82,0.14)
@@ -2735,19 +2941,12 @@ function ns.CreateBestiaryBook(journal,shell)
         book.beastLore=beastLore
         -- Tab selection is independent of editing permissions. A locked or
         -- shared entry still has the same six readable pages.
-        book.dataTabs={}
-        local tabX=342
-        for _,spec in ipairs({
+        book.dataTabs=ui.TabRow(detail,342,-tabTop,{
             {"locations","Locations",91},{"abilities","Recorded Abilities",148},
             {"offenses","Offenses",86},{"defenses","Defenses",87},
             {"behaviour","Behaviour",97},{"damage","Damage",79},
-        }) do
-            local key,caption,width=unpack(spec)
-            local tab=ui.DataTab(detail,caption,tabX,-tabTop,width,function() book.SelectDataTab(key) end)
-            tabX=tabX+width+1
-            tab:SetSelected(key==book.dataTab)
-            book.dataTabs[key]=tab
-        end
+        },function(key) book.SelectDataTab(key) end)
+        book.dataTabs[book.dataTab]:SetSelected(true)
         book.creatureLocationsButton=book.dataTabs.locations
         book.offenseButton=book.dataTabs.offenses
         book.defenseButton=book.dataTabs.defenses
@@ -3359,10 +3558,20 @@ function ns.CreateBestiaryBook(journal,shell)
             if sharingWindow then sharingWindow:Hide() end
             if book and book.backupWindow then book.backupWindow:Hide() end
             if StaticPopup_Hide then StaticPopup_Hide("AZEROTHFIELDBOOK_BESTIARY_RESET_CONFIRM") end
+            if StaticPopup_Hide then StaticPopup_Hide("AZEROTHFIELDBOOK_RESET_LOOT_ITEM") end
         end,
     })
     local controller = {}
     function controller:GetShell() return shell end
+    function controller:RefreshLootTooltip()
+        if not book or not book.lootRows or not GameTooltip.IsOwned then return end
+        for _,row in ipairs(book.lootRows) do
+            if GameTooltip:IsOwned(row) and row:IsVisible() then
+                row:ShowLootTooltip()
+                return true
+            end
+        end
+    end
     function controller:CycleEntry(direction)
         local root=shell:GetFrame()
         if not book or not root or not root:IsShown() or not book:IsShown() or shell.active~="bestiary" then return false end

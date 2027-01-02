@@ -2,7 +2,7 @@ local _,ns=...
 
 -- Extend the native Filters dropdown; retain Blizzard's entries and callbacks.
 local layers,registered={},false
-local order={"Points","Labels","Zones","Merchants","Nodes","GatherMate2"}
+local order={"Points","Labels","Zones","Merchants","Nodes","GatherMate2","Treasure"}
 local loader=CreateFrame("Frame")
 local updates={}
 local worker=CreateFrame("Frame");worker:Hide()

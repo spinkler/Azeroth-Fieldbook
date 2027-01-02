@@ -3,7 +3,7 @@ from ui_test_harness import new_ui_client
 
 lua = new_ui_client([
     'Scrollbars.lua', 'SharingReport.lua', 'BestiaryJournal.lua',
-    'Sharing.lua', 'SharingWindow.lua',
+    'Sharing.lua', 'SharingWindow.lua', 'FieldbookShell.lua',
 ])
 lua.execute(r'''
 local shift=false
@@ -88,6 +88,7 @@ composer.recipient:SetText('Alice Sunstrider');assert(not composer.saveName.enab
 composer.names.scripts.OnClick()
 local names=AzerothFieldbookRecipients
 assert(names:IsShown() and names.clamped)
+assert(names.tabs.saved.selected:IsShown() and not names.tabs.history.selected:IsShown())
 eq(names.rows[1].text.text,'Bob Stonewell')
 names.rows[1].use.scripts.OnClick()
 eq(composer.recipient:GetText(),'Bob Stonewell');assert(not names:IsShown())
@@ -104,6 +105,7 @@ composer.names.scripts.OnClick()
 assert(not names.rows[1].use.enabled,'active transfers keep their captured recipient')
 names.rows[1].use.scripts.OnClick();eq(composer.recipient:GetText(),'Bob Stonewell')
 names.tabs.history.scripts.OnClick()
+assert(names.tabs.history.selected:IsShown() and not names.tabs.saved.selected:IsShown())
 assert(names.rows[1].text.text:find('Defias Pillager',1,true))
 assert(names.rows[1].text.text:find('Checking compatibility',1,true))
 engine:Receive('AFBShare','4~R~'..tx.id..'~'..buildVersion,'WHISPER','Bob Stonewell')
@@ -145,6 +147,8 @@ end
 for _,dark in ipairs({false,true}) do
     for _,brightness in ipairs({0.5,1,1.5}) do
         journal:SetDarkMode(dark);journal:SetBackgroundBrightness(brightness);ui:Refresh()
+        local face=names.tabs.saved.face.colorTexture
+        assert((face[1]==face[3])==dark and names.tabs.history.selected:IsShown())
         for _,frame in ipairs({composer,names,receiver}) do
             eq(frame.paper.desaturated,dark)
             near(frame.paper.vertexColor[1],0.504*brightness*(dark and 0.34 or 1))

@@ -1,6 +1,6 @@
 local _, ns = ...
 local T,U=ns.Treasure,ns.AtlasUI
-local ROW_HEIGHT,LIST_TOP,LIST_HEIGHT=44,140,492
+local ROW_HEIGHT,LIST_TOP,LIST_HEIGHT=44,140,440
 local VISIBLE_ROWS=math.ceil(LIST_HEIGHT/ROW_HEIGHT)+1
 local HISTORY_PAGE=8
 local TABS={
@@ -49,6 +49,14 @@ function ns.CreateTreasureBook(journal,tracking,shell)
     if not knowledge[state.knowledge] then state.knowledge=nil end
     if not T.Text(state.zone,160) then state.zone=nil end
     local c={journal=journal,tracking=tracking,shell=shell,state=state,panels={}}
+    function c:RefreshMapOptions()
+        if not self.main then return end
+        for key,check in pairs(self.main.mapOptions) do
+            check:SetChecked(journal:ShowNodesOn(key))
+            check:SetEnabled(not journal.readOnly)
+        end
+    end
+    c.mapPins=ns.CreateTreasureMapPins(journal,function() c:RefreshMapOptions() end)
     function c:Message(message) if self.main then self.main.message:SetText(T.Safe(message or "")) end end
     function c:Menu(button,build)
         if MenuUtil and type(MenuUtil.CreateContextMenu)=="function" then MenuUtil.CreateContextMenu(button,build) end
@@ -404,6 +412,22 @@ function ns.CreateTreasureBook(journal,tracking,shell)
             m.rows[i]=row
         end
         m.empty=U.Label(d,"",49,-166,235,"GameFontHighlight");m.empty:SetWordWrap(true);m.empty:SetSpacing(5)
+        m.mapOptions={}
+        local function mapOption(key,label,y)
+            local check=U.Check(d,label,42,y,224,function(enabled)
+                journal:SetShowNodesOn(key,enabled)
+                c:RefreshMapOptions()
+                c.mapPins:Refresh()
+            end)
+            check:SetHitRectInsets(0,-224,0,0)
+            local tip="Mark past world finds and recorded acquisitions with coordinates. Current availability is unknown."
+            if key=="minimap" then tip=tip.." Hold Shift and hover a violet ring for details." end
+            U.Tip(check,tip)
+            m.mapOptions[key]=check
+        end
+        mapOption("worldMap","Show treasure on world map",-584)
+        mapOption("minimap","Show treasure on minimap",-609)
+        c:RefreshMapOptions()
         m.manual=U.Button(d,"Record a find",42,-638,250,function() c:Manual() end)
         m.icon=m:CreateTexture(nil,"ARTWORK");m.icon:SetPoint("TOPLEFT",342,-60);m.icon:SetSize(38,38)
         m.name=U.Label(m,"",390,-60,382,"GameFontNormalLarge");m.name:SetWordWrap(false)
@@ -469,10 +493,11 @@ function ns.CreateTreasureBook(journal,tracking,shell)
         help=T.VISION.."\n\n|cffffd100Reading an entry|r\nSearch names, locations, items and notes in the catalogue on the left. Choose a find to browse Observed contents, Summary / access, Encounter history and Personal notes on the right. The arrow beside the tabs expands the reader over the map. Click again to restore it.\n\nUse Newer and Older to page through long histories. Click an item to see its encounter. You can also use your chat link shortcut on identified items. Matching names do not automatically combine different kinds.\n\n"..
             "|cffffd100Record and correct|r\nUse Record a find to choose an existing kind or create one, then record what happened. Leave the location unknown if unsure. Use player position supplies approximate coordinates for review. Enter contents only if inspected, and distinguish what you saw from what you personally recovered.\n\nSelect an encounter in Encounter history or on the map, then use Correct or Delete. Automatic encounters allow corrections to location, access details and notes while retaining their original contents evidence. Edit changes the kind's label, category and notes. Look for again bookmarks it.\n\n"..
             "|cffffd100Past finds|r\nUse the arrow in the top right of the map to maximise or minimise it. Zoom with the mouse wheel and drag to pan. Known maps lists recorded maps. Click Selected kind to show All finds in zone. Click a marker to open Encounter history, or click again to cycle overlapping finds.\n\nPins mark past world finds and recorded acquisitions. Current availability is unknown. Seeing or opening a container in your bags does not establish where you acquired it.\n\n"..
+            "|cffffd100World map and minimap|r\nAbove Record a find, choose Show treasure on world map or Show treasure on minimap. Both start off and show all recorded finds with coordinates, regardless of the selected entry. Hover a world map chest or hold Shift and hover a violet minimap ring for details. Adjust Minimap node opacity under Options > General > Appearance.\n\n"..
             "|cffffd100Automatic capture|r\nRecognizable openable bag items and world containers can be recorded automatically. World capture matches a recent object tooltip to the actual loot source; recognized English names include chests, crates, coffers, strongboxes, footlockers, lockboxes, caches, barrels and sacks. When the tooltip has no object ID, a recent world click or completed opening cast can establish the name; the loot window must still identify one world-object source. Locations are approximate player positions. When opened, contents are captured only if the addon can reliably identify the source. Captures are partial and do not confirm that you recovered the items. Uncertain sources are skipped; the page status explains why a recognized container could not be captured.\n\nUse Record a find for unrecognized world finds, acquisition details, access methods and recovered quantities. Seeing an item in the journal does not establish that you still own it.\n\n"..
             "|cffffd100Reports|r\nTreasure currently has no player-facing report sending, import or export. Bestiary Share does not send Treasure records.\n\n"..
             "|cffffd100Your journal|r\nTreasure follows Account-wide tracking in Options. It starts on; turn it off to use this character's separate journal after /reload. Existing character history imports once; later changes in the two scopes stay separate.",
-        onOpen=function() if c.main then c:Message(tracking.status);c:Refresh();c:RestoreScroll(state.detailScroll) end end})
+        onOpen=function() if c.main then c:Message(tracking.status);c:RefreshMapOptions();c:Refresh();c:RestoreScroll(state.detailScroll) end end})
     journal.onChange=function()
         if not c.main or shell.active~="treasure" or not shell:GetFrame():IsShown() or c.refreshQueued then return end
         c.refreshQueued=true

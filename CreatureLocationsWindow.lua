@@ -477,9 +477,7 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
         else
             frame.legend:SetText("Violet marks credited kills. Approximate positions use your location at the time.")
         end
-        frame.trackingMode.sword:SetDesaturated(observations)
-        for _,disc in ipairs(frame.trackingMode.halo) do disc:SetShown(not observations) end
-        frame.trackingMode.glow:SetShown(not observations)
+        frame.trackingMode:SetSelected(not observations)
         layoutZones(chosen,playerZone)
         frame.brightness:Display(journal:GetLocationMapBrightness())
         applyBrightness()
@@ -548,35 +546,7 @@ function ns.CreateCreatureLocationsWindow(journal,getContainers,onExpand)
             journal:SetLocationTrackingMode(mode()=="kills" and "observations" or "kills")
             render(true)
         end)
-        local swordTexture="Interface\\Cursor\\Attack"
-        tracking.sword=tracking:CreateTexture(nil,"ARTWORK")
-        tracking.sword:SetTexture(swordTexture)
-        tracking.sword:SetPoint("CENTER");tracking.sword:SetSize(22,22)
-        -- Start the fade close to the blade and keep the outer discs faint.
-        tracking.halo={}
-        for i,alpha in ipairs({0.07,0.10,0.12,0.12,0.10,0.07,0.04,0.02}) do
-            local disc=tracking:CreateTexture(nil,"BACKGROUND")
-            local size=10+3*(i-1)
-            disc:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\GatheringDot.png")
-            disc:SetPoint("CENTER",tracking.sword,"CENTER",0,0)
-            disc:SetSize(size,size)
-            -- Stretch along the blade (upper left to lower right) and taper across it.
-            local offset=size*0.13
-            disc:SetVertexOffset(1,-offset, offset)
-            disc:SetVertexOffset(2, offset, offset)
-            disc:SetVertexOffset(3,-offset,-offset)
-            disc:SetVertexOffset(4, offset,-offset)
-            disc:SetBlendMode("ADD")
-            disc:SetVertexColor(1,0.68,0.10,alpha)
-            disc:Hide()
-            tracking.halo[i]=disc
-        end
-        tracking.glow=tracking:CreateTexture(nil,"OVERLAY")
-        tracking.glow:SetTexture(swordTexture)
-        tracking.glow:SetAllPoints(tracking.sword)
-        tracking.glow:SetBlendMode("ADD")
-        tracking.glow:SetVertexColor(1,0.72,0.12,0.55)
-        tracking.glow:Hide()
+        tracking.sword=ns.FieldbookUI.GlowIcon(tracking,"Interface\\Cursor\\Attack")
         tracking:SetScript("OnEnter",function(self)
             if not GameTooltip then return end
             GameTooltip:SetOwner(self,"ANCHOR_TOP")

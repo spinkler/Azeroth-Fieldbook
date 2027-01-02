@@ -59,26 +59,65 @@ local function combineText(left, right, limit, unicode)
     return characters <= limit and combined or left
 end
 
+local function mergeLoot(target,source)
+    -- Both inputs are private copies made by the one-time account import.
+    local tracked={}
+    for id in pairs(target.rates or {}) do tracked[id]=true end
+    for id in pairs(source.rates or {}) do tracked[id]=true end
+    for id in pairs(tracked) do
+        local a,b=target.rates and target.rates[id],source.rates and source.rates[id]
+        local quest=(a and a.quests) or (b and b.quests)
+        local merged={samples=0,quests=quest and {}}
+        for _,loot in ipairs({target,source}) do
+            local rate=loot.rates and loot.rates[id]
+            local priorQuantity,priorDrops
+            if quest and not (rate and rate.quests) then
+                -- A character without quest evidence can contribute history,
+                -- but never a numerator or denominator to an on-quest rate.
+                local item=loot.items[id]
+                if item then priorQuantity,priorDrops=item.quantity,item.drops end
+                loot.items[id]=nil
+                for _,record in ipairs(loot.recent) do record.items[id]=nil end
+            else
+                merged.samples=merged.samples+(rate and rate.samples or loot.samples)
+                if rate then
+                    for q,index in pairs(rate.quests or {}) do
+                        if index>0 or not merged.quests[q] then merged.quests[q]=index end
+                    end
+                    priorQuantity,priorDrops=rate.priorQuantity,rate.priorDrops
+                end
+            end
+            if priorQuantity then
+                merged.priorQuantity=(merged.priorQuantity or 0)+priorQuantity
+                merged.priorDrops=(merged.priorDrops or 0)+priorDrops
+            end
+        end
+        target.rates=target.rates or {}
+        target.rates[id]=merged
+    end
+    target.samples=target.samples+source.samples
+    for id,item in pairs(source.items) do
+        local into=target.items[id] or {quantity=0,drops=0}
+        into.quantity=into.quantity+item.quantity;into.drops=into.drops+item.drops
+        target.items[id]=into
+    end
+    for _,record in ipairs(source.recent) do
+        target.recent[#target.recent+1]=copy(record)
+        if #target.recent>128 then table.remove(target.recent,1) end
+    end
+end
+
 local ranks = { Rare = 1, Elite = 2, ["Rare Elite"] = 3, ["World Boss"] = 4 }
 local function mergeEntry(target, source)
     ns.MigrateDisposition(target);ns.MigrateDisposition(source)
     target.factionAffiliation=target.factionAffiliation or source.factionAffiliation
     target.factionQuestObjective=target.factionQuestObjective or source.factionQuestObjective
     target.firstEncounteredAt=ns.EarliestEncounterTime(target.firstEncounteredAt,source.firstEncounteredAt)
-    for _,field in ipairs({"loot","pickpocketLoot"}) do
-    if source[field] then
-        target[field]=target[field] or {samples=0,items={},recent={}}
-        target[field].samples=target[field].samples+source[field].samples
-        for id,item in pairs(source[field].items) do
-            local into=target[field].items[id] or {quantity=0,drops=0}
-            into.quantity=into.quantity+item.quantity;into.drops=into.drops+item.drops
-            target[field].items[id]=into
+    for _,field in ipairs({"loot","pickpocketLoot","skinningLoot"}) do
+        if source[field] then
+            target[field]=target[field] or {samples=0,items={},recent={}}
+            mergeLoot(target[field],source[field])
         end
-        for _,record in ipairs(source[field].recent) do
-            target[field].recent[#target[field].recent+1]=copy(record)
-            if #target[field].recent>128 then table.remove(target[field].recent,1) end
-        end
-    end
     end
     target.kills = (tonumber(target.kills) or 0) + (tonumber(source.kills) or 0)
     if source.soulCaptures then
@@ -299,6 +338,16 @@ function ns.InitializeTracking(settings)
         while #target.recentKills > 512 do table.remove(target.recentKills, 1) end
         target.sharingCharacters = target.sharingCharacters or {}
         target.sharingCharacters[key] = copy(source.sharing or {sequence=0, receipts={}, incoming={}})
+        if source.questLootTallies and source.questLootTallies[0] then
+            local groups=source.questLootTallies[0]
+            for _,group in ipairs(groups) do
+                for id in pairs(group.creatures) do
+                    if not target.entries[id] then group.creatures[id]=nil end
+                end
+            end
+            target.questLootTallies=target.questLootTallies or {}
+            target.questLootTallies[key]=groups
+        end
         -- Commit only the completed merge, so an interrupted/failed import
         -- cannot leave half-added kills or points to be imported again.
         account.bestiary = target

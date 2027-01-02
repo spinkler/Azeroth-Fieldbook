@@ -60,6 +60,40 @@ def settings_client(saved="{version=1}"):
 
 
 class AddonSettingsTests(unittest.TestCase):
+    def test_item_source_tooltips_default_on_and_sync_independently_of_master(self):
+        settings_client().execute("""
+            local book=openBookOptions()
+            local native=openPage('General')
+            assert(book.itemSourceTooltips:GetChecked() and native.itemSourceTooltips:GetChecked())
+            click(native.itemSourceTooltips,false)
+            assert(not book.itemSourceTooltips:GetChecked() and AzerothFieldbookDB.showItemSourceTooltips==false)
+            click(book.tooltips,false);click(native.tooltips,true)
+            assert(not native.itemSourceTooltips:GetChecked() and book.tooltips:GetChecked())
+            click(book.itemSourceTooltips,true)
+            assert(native.itemSourceTooltips:GetChecked() and AzerothFieldbookDB.showItemSourceTooltips)
+        """)
+        settings_client("{version=1,showItemSourceTooltips=false}").execute("""
+            assert(not openPage('General').itemSourceTooltips:GetChecked())
+            assert(not openBookOptions().itemSourceTooltips:GetChecked())
+        """)
+
+    def test_dark_mode_defaults_only_for_new_character_settings(self):
+        for saved, dark in (("nil", True), ("{version=1}", False),
+                            ("{version=1,darkMode=false}", False), ("{version=1,darkMode=true}", True)):
+            with self.subTest(saved=saved):
+                lua = settings_client(saved)
+                lua.globals().dark = dark
+                lua.execute("""
+                    local general=openPage('General')
+                    assert(general.darkMode:GetChecked()==dark and not shell:GetFrame())
+                    local book=openBookOptions()
+                    assert(book.darkMode:GetChecked()==dark and ns.FieldbookDarkMode==dark)
+                    local changed=not dark
+                    click(book.darkMode,changed)
+                    assert(AzerothFieldbookDB.darkMode==changed and general.darkMode:GetChecked()==changed)
+                    assert(ns.FieldbookDarkMode==changed)
+                """)
+
     def test_options_wheel_step_is_one_row_across_both_settings_surfaces(self):
         lua = settings_client()
         lua.execute("""
@@ -251,6 +285,27 @@ class AddonSettingsTests(unittest.TestCase):
             click(general.worldMapGatheringIcons,false)
             assert(AzerothFieldbookDB.worldMapGatheringIcons==false and not book.worldMapGatheringIcons:GetChecked())
         """)
+
+    def test_minimap_node_opacity_syncs_across_menus_and_survives_reload(self):
+        settings_client().execute("""
+            local general=openPage('General')
+            local book=openBookOptions()
+            book.tabs.General.scripts.OnClick()
+            local slider=book.minimapNodeOpacity
+            assert(slider:IsShown() and general.minimapNodeOpacity:IsShown())
+            eq(slider:GetValue(),0.65);eq(ns.GetMinimapNodeOpacity(),0.65)
+            slider:SetValue(0.35)
+            eq(general.minimapNodeOpacity:GetValue(),0.35)
+            eq(AzerothFieldbookDB.minimapNodeOpacity,0.35)
+            general.minimapNodeOpacity:SetValue(0)
+            eq(slider:GetValue(),0);eq(ns.GetMinimapNodeOpacity(),0)
+            StaticPopupDialogs.AZEROTHFIELDBOOK_BESTIARY_RESET_CONFIRM.OnAccept()
+            eq(slider:GetValue(),0.65);eq(general.minimapNodeOpacity:GetValue(),0.65)
+        """)
+        for saved, expected in (('0.35', 0.35), ('0', 0), ('2', 1), ('-1', 0), ('{}', 0.65)):
+            with self.subTest(saved=saved):
+                lua = settings_client("{version=1,minimapNodeOpacity=" + saved + "}")
+                self.assertEqual(lua.eval("openPage('General').minimapNodeOpacity:GetValue()"), expected)
 
     def test_ignore_dazed_is_on_by_default_and_shared_by_both_menus(self):
         lua = settings_client()

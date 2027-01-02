@@ -624,6 +624,90 @@ local function addTooltip(tooltip)
     end
 end
 
+local sourceHeading = "[AFB] Observed drop rates"
+local sourceMethods = {loot="Corpse", skinningLoot="Skinning", pickpocketLoot="Pickpocketing"}
+local sourceLimit = 5
+local sourceHeadings = {}
+
+local function canReadItemTooltip(tooltip)
+    if not tooltip.IsForbidden then return true end
+    local ok, forbidden = pcall(tooltip.IsForbidden, tooltip)
+    return ok and public(forbidden) and not forbidden
+end
+
+local function tooltipItemID(tooltip, data)
+    if not public(data) then return end
+    if data then
+        if not publicTable(data) or not public(data.id) or not public(data.type)
+            or (data.type ~= nil and data.type ~= Enum.TooltipDataType.Item) then return end
+        if data.id ~= nil then return positiveID(data.id) and data.id or nil end
+    end
+    -- Older item hooks supply the tooltip alone. Never guess from the name.
+    if type(tooltip.GetItem) ~= "function" then return end
+    local ok, _, link, id = pcall(tooltip.GetItem, tooltip)
+    if not ok or not public(id) then return end
+    if positiveID(id) then return id end
+    if publicString(link) then return tonumber(link:match("|Hitem:(%d+)") or link:match("^item:(%d+)")) end
+end
+
+-- Rebuilds reuse the same tooltip and item ID. Check only our previous line
+-- to distinguish a repeated callback from a fresh build.
+local function hasSourceHeading(tooltip)
+    local marker = sourceHeadings[tooltip]
+    if not marker then return false end
+    local count = tooltip:NumLines()
+    local line = _G[marker.key]
+    if not positiveID(count) or count < marker.index or not line then return false end
+    local ok, text = pcall(line.GetText, line)
+    return ok and publicString(text) and text == sourceHeading
+end
+
+local function addItemSourceTooltip(tooltip, data)
+    if not journal or bestiaryPaused() or not journal:GetTooltips() or not journal:GetItemSourceTooltips()
+        or not tooltip or (tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip)
+        or not tooltip.AddLine or not canReadItemTooltip(tooltip) then return end
+    if tooltip.GetProcessingTooltipInfo then
+        local ok, info = pcall(tooltip.GetProcessingTooltipInfo, tooltip)
+        if not ok or not public(info) then return end
+        if info and (not publicTable(info) or not public(info.append) or info.append) then return end
+    end
+    local itemID = tooltipItemID(tooltip, data)
+    if not itemID or hasSourceHeading(tooltip) then return end
+    sourceHeadings[tooltip] = nil
+    local sources = journal:GetItemSources(itemID)
+    if not sources or #sources == 0 then return end
+    local shown = readTrue(IsControlKeyDown) and #sources or math.min(#sources, sourceLimit)
+    tooltip:AddLine(sourceHeading, 0.5, 0.82, 1)
+    local name = tooltip.GetName and tooltip:GetName()
+    local index = tooltip.NumLines and tooltip:NumLines()
+    if publicString(name) and positiveID(index) then
+        sourceHeadings[tooltip] = {key=name.."TextLeft"..index, index=index, expandable=#sources>sourceLimit}
+    end
+    for i=1,shown do
+        local row = sources[i]
+        local method = sourceMethods[row.field] .. (row.onQuest and ", on quest" or "")
+        local label = row.name .. " (" .. method .. ")"
+        local rate = string.format("%.1f%% (%d/%d)", 100*row.chance, row.drops, row.samples)
+        if tooltip.AddDoubleLine then
+            tooltip:AddDoubleLine(label, rate, 1, 1, 1, 1, 0.82, 0.14)
+        else
+            tooltip:AddLine(label .. "  " .. rate, 1, 1, 1, true)
+        end
+    end
+    if shown < #sources then
+        tooltip:AddLine("Hold Ctrl to see all " .. #sources .. " sources", 0.6, 0.6, 0.6, true)
+    end
+end
+
+local function refreshItemSourceTooltip(tooltip)
+    local marker = sourceHeadings[tooltip]
+    if not marker or not marker.expandable or not canReadItemTooltip(tooltip)
+        or not readTrue(tooltip.IsShown, tooltip) or not hasSourceHeading(tooltip) then return end
+    -- Bestiary rows add their own eligibility and reset hints after SetHyperlink.
+    if tooltip == GameTooltip and book and book:RefreshLootTooltip() then return end
+    if tooltip.RefreshDataNextUpdate then pcall(tooltip.RefreshDataNextUpdate, tooltip) end
+end
+
 local function addSpellIDTooltip(tooltip, tooltipData)
     if bestiaryPaused() then return end
     -- Forever's native aura-tooltip CVar provides the correct ID for aura
@@ -666,6 +750,7 @@ local function supportedRoot(value)
         for id,entry in pairs(bestiary.entries or {}) do
             if not positiveID(id) or not plain(entry) then return false end
         end
+        if bestiary.questLootTallies~=nil and not ns.ValidQuestLootTallies(bestiary) then return false end
     end
     return true
 end
@@ -746,7 +831,8 @@ local function initializeImpl()
         return
     end
     if AzerothFieldbookDB == nil then
-        AzerothFieldbookDB = { version = 1, bestiary = { creatures = {}, entries = {} }, announce = false }
+        -- Older characters with no saved theme used regular parchment.
+        AzerothFieldbookDB = { version = 1, bestiary = { creatures = {}, entries = {} }, announce = false, darkMode = true }
     end
     db = AzerothFieldbookDB
     if ns.BestiaryCombatLog then ns.BestiaryCombatLog:Initialize(db) end
@@ -772,6 +858,13 @@ local function initializeImpl()
         end
     elseif GameTooltip and GameTooltip:HasScript("OnTooltipSetUnit") then
         GameTooltip:HookScript("OnTooltipSetUnit", addTooltip)
+    end
+    if TooltipDataProcessor and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, addItemSourceTooltip)
+    else
+        for _,tooltip in pairs({GameTooltip, ItemRefTooltip}) do
+            if tooltip.HookScript then pcall(tooltip.HookScript, tooltip, "OnTooltipSetItem", addItemSourceTooltip) end
+        end
     end
     if ns.UIScale then ns.UIScale:Initialize(db) end
     if ns.TextSize then ns.TextSize:Initialize() end
@@ -1083,7 +1176,11 @@ frame:SetScript("OnEvent", function(_, event, ...)
     end
     if encounters then encounters:Event(event) end
     if event == "MODIFIER_STATE_CHANGED" then
-        if unit == "LCTRL" or unit == "RCTRL" then refreshAbilityTooltip() end
+        if unit == "LCTRL" or unit == "RCTRL" then
+            refreshAbilityTooltip()
+            refreshItemSourceTooltip(GameTooltip)
+            refreshItemSourceTooltip(ItemRefTooltip)
+        end
     elseif event == "SPELL_DATA_LOAD_RESULT" then
         if public(castGUID) and castGUID == true then
             if journal and journal.SpellNameLoaded then journal:SpellNameLoaded(unit) end

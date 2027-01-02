@@ -158,6 +158,13 @@ preserve the other pages. Names, counts, notes, map history and sort preferences
 survive reloads; filters, selection, scroll and unsaved notes survive section
 changes during the session. `tests/GATHERING.md` defines the acceptance checks.
 
+`NodeMapPins.lua` handles world map and minimap projection for both gathering
+and treasure. Each journal owns its display switches, cache and pin pools.
+`GatheringMapPins.lua` combines personal positions with optional GatherMate2
+imports. Drawer selections still apply only to the gathering world map layer.
+The character's minimap opacity affects both journals and leaves world map
+markers unchanged.
+
 ## Traveller’s Atlas
 
 `AtlasJournal.lua` owns schema 1 in the active account store or character
@@ -244,6 +251,9 @@ The four detail tabs share one scrollable reader and use the same tab control
 as the Bestiary. Manual editors replace only the catalogue. `TreasureMap.lua`
 uses a separate instance of the Atlas map. `AtlasUI.InstallMapReader` switches
 that instance between compact and full Atlas dimensions without changing other maps.
+The same marker rules supply the optional world map and minimap layers.
+These layers combine repeat visits at identical coordinates for display only.
+The map inside the journal keeps every encounter.
 `TreasureReports.lua` provides data-only builder/validation/preview/merge
 hooks: the existing fixed Bestiary transport/cost policy cannot dispatch them.
 There is no alternate export protocol or inert sharing control. See

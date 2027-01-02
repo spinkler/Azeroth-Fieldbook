@@ -1012,10 +1012,8 @@ local window=book:GetShell():GetFrame()
     rowFor(43).scripts.OnClick(rowFor(43));assert(not main.pickpocketMode and not main.pickpocketButton.shown)
     rowFor(42).scripts.OnClick(rowFor(42));assert(main.pickpocketButton.shown and not main.pickpocketMode)
     e.pickpocketLoot={samples=2,items={},recent={}};j:Touch();book:Refresh()
-    assert(main.pickpocketButton.shown,'Successful picks reveal the toggle without items')
-    main.pickpocketButton.scripts.OnClick()
-    assert(main.lootHeading.text:find('2 observed picks',1,true))
-    assert(main.noLoot.text=='No pickpocket items observed yet.')
+    assert(not main.pickpocketButton.shown,'An itemless source has no icon')
+    eq(e.pickpocketLoot.samples,2,'Empty picks still count in future rates')
     e.pickpocketLoot={samples=0,items={},recent={}};j:Touch();book:Refresh()
     assert(not main.pickpocketButton.shown)
     e.pickpocketLoot=nil;j:Touch();book:Refresh();assert(not main.pickpocketButton.shown)
@@ -1037,11 +1035,12 @@ local window=book:GetShell():GetFrame()
     e.beastLoreSource='gameTooltip';j:Touch();book:Refresh()
     assert(main.beastLoreButton.shown)
     eq(main.creatureNotesButton.point[4],-24-main.beastLoreButton:GetWidth()-6)
-    e.pickpocketLoot={samples=1,items={},recent={}}
+    e.pickpocketLoot={samples=1,items={[123]={quantity=1,drops=1}},recent={}}
     e.rumours={{kind='offense',value='Frost',sender='Erna Lionguard'}}
     j:Touch();book:Refresh()
     local inset=24
-    for _,control in ipairs({main.pickpocketButton,main.beastLoreButton,main.rumoursButton,main.creatureNotesButton}) do
+    assert(main.pickpocketButton:IsShown() and main.pickpocketButton.parent==main.lootBorder)
+    for _,control in ipairs({main.beastLoreButton,main.rumoursButton,main.creatureNotesButton}) do
         assert(control:IsShown())
         eq(control.point[4],-inset,'header actions fit side by side')
         inset=inset+control:GetWidth()+6

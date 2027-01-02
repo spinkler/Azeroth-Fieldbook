@@ -38,9 +38,12 @@ def client(saved="", player_class="WARLOCK"):
             assert(bank==Enum.SpellBookSpellBank.Player)
             return learnedRanks[id] or false
         end}
-        callbacks = {}
-        TooltipDataProcessor = {AddTooltipPostCall=function(kind,fn) callbacks[kind]=fn end}
+        itemCallbacks = {}
+        TooltipDataProcessor = {AddTooltipPostCall=function(kind,fn)
+            if kind==Enum.TooltipDataType.Item then table.insert(itemCallbacks,fn) end
+        end}
         GameTooltip = {
+            AddLine=function(self,text) table.insert(self.lines,text) end,
             IsForbidden=function() return false end,
             GetProcessingTooltipInfo=function() return tooltipInfo end
         }
@@ -51,7 +54,8 @@ def client(saved="", player_class="WARLOCK"):
         function hover(b,s)
             tooltipInfo = {getterName='GetBagItem',getterArgs={b,s}}
             GameTooltipTextLeft1.title=nil
-            callbacks[1](GameTooltip,{id=6265})
+            GameTooltip.lines={}
+            for _,fn in ipairs(itemCallbacks) do fn(GameTooltip,{id=6265}) end
             return GameTooltipTextLeft1.title,GameTooltipTextLeft1.quality
         end
         button = {
@@ -157,7 +161,11 @@ class SoulShardTests(unittest.TestCase):
         lua = client(player_class="MAGE")
         lua.execute("boss(); drain('cast'); bags[1][1]='unrelated'; fire('BAG_UPDATE_DELAYED')")
         self.assertIsNone(lua.eval("AzerothFieldbookDB.soulShards"))
-        self.assertIsNone(lua.eval("callbacks[1]"))
+        lua.execute("""
+            -- Every class gets the Bestiary item hook. Only Warlocks add shard attribution.
+            assert(#itemCallbacks==1 and not hover(1,1))
+            assert(#GameTooltip.lines==0 and not button.fieldbookSoulBorder)
+        """)
 
     def test_spellbook_visibility(self):
         capture_journal = """

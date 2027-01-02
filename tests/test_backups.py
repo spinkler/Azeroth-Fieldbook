@@ -65,6 +65,10 @@ class BackupTests(unittest.TestCase):
         lua.execute('''
             local j,db,store,e=fresh()
             e.pickpocketLoot={samples=1,items={[123]={quantity=2,drops=1}},recent={{guid='Cast-1',items={[123]=2}}}}
+            e.skinningLoot={samples=2,items={[123]={quantity=3,drops=1}},recent={{guid='Skin-1',items={[123]=3}}}}
+            e.loot={samples=16,items={[123]={quantity=2,drops=1}},
+                rates={[123]={samples=2,quests={[51]=1},priorQuantity=4,priorDrops=3},[456]={samples=0}},
+                recent={{guid='Corpse-1',items={[123]=0}}}}
             e.tameable=true;e.tameabilitySource='gameTooltip'
             e.levelsByZone={['Loch Modan']={[10]=true}}
             e.beastLore={level=10,observed=now,rows={{left='Diet:',right='Meat'}}}
@@ -86,6 +90,13 @@ class BackupTests(unittest.TestCase):
             eq(decoded.bestiary.entries[42].pickpocketLoot.items[123].quantity,2)
             assert(decoded.bestiary.entries[42].levelsByZone['Loch Modan'][10])
             eq(decoded.bestiary.entries[42].pickpocketLoot.recent[1].guid,'Cast-1')
+            local entry=decoded.bestiary.entries[42]
+            eq(entry.skinningLoot.samples,2);eq(entry.skinningLoot.items[123].quantity,3)
+            eq(entry.loot.rates[123].quests[51],1);eq(entry.loot.rates[123].priorDrops,3)
+            eq(entry.loot.recent[1].items[123],0);eq(entry.loot.rates[456].samples,0)
+            entry.loot.rates[123].samples=0
+            assert(not ns.BestiaryBackups.Validate(decoded,true),'a drop needs an eligible sample')
+            entry.loot.rates[123].samples=2
             eq(decoded.bestiary.entries[42].idNotes.text,e.idNotes.text)
             assert(decoded.bestiary.entries[42].confirmed and decoded.bestiary.entries[42].tameable)
             eq(decoded.bestiary.entries[42].beastLore.rows[1].right,'Meat')

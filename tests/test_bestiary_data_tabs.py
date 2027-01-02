@@ -60,14 +60,11 @@ class BestiaryDataTabTests(unittest.TestCase):
                 assert(y+tab:GetHeight()<-b.dataArea.point[3])
                 tab.scripts.OnClick()
                 tab.scripts.OnClick()
-                local edge
-                for _,o in ipairs(objects) do
-                    if o.parent==tab and o.kind=='Texture' and o:GetHeight()==2 then edge=o end
-                end
-                assert(edge and edge:IsShown())
+                local edge=tab.selected
+                assert(edge:IsShown() and edge:GetHeight()==2)
                 local left,right=unpack(edge.points)
-                assert(left[1]=='BOTTOMLEFT' and left[2]==1 and left[3]==2)
-                assert(right[1]=='BOTTOMRIGHT' and right[2]==-1 and right[3]==2)
+                assert(left[1]=='BOTTOMLEFT' and left[2]==0 and left[3]==0)
+                assert(right[1]=='BOTTOMRIGHT' and right[2]==0 and right[3]==0)
                 if key~='abilities' then assert(not b.manualName.focus and not b.effectPicker:IsShown()) end
                 for name,other in pairs(b.dataTabs) do eq(other.afbSelected,name==key) end
                 for k,panel in ipairs({AzerothFieldbookCreatureLocations,b.abilityPanel,b.offensePicker,b.defensePicker,b.behaviourPicker,b.damagePanel}) do
@@ -83,7 +80,10 @@ class BestiaryDataTabTests(unittest.TestCase):
             local map=AzerothFieldbookCreatureLocations
             map.expandButton.scripts.OnClick()
             map.scripts.OnUpdate(map,0.3)
-            assert(map.expanded and b.pickpocketButton:IsVisible())
+            assert(map.expanded and not b.pickpocketButton:IsVisible() and not b.lootSortButton:IsVisible())
+            map.expandButton.scripts.OnClick()
+            map.scripts.OnUpdate(map,0.3)
+            assert(b.pickpocketButton:IsVisible())
             b.pickpocketButton.scripts.OnClick()
             assert(not map.expanded and b.lootScroll:IsVisible() and b.dataTabs.locations.afbSelected and map:IsVisible())
             eq(b.lootRows[1].itemID,77)

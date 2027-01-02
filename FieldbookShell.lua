@@ -219,6 +219,47 @@ local function shareButton(parent,action)
 end
 ns.FieldbookUI = {Label=label, SectionTitle=sectionTitle, EntryCount=entryCount, Button=button, ShareButton=shareButton, MenuButton=menuButton, FilterButton=filterButton, DismissOnOutsideClick=dismissOnOutsideClick, StyleMenuArrow=styleMenuArrow, Close=cornerClose, Edit=edit, Search=search, StyleMenuRow=styleMenuRow}
 ns.FieldbookUI.EntryDivider=entryDivider
+-- Bare icon toggles share the location map's gold halo and additive overlay.
+function ns.FieldbookUI.GlowIcon(control,texture,trim)
+    local icon=control:CreateTexture(nil,"ARTWORK")
+    icon:SetTexture(texture)
+    icon:SetPoint("CENTER");icon:SetSize(22,22)
+    control.icon=icon
+    control.halo={}
+    for i,alpha in ipairs({0.07,0.10,0.12,0.12,0.10,0.07,0.04,0.02}) do
+        local disc=control:CreateTexture(nil,"BACKGROUND")
+        local size=10+3*(i-1)
+        disc:SetTexture("Interface\\AddOns\\AzerothFieldbook\\Artwork\\GatheringDot.png")
+        disc:SetPoint("CENTER",icon,"CENTER",0,0)
+        disc:SetSize(size,size)
+        local offset=size*0.13
+        disc:SetVertexOffset(1,-offset, offset)
+        disc:SetVertexOffset(2, offset, offset)
+        disc:SetVertexOffset(3,-offset,-offset)
+        disc:SetVertexOffset(4, offset,-offset)
+        disc:SetBlendMode("ADD")
+        disc:SetVertexColor(1,0.68,0.10,alpha)
+        control.halo[i]=disc
+    end
+    control.glow=control:CreateTexture(nil,"OVERLAY")
+    control.glow:SetTexture(texture)
+    control.glow:SetAllPoints(icon)
+    control.glow:SetBlendMode("ADD")
+    control.glow:SetVertexColor(1,0.72,0.12,0.55)
+    if trim then
+        icon:SetTexCoord(trim,1-trim,trim,1-trim)
+        control.glow:SetTexCoord(trim,1-trim,trim,1-trim)
+    end
+    function control:SetSelected(selected)
+        if self.afbSelected==selected then return end
+        self.afbSelected=selected
+        icon:SetDesaturated(not selected)
+        for _,disc in ipairs(self.halo) do disc:SetShown(selected) end
+        self.glow:SetShown(selected)
+    end
+    control:SetSelected(false)
+    return icon
+end
 function ns.FieldbookUI.CollapseButton(parent,width,captionWidth)
     local toggle=CreateFrame("Button",nil,parent)
     toggle:SetSize(width,20)
@@ -231,31 +272,82 @@ function ns.FieldbookUI.CollapseButton(parent,width,captionWidth)
     toggle:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight","ADD")
     return toggle
 end
--- In-page tabs share the catalogue hover, with a gold rule under the active page.
-function ns.FieldbookUI.DataTab(parent,caption,x,y,width,action)
-    local tab=CreateFrame("Button",nil,parent,"BackdropTemplate")
+-- Selection changes ink and trim only. Every tab keeps the same outline,
+-- label position and bottom edge, including while the button is pressed.
+local dataTabs=setmetatable({},{__mode="k"})
+local parchmentTab={face={0.12,0.075,0.035,0.65},rim={0.76,0.60,0.36,0.55},text={0.82,0.76,0.66}}
+local darkTab={face={0.055,0.055,0.055,0.64},rim={0.60,0.61,0.62,0.38},text={0.70,0.74,0.75}}
+local selectedTab={face={0.20,0.115,0.025,0.70},rim={0.95,0.70,0.15,0.85},text={1,0.82,0.14}}
+local function refreshTab(tab)
+    tab:SetSelected(tab.afbSelected)
+end
+local function dataTab(parent,caption,x,y,width,action,baseline)
+    local tab=CreateFrame("Button",nil,parent)
     tab:SetPoint("TOPLEFT",x,y);tab:SetSize(width,27)
-    styleMenuRow(tab)
+    tab:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+    tab:SetPushedTextOffset(0,0)
+    tab.face=tab:CreateTexture(nil,"BACKGROUND")
+    tab.face:SetPoint("TOPLEFT",1,-2);tab.face:SetPoint("BOTTOMRIGHT",-1,1)
+    local top=tab:CreateTexture(nil,"BORDER")
+    top:SetPoint("BOTTOMLEFT",tab.face,"TOPLEFT");top:SetPoint("BOTTOMRIGHT",tab.face,"TOPRIGHT")
+    top:SetHeight(1)
+    local rim={top}
+    for _,side in ipairs({"LEFT","RIGHT"}) do
+        local line=tab:CreateTexture(nil,"BORDER")
+        line:SetPoint("TOP"..side,0,-2);line:SetPoint("BOTTOM"..side,0,1);line:SetWidth(1)
+        rim[#rim+1]=line
+    end
     local title=tab:CreateFontString(nil,"OVERLAY",textFont("GameFontHighlight"))
-    title:SetPoint("CENTER",0,1);title:SetWordWrap(false)
+    title:SetPoint("CENTER",0,0);title:SetWordWrap(false)
+    title:SetShadowOffset(1,-1);title:SetShadowColor(0,0,0,1)
     tab:SetFontString(title);tab:SetText(caption)
     -- Leave a small gutter even at the largest Fieldbook text setting.
     local measured=title:GetStringWidth()
     if measured>width-8 then title:SetScale((width-8)/measured) end
-    local edge=tab:CreateTexture(nil,"ARTWORK")
-    edge:SetPoint("BOTTOMLEFT",1,2);edge:SetPoint("BOTTOMRIGHT",-1,2)
-    edge:SetHeight(2);edge:SetColorTexture(1,0.76,0.16,1)
-    local selectRow=tab.SetSelected
-    function tab:SetSelected(active)
+    tab.selected=tab:CreateTexture(nil,"ARTWORK")
+    tab.selected:SetPoint("BOTTOMLEFT",0,0);tab.selected:SetPoint("BOTTOMRIGHT",0,0)
+    tab.selected:SetHeight(2);tab.selected:SetColorTexture(1,0.76,0.16,1)
+    local lastPalette,lastEnabled
+    function tab:SetSelected(active,darkMode)
+        if darkMode==nil then darkMode=ns.FieldbookDarkMode end
+        local palette=darkMode and darkTab or parchmentTab
+        local enabled=self:IsEnabled()
+        if self.afbSelected==active and lastPalette==palette and lastEnabled==enabled then return end
+        lastPalette,lastEnabled=palette,enabled
         self.afbSelected=active
-        selectRow(self,active)
-        edge:SetShown(active)
-        if not self:IsEnabled() then title:SetTextColor(0.45,0.47,0.47)
-        elseif active then title:SetTextColor(1,0.82,0.14) else title:SetTextColor(unpack(ink)) end
+        if baseline then baseline:SetColorTexture(unpack(palette.rim)) end
+        local style=active and selectedTab or palette
+        self.selected:SetShown(active)
+        self.face:SetColorTexture(unpack(style.face))
+        for _,line in ipairs(rim) do
+            line:SetColorTexture(unpack(style.rim))
+            line:SetAlpha(active and 1 or (line==top and 1 or 0.72)*(enabled and 1 or 0.55))
+        end
+        if active or enabled then title:SetTextColor(unpack(style.text))
+        else title:SetTextColor(0.48,0.48,0.48) end
     end
+    dataTabs[tab]=true
     tab:SetSelected(false)
+    tab:HookScript("OnEnable",refreshTab)
+    tab:HookScript("OnDisable",refreshTab)
     tab:SetScript("OnClick",action)
     return tab
+end
+function ns.FieldbookUI.TabRow(parent,x,y,specs,onSelect)
+    -- One rule spans the gaps. The first tab supplies its theme, even in
+    -- standalone windows that can open before the book.
+    local baseline=parent:CreateTexture(nil,"ARTWORK")
+    baseline:SetHeight(1)
+    local tabs={}
+    for i,spec in ipairs(specs) do
+        local key,caption,width=unpack(spec)
+        local tab=dataTab(parent,caption,x,y,width,function() onSelect(key) end,i==1 and baseline)
+        if i==1 then baseline:SetPoint("BOTTOMLEFT",tab,"BOTTOMLEFT") end
+        if i==#specs then baseline:SetPoint("BOTTOMRIGHT",tab,"BOTTOMRIGHT") end
+        tabs[key]=tab
+        x=x+width+1
+    end
+    return tabs
 end
 function ns.FieldbookUI.StylePreviewBorder(panel,background)
     panel:SetBackdrop({bgFile=background and "Interface\\Tooltips\\UI-Tooltip-Background",
@@ -525,7 +617,10 @@ function ns.CreateFieldbookShell(settings)
             tab:SetShown(showTabs)
             width,height=tab:GetWidth(),tab:GetHeight()
             tab:ClearAllPoints();tab:SetPoint("TOPLEFT",0,-(index-1)*(height+tabGap))
-            tab:SetChecked(id==(self.active or visible[1]))
+            local active=id==(self.active or visible[1])
+            tab:SetChecked(active)
+            local tint=active and 1 or 0.72
+            tab.Icon:SetVertexColor(tint,tint,tint)
         end
         navigation:SetSize(showTabs and (width or 0) or 0,showTabs and height and (#visible*(height+tabGap)-tabGap) or 0)
         navigation:SetShown(showTabs)
@@ -578,6 +673,7 @@ function ns.CreateFieldbookShell(settings)
             darkMode = enabled == true
             ns.FieldbookDarkMode=darkMode
             for texture,colour in pairs(dividerColours) do applyDividerColour(texture,colour) end
+            for tab in pairs(dataTabs) do refreshTab(tab) end
             for _, layer in ipairs(backgroundLayers) do applyBackgroundLayer(layer,backgroundBrightness,darkMode) end
         end
         function book:SetBackgroundBrightness(value)

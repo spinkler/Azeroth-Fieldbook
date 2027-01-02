@@ -3,6 +3,13 @@ local _, ns = ...
 ns.BestiaryFilterTypes = { "Beast", "Humanoid", "Dragonkin", "Demon", "Elemental", "Giant", "Undead", "Mechanical", "Critter", "Aberration", "Other" }
 ns.BestiaryFilterRanks = { "Elite", "Rare", "Rare Elite", "World Boss" }
 
+ns.BestiaryLootFields = {"loot","skinningLoot","pickpocketLoot"}
+function ns.BestiaryLootSamples(loot,itemID)
+    local rate=loot.rates and loot.rates[itemID]
+    if not rate then return loot.samples end
+    if type(rate)=="table" then return rate.samples,rate end
+end
+
 ns.TrackingSections = {{"bestiary","Bestiary"},{"gathering","Gatherer's Compendium"},
     {"atlas","Traveller's Atlas"},{"angling","Angler's Almanac"},{"ledger","Merchant's Ledger"},
     {"treasure","Treasure Journal"},{"lore","Lorekeeper's Chronicle"}}
@@ -147,6 +154,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
     trackingDB.bestiary.creatures = type(trackingDB.bestiary.creatures) == "table" and trackingDB.bestiary.creatures or {}
     trackingDB.bestiary.deletedEntries=type(trackingDB.bestiary.deletedEntries)=="table" and trackingDB.bestiary.deletedEntries or {}
     local journal = { entries = trackingDB.bestiary.entries, revision = 0 }
+    local lootIndex
     for _,entry in pairs(journal.entries) do ns.MigrateDisposition(entry) end
     local activeAccountWideTracking = ns.GetSectionAccountTracking(db,"bestiary")
     local activeTrackingSections={}
@@ -213,7 +221,15 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
     local function clearTerminal(guid, observed)
         if observed.deadline then decision(guid, "stale: living reset or combat state unknown") end
         observed.dead, observed.eligible, observed.rejected, observed.deadline = nil, nil, nil, nil
-        observed.killLocation = nil
+        observed.killLocation, observed.deniedInCombat = nil, nil
+    end
+    local function rememberTapDenial(observed,unit,guid)
+        -- Seeing a living, unclaimed NPC can never grant credit. Remember
+        -- only an explicit denial, until the living tag changes or combat resets.
+        local denied=read(UnitIsTapDenied,unit)
+        if (denied==true or (denied==false and observed.deniedInCombat)) and read(UnitGUID,unit)==guid then
+            observed.deniedInCombat=denied or nil
+        end
     end
     local function pruneInstances(at)
         for guid, observed in pairs(killInstances) do
@@ -680,10 +696,21 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
             end
         end
     end
+    -- An account Bestiary combines confirmed rates, but each character owns
+    -- its current quest attempts. Resolve the store again after a wipe/restore.
+    function journal:GetQuestLootTallies(create)
+        local saved=trackingDB.bestiary
+        if create and not saved.questLootTallies then saved.questLootTallies={} end
+        return saved.questLootTallies,trackingDB==db and 0 or db.accountTrackingKey
+    end
     function journal:DeleteEntry(id)
         if not number(id) or not self.entries[id] then return false end
         if self.ClearBeastLoreCapture then self:ClearBeastLoreCapture(id) end
         self.entries[id] = nil
+        lootIndex=nil
+        for _,groups in pairs(trackingDB.bestiary.questLootTallies or {}) do
+            for _,group in ipairs(groups) do group.creatures[id]=nil end
+        end
         trackingDB.bestiary.deletedEntries=trackingDB.bestiary.deletedEntries or {}
         trackingDB.bestiary.deletedEntries[id]=true
         local tokens={}
@@ -879,6 +906,13 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
     function journal:GetWorldMapGatheringIcons() return db.worldMapGatheringIcons==true end
     function journal:SetWorldMapGatheringIcons(enabled) db.worldMapGatheringIcons=enabled==true end
     ns.UseWorldMapGatheringIcons=function() return journal:GetWorldMapGatheringIcons() end
+    local function nodeOpacity(value)
+        if type(value)~="number" or value~=value then return 0.65 end
+        return math.max(0,math.min(1,value))
+    end
+    function journal:GetMinimapNodeOpacity() return nodeOpacity(db.minimapNodeOpacity) end
+    function journal:SetMinimapNodeOpacity(value) db.minimapNodeOpacity=nodeOpacity(value) end
+    ns.GetMinimapNodeOpacity=function() return journal:GetMinimapNodeOpacity() end
     function journal:GetCloseMapOnJournalOpen() return db.closeMapOnJournalOpen==true end
     function journal:SetCloseMapOnJournalOpen(enabled) db.closeMapOnJournalOpen=enabled==true end
     function journal:GetMapClickNavigation() return db.mapClickNavigation~=false end
@@ -944,6 +978,8 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
     function journal:GetSpellFeedback() return db.spellFeedback == true end
     function journal:SetSpellFeedback(enabled) db.spellFeedback = enabled == true end
     function journal:GetKillCountTooltips() return db.showKillCountTooltips~=false end
+    function journal:GetItemSourceTooltips() return db.showItemSourceTooltips~=false end
+    function journal:SetItemSourceTooltips(enabled) db.showItemSourceTooltips=enabled==true end
     function journal:GetHideBestiaryIndex() return db.hideBestiaryIndex==true end
     function journal:SetHideBestiaryIndex(enabled)
         db.hideBestiaryIndex=enabled==true
@@ -1272,6 +1308,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
             -- slot from a different, peaceful mouseover of the same species.
             if combat == true then
                 rememberCombat(unit,liveGUID,id)
+                if observed then rememberTapDenial(observed,unit,liveGUID) end
                 if nearby then return nil,"creature in combat" end
             elseif combat == false and (nearby or unit=="target" or unit=="mouseover") then
                 locationGUID = liveGUID
@@ -1653,6 +1690,10 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         local first = not observed.deadline
         observed.deadline = observed.deadline or (at + pendingSeconds)
         if unit then
+            -- A corpse can lose another player's tag before it is skinned.
+            -- Trust an eligible kill/death event, never a later corpse alone
+            -- when our last observation of this fight was explicitly denied.
+            if observed.deniedInCombat and not observed.eligible then observed.rejected=true end
             unit = sampleEligibility(observed, unit, guid)
         else
             -- Check both tokens for denial, even when the first one matches.
@@ -1750,6 +1791,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
             if read(UnitAffectingCombat, unit) == true then
                 -- UNIT_HEALTH can catch a brief fight between regular scans.
                 rememberCombat(unit,guid,observed.id)
+                rememberTapDenial(observed,unit,guid)
             else
                 clearTerminal(guid, observed)
             end
@@ -2184,15 +2226,100 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         self:Touch()
         return true
     end
+    -- Build the reverse lookup only on the first item hover. Cache membership
+    -- alone so even a money-only corpse changes the next displayed percentage.
+    function journal:IndexLootItem(id,itemID)
+        if not lootIndex then return end
+        local creatures=lootIndex[itemID]
+        if not creatures then creatures={};lootIndex[itemID]=creatures end
+        creatures[id]=true
+    end
+    local function lootSource(entry,field)
+        local loot=entry[field]
+        if type(loot)=="table" and type(loot.items)=="table"
+            and (loot.rates==nil or type(loot.rates)=="table") then return loot end
+    end
+    function journal:GetItemSources(itemID)
+        if not number(itemID) then return end
+        if not lootIndex then
+            lootIndex={}
+            for id,entry in pairs(self.entries) do
+                for _,field in ipairs(ns.BestiaryLootFields) do
+                    local loot=lootSource(entry,field)
+                    if loot then
+                        for item in pairs(loot.items) do self:IndexLootItem(id,item) end
+                    end
+                end
+            end
+        end
+        local creatures=lootIndex[itemID]
+        if not creatures then return end
+        local rows={}
+        for id in pairs(creatures) do
+            local name=self:GetCreatureName(id)
+            if name and not self:IsFactionAffiliated(id) then
+                for order,field in ipairs(ns.BestiaryLootFields) do
+                    local loot=lootSource(self.entries[id],field)
+                    local item=loot and loot.items[itemID]
+                    if type(item)=="table" and number(item.drops) then
+                        local samples,rate=ns.BestiaryLootSamples(loot,itemID)
+                        if number(samples) and item.drops<=samples then
+                            rows[#rows+1]={id=id,name=name,field=field,order=order,onQuest=rate and rate.quests~=nil,
+                                drops=item.drops,samples=samples,chance=item.drops/samples}
+                        end
+                    end
+                end
+            end
+        end
+        table.sort(rows,function(a,b)
+            if a.chance~=b.chance then return a.chance>b.chance end
+            if a.samples~=b.samples then return a.samples>b.samples end
+            if a.name~=b.name then return a.name<b.name end
+            if a.id~=b.id then return a.id<b.id end
+            return a.order<b.order
+        end)
+        return rows
+    end
     local lootSortFields={rarity=true,chance=true,name=true,count=true,itemID=true}
     function journal:GetLootSort()
         local field=lootSortFields[db.lootSort] and db.lootSort or "itemID"
         return field,db.lootSortDescending==true
     end
+    function journal:GetCombinedLoot()
+        return db.combineBestiaryLoot~=false
+    end
+    function journal:SetCombinedLoot(enabled)
+        db.combineBestiaryLoot=enabled==true
+    end
     function journal:SetLootSort(field,descending)
         if not lootSortFields[field] then return false end
         -- Only the loot panel needs updating. The creature index is unchanged.
         db.lootSort,db.lootSortDescending=field,descending==true
+        return true
+    end
+    function journal:ResetLootItem(id,field,itemID,expected)
+        if ns.InitializationBlocked or (field~="loot" and field~="skinningLoot" and field~="pickpocketLoot") then return false end
+        local entry=self.entries[id]
+        local loot=entry and entry[field]
+        if not loot or not expected or loot.items[itemID]~=expected then return false end
+        -- Keep the quest association and start counting misses immediately.
+        -- An absent key on an old source prevents a partial reopen restoring it.
+        loot.rates=loot.rates or {}
+        local prior=loot.rates[itemID]
+        loot.rates[itemID]={samples=0,quests=prior and prior.quests}
+        -- A later drop may reveal another related quest. Its first drop
+        -- must not restore any of the observations the player just cleared.
+        for _,groups in pairs(trackingDB.bestiary.questLootTallies or {}) do
+            for _,group in ipairs(groups) do
+                local creature=group.creatures[id]
+                local tally=creature and creature[field]
+                if tally then tally[itemID]=tally.samples end
+            end
+        end
+        loot.items[itemID]=nil
+        lootIndex=nil
+        for _,record in ipairs(loot.recent or {}) do record.items[itemID]=nil end
+        if self.onLootChanged then self.onLootChanged(id,field,{itemID}) end
         return true
     end
     function journal:GetLootSearchName(itemID)
@@ -2201,6 +2328,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
     end
     function journal:List(category, query, reviewOnly, initial, locations, ranks, lootSearchName, viewedMapID)
         local sortField,descending=self:GetListSort()
+        local includePockets=self:GetCombinedLoot()
         query = (query or ""):lower()
         lootSearchName = lootSearchName or self.GetLootSearchName
         local locationFilterActive = type(locations) == "table" and next(locations) ~= nil
@@ -2245,7 +2373,8 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
                     and (not ranks or not next(ranks) or ranks[entry.rank] == true)
                     and locationMatch
                     and (name:lower():find(query, 1, true) or basic.category:lower():find(query, 1, true)
-                        or matchesLoot(entry.loot)) then
+                        or matchesLoot(entry.loot) or matchesLoot(entry.skinningLoot)
+                        or (includePockets and matchesLoot(entry.pickpocketLoot))) then
                     local low,high=basic.levelMin,basic.levelMax
                     if viewedMapID or zone then low,high=ns.BestiaryZoneLevelRange(entry,zone) end
                     local sortValue=name:lower()
@@ -2284,6 +2413,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
         if self.ClearBeastLoreCapture then self:ClearBeastLoreCapture() end
         trackingDB.bestiary = { entries = {}, creatures = {} }
         self.entries = trackingDB.bestiary.entries
+        lootIndex=nil
         db.deletedBestiarySelections={};deletedSelections=db.deletedBestiarySelections
         initializePoints()
         initializeRecentKills()
@@ -2337,6 +2467,7 @@ function ns.CreateBestiaryJournal(db, identify, trackingDB)
             for _,guid in ipairs(recentKills) do restored.recentKills[#restored.recentKills+1]=guid end
             trackingDB.bestiary=restored
             journal.entries=restored.entries
+            lootIndex=nil
             journal:MigrateLocations()
             initializePoints()
             initializeRecentKills()

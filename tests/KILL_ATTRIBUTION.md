@@ -1,5 +1,23 @@
 # Kill attribution: implementation and live evidence
 
+## Late corpse inspection and Skinning
+
+The Lua test host reproduced a false positive when the player saw another
+player's tag in combat, lost the target before death and later hovered the same
+corpse with the tag cleared. This is a simulated event sequence. Native timing
+for the reported skinning issue remains unverified.
+
+The journal remembers an explicit denial for that fight and GUID. A living
+tag change or combat reset clears it. Living observations cannot grant credit.
+An eligible kill or death event still supplies evidence. If none was available,
+a late corpse inspection alone cannot reverse that denial. An eligible pet kill
+without a prior denial can still be completed on corpse hover.
+
+For a native check, watch another player's tagged beast in combat, clear your
+target before it dies and skin it after they loot it. Check that only Skinning
+increases. Then kill one yourself, loot it and skin it. The kill counter, Loot
+and Skinning should each advance once when the corresponding source is readable.
+
 ## Current verification — 2026-09-27
 
 The operator has tested pet kills and confirmed that they give credit correctly.

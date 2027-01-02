@@ -227,13 +227,12 @@ function ns.CreateSharingWindow(journal,engine,getBook)
         if names then return end
         names=window("AzerothFieldbookRecipients","Names & sent history",460,460)
         names:ClearAllPoints();names:SetPoint("TOPRIGHT",composer,"TOPLEFT",-6,0)
-        names.tab="saved";names.rows={};names.tabs={}
-        for i,spec in ipairs({{"saved","Saved names"},{"recent","Recent names"},{"history","Sent history"}}) do
-            local tab=spec[1]
-            names.tabs[tab]=button(names,spec[2],24+(i-1)*136,-58,128,function()
-                names.tab=tab;names.notice=nil;names.area:SetVerticalScroll(0);controller:Refresh()
-            end)
-        end
+        names.tab="saved";names.rows={}
+        names.tabs=ns.FieldbookUI.TabRow(names,24,-58,{
+            {"saved","Saved names",132},{"recent","Recent names",132},{"history","Sent history",132},
+        },function(tab)
+            names.tab=tab;names.notice=nil;names.area:SetVerticalScroll(0);controller:Refresh()
+        end)
         names.area,names.body=scroll(names,24,-100,390,260)
         names.empty=label(names.body,"",0,0,370)
         names.status=label(names,"",24,-374,410)
@@ -246,7 +245,12 @@ function ns.CreateSharingWindow(journal,engine,getBook)
         local history=names.tab=="history"
         local saved=names.tab=="saved"
         local items=history and engine:GetSentHistory() or (saved and engine:GetSavedRecipients() or engine:GetRecentRecipients())
-        for tab,control in pairs(names.tabs) do control:SetEnabled(tab~=names.tab) end
+        -- This window can open before the main book has applied its theme.
+        local dark=journal:GetDarkMode()
+        for tab,control in pairs(names.tabs) do
+            control:SetEnabled(tab~=names.tab)
+            control:SetSelected(tab==names.tab,dark)
+        end
         names.empty:SetShown(#items==0)
         names.empty:SetText(history and "No sent reports yet. New offers and their outcomes will appear here."
             or (saved and "No saved names. Enter a recipient in Share, then choose Save name."

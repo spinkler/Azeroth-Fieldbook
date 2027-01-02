@@ -243,22 +243,34 @@ class GatheringMapPinsTests(unittest.TestCase):
             pins:Refresh();assert(#pins.worldPins==2 and pins.worldPins[2]:IsShown())
         ''')
 
-    def test_map_markers_use_visible_compendium_dot_textures(self):
+    def test_world_map_keeps_compendium_dots_and_minimap_uses_low_click_through_rings(self):
         self.lua.execute('''
             journal:SetShowNodesOn('worldMap',true)
             journal:SetShowNodesOn('minimap',true);pins:Refresh()
-            for _,p in ipairs({pins.worldPins[1],pins.miniPins[1]}) do
-                assert(p:GetWidth()==6 and p:GetHeight()==6)
-                assert(p.border.texture:find('GatheringDot.png',1,true) and p.texture.texture==p.border.texture)
-                assert(not rawget(p.border,'mask') and not rawget(p.texture,'mask'),'no scroll-frame mask dependency')
-                assert(p.border.vertexColor[4]==1 and p.texture.vertexColor[4]==1)
-                assert(p.texture.vertexColor[1]==0.3 and p.texture.vertexColor[2]==1
-                    and p.texture.vertexColor[3]==0.35,'same green as Compendium herb dot')
+            local world,mini=pins.worldPins[1],pins.miniPins[1]
+            assert(world:GetWidth()==6 and world:GetHeight()==6)
+            assert(world.border.texture:find('GatheringDot.png',1,true) and world.texture.texture==world.border.texture)
+            assert(not world.border.mask and not world.texture.mask)
+            assert(world.border.vertexColor[4]==1 and world.texture.vertexColor[4]==1)
+            assert(world:GetFrameLevel()>canvas:GetFrameLevel())
+            assert(mini:GetWidth()==16 and mini:GetHeight()==16 and not mini.border)
+            assert(mini.texture.texture:find('MinimapRings.png',1,true))
+            eq(mini.texture.texCoord[1],0);eq(mini.texture.texCoord[2],0.5)
+            eq(mini.texture.drawLayer,'BACKGROUND');eq(mini.alpha,0.65)
+            assert(not mini:IsMouseEnabled())
+            for _,p in ipairs({world,mini}) do
+                eq(p.texture.vertexColor[1],0.3);eq(p.texture.vertexColor[2],1);eq(p.texture.vertexColor[3],0.35)
             end
-            assert(pins.worldPins[1]:GetFrameLevel()>canvas:GetFrameLevel())
+            function IsShiftKeyDown() return shift end
+            shift=true;Minimap:SetFrameLevel(43);pinTick()
+            assert(mini:IsMouseMotionEnabled() and not mini:IsMouseClickEnabled())
+            mini.scripts.OnEnter(mini);assert(GameTooltip:IsOwned(mini) and GameTooltip:IsShown())
+            shift=false;pinTick();assert(not mini:IsMouseEnabled() and not GameTooltip:IsShown())
             journal:RecordInteraction('mineral','Copper Vein',
                 {mapID=37,name='Elwynn',point={x=2100,y=3000,seenAt=20}},'Elwynn',20)
             pins:Refresh()
+            eq(mini.markerKind,'mineral');eq(mini.texture.vertexColor[2],0.78)
+            for _,pin in ipairs(pins.miniPins) do eq(pin:GetFrameLevel(),Minimap:GetFrameLevel()) end
             for _,p in ipairs(pins.worldPins) do
                 if p.node.entry.kind=='mineral' then
                     assert(p.texture.vertexColor[1]==1 and p.texture.vertexColor[2]==0.78)
@@ -266,7 +278,20 @@ class GatheringMapPinsTests(unittest.TestCase):
             end
         ''')
 
-    def test_world_icons_share_lookups_keep_zoom_and_leave_minimap_dots_alone(self):
+    def test_opacity_changes_reuse_rings_and_zero_releases_only_minimap(self):
+        self.lua.execute('''
+            local value=0.4
+            function ns.GetMinimapNodeOpacity() return value end
+            journal:SetShowNodesOn('worldMap',true);journal:SetShowNodesOn('minimap',true);pinTick()
+            local mini,world=pins.miniPins[1],pins.worldPins[1]
+            eq(mini.alpha,0.4);assert(not world.alpha and world:IsShown())
+            value=0;positionReads=0;pinTick()
+            assert(not mini:IsShown() and not mini.node and world:IsShown() and not world.alpha)
+            eq(positionReads,0);assert(journal:ShowNodesOn('minimap'))
+            value=1;pinTick();assert(mini==pins.miniPins[1] and mini:IsShown());eq(mini.alpha,1)
+        ''')
+
+    def test_world_icons_share_lookups_keep_zoom_and_leave_minimap_rings_alone(self):
         self.lua.execute('''
             local enabled,lookups=false,0
             function ns.UseWorldMapGatheringIcons() return enabled end
@@ -297,7 +322,7 @@ class GatheringMapPinsTests(unittest.TestCase):
                 eq(first:GetFrameLevel(),mapLevels.PIN_FRAME_LEVEL_AREA_POI)
                 for _,pin in ipairs(pins.miniPins) do
                     assert(not pin.texture.mask)
-                    eq(pin:GetWidth(),6);assert(pin.border:IsShown() and pin.texture.texture:find('GatheringDot.png',1,true))
+                    eq(pin:GetWidth(),16);assert(not pin.border and pin.texture.texture:find('MinimapRings.png',1,true))
                 end
             end
             eq(lookups,2,'one lookup per resource across repeated refreshes')

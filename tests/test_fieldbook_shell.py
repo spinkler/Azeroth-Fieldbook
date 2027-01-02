@@ -140,6 +140,53 @@ class FieldbookShellTests(unittest.TestCase):
         ''')
 
 
+    def test_tab_faces_follow_selection_availability_and_live_theme_changes(self):
+        self.lua.execute('''
+            local root=shell:EnsureFrame()
+            local tabs=ns.FieldbookUI.TabRow(root,10,-20,{{'notes','Field notes',110},{'route','Route',90}},function() end)
+            local tab=tabs.notes
+            local title,top,baseline
+            for _,o in ipairs(objects) do
+                if o.parent==tab then
+                    if o.kind=='FontString' then title=o
+                    elseif o:GetHeight()==1 then top=o end
+                elseif o.parent==root and o.points and o.points[1][2]==tab then
+                    baseline=o
+                end
+            end
+            local left,right=unpack(baseline.points)
+            assert(left[1]=='BOTTOMLEFT' and left[2]==tab and left[3]=='BOTTOMLEFT')
+            assert(right[1]=='BOTTOMRIGHT' and right[2]==tabs.route and right[3]=='BOTTOMRIGHT')
+            local labelPoint,facePoints=title.point,tab.face.points
+            local function check(active)
+                assert(tab.selected:IsShown()==active and top:IsShown() and tab.face:IsShown())
+                assert(baseline:IsShown() and baseline:GetHeight()==1)
+                assert(title.point==labelPoint and labelPoint[1]=='CENTER' and labelPoint[3]==0)
+                assert(tab.face.points==facePoints and facePoints[2][3]==baseline:GetHeight())
+                assert(tab:GetHeight()==27 and tab:GetWidth()==110 and tab.point[3]==-20)
+            end
+            check(false)
+            local paper=tab.face.colorTexture
+            assert(paper[1]>paper[3] and paper[4]>0 and top.colorTexture[4]>0)
+            tab:SetSelected(true);check(true)
+            assert(title.textColor[1]==1 and top.colorTexture[1]>top.colorTexture[3])
+            shell:SetDarkMode(true);check(true)
+            assert(baseline.colorTexture[1]<baseline.colorTexture[3],'the whole rule follows the dark theme')
+            tab:SetSelected(false);check(false)
+            local dark=tab.face.colorTexture
+            assert(dark[1]==dark[3] and dark[4]>0)
+            for i=1,4 do assert(baseline.colorTexture[i]==top.colorTexture[i]) end
+            local enabledInk,enabledRim=title.textColor[1],top.alpha
+            tab:SetEnabled(false);tab.scripts.OnDisable(tab)
+            assert(title.textColor[1]<enabledInk and top.alpha<enabledRim)
+            shell:SetDarkMode(false);check(false)
+            assert(not tab:IsEnabled() and title.textColor[1]<enabledInk)
+            for i=1,4 do assert(tab.face.colorTexture[i]==paper[i]) end
+            tab:SetEnabled(true);tab.scripts.OnEnable(tab)
+            assert(top.alpha==enabledRim)
+            check(false)
+        ''')
+
     def test_dark_mode_desaturates_ink_and_dividers_and_restores_colour(self):
         self.lua.execute('''
             local root=shell:EnsureFrame()

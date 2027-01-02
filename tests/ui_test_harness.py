@@ -86,6 +86,7 @@ def new_ui_client(modules=()):
     function methods:SetTextColor(...) self.textColor={...} end
     function methods:SetTexCoord(...) self.texCoord={...} end
     function methods:SetBlendMode(value) self.blendMode=value end
+    function methods:SetDrawLayer(layer,subLevel) self.drawLayer=layer;self.subLevel=subLevel end
     function methods:SetTexture(value) self.texture=value;return true end
     function methods:GetTexture() return self.texture end
     function methods:SetColorTexture(...) self.colorTexture={...} end
@@ -235,6 +236,7 @@ def new_ui_client(modules=()):
     ''')
     lua.execute((ROOT/'MapBrightness.lua').read_text(encoding='utf-8'),'AzerothFieldbook',lua.globals().ns)
     lua.execute((ROOT/'WorldMapLayers.lua').read_text(encoding='utf-8'),'AzerothFieldbook',lua.globals().ns)
+    lua.execute((ROOT/'NodeMapPins.lua').read_text(encoding='utf-8'),'AzerothFieldbook',lua.globals().ns)
     for name in modules:
         lua.execute((ROOT/name).read_text(encoding='utf-8'),'AzerothFieldbook',lua.globals().ns)
     return lua
