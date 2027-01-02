@@ -42,9 +42,10 @@ function ns.CreateTreasureMapPins(journal,onWorldChange)
             p.texture:SetTexCoord(4/64,60/64,4/64,60/64)
         end
         local v=node.encounter
-        if p.context==v.context and p.reported==v.reported then return end
-        p.context,p.reported=v.context,v.reported
-        p.texture:SetTexture(v.context=="world" and T.WORLD_ICON or T.ICON)
+        local icon=T.MapIcon(journal:Get(v.kindID))
+        if p.mapIcon==icon and p.reported==v.reported then return end
+        p.mapIcon,p.reported=icon,v.reported
+        p.texture:SetTexture(icon)
         p.texture:SetVertexColor(v.reported and 0.55 or 1,v.reported and 0.7 or 1,1)
     end
     function controller:Tooltip(node)
@@ -95,9 +96,9 @@ function ns.CreateTreasureMap(parent,journal,state,onEncounter)
             self.empty:Show()
         end
         for _,pin in ipairs(self.pins or {}) do if pin.group and pin:IsShown() then
-            local v=pin.group[1].point.encounter
+            local v=(pin.group.selected and points[pin.selected] or pin.group[1].point).encounter
             local kind=journal:Get(v.kindID)
-            pin.icon:SetTexture(kind and kind.form=="world" and T.WORLD_ICON or T.ICON)
+            pin.icon:SetTexture(kind and T.MapIcon(kind) or T.ICON)
             pin.icon:SetVertexColor(v.reported and 0.55 or 1,v.reported and 0.7 or 1,1)
             pin:SetScript("OnEnter",function(self)
                 if not GameTooltip then return end

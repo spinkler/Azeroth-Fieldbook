@@ -648,6 +648,65 @@ class TreasureCaptureTests(unittest.TestCase):
             assert(restored:Get(e.id).objectID==99)
         """)
 
+    def test_windstone_and_raw_windstone_use_the_actual_world_loot_source(self):
+        self.world_fixture()
+        self.lua.execute("""
+            worldData={type=4,id=616907,lines={{leftText='Windstone'}}}
+            t:ObserveWorldCursor();assert(not next(j.kinds))
+            loot={lootrow(255663,2,'GameObject-0-1-2-3-616907-ABC')}
+            fire('LOOT_READY');worldData=nil;loot={};fire('LOOT_CLOSED')
+            local id,first=next(j.kinds);local _,v=next(j.encounters)
+            assert(first.name=='Windstone' and first.objectID==616907 and first.form=='world')
+            assert(v.context=='world' and v.capture=='partial' and v.location.precision=='player')
+            assert(v.items[1].itemID==255663 and v.items[1].quantity==2 and not v.items[1].recovered)
+            fire('PLAYER_ENTERING_WORLD')
+            -- No tooltip survived autoloot. Two spawns still make one kind.
+            openworld('GameObject-0-1-2-3-616907-DEF');fire('LOOT_CLOSED')
+            assert(T.Count(j.kinds)==1 and T.Count(j.encounters)==2)
+            fire('UNIT_SPELLCAST_SENT','player','Raw Windstone','cast',3365)
+            assert(t.cast and t.cast.name=='Raw Windstone')
+            openworld('GameObject-0-1-2-3-613286-999')
+            local raw=j:Get(j.encounters[t.active.id].kindID)
+            assert(raw.id~=id and raw.name=='Raw Windstone' and raw.objectID==613286)
+            fire('LOOT_CLOSED')
+            assert(T.Count(j.kinds)==2 and T.Count(j.encounters)==3)
+        """)
+
+    def test_windstone_opening_name_works_without_tooltip_identity(self):
+        self.world_fixture()
+        self.lua.execute("""
+            worldData={type=4,lines={{leftText='|cff00ffffWindstone|r'}}}
+            t:ObserveWorldCursor();assert(t.world.name=='Windstone')
+            openworld();assert(not next(j.kinds),'An ID-less hover alone is insufficient')
+            fire('LOOT_CLOSED');worldData=nil
+            fire('UNIT_SPELLCAST_SENT','player','Windstone Container','cast',3365)
+            openworld()
+            local e=j:Get(j.encounters[t.active.id].kindID)
+            assert(e.name=='Windstone' and e.objectID==99)
+        """)
+
+    def test_windstone_names_items_and_conflicting_sources_cannot_imply_a_find(self):
+        self.world_fixture()
+        self.lua.execute("""
+            for _,name in ipairs({'Lesser Windstone','Windstone Formation','Windstone Cluster','Fendaal Windstone'}) do
+                worldData.lines[1].leftText=name;openworld();fire('LOOT_CLOSED')
+            end
+            worldData.lines[1].leftText='Windstone'
+            openworld('GameObject-0-1-2-3-616907-ABC');fire('LOOT_CLOSED')
+            worldData=nil;fire('PLAYER_ENTERING_WORLD')
+            local source='GameObject-0-1-2-3-616907-ABC'
+            loot={lootrow(255663,1,source),lootrow(255663,1,'GameObject-0-1-2-3-616907-DEF')}
+            fire('LOOT_READY');fire('LOOT_OPENED',false,false);fire('LOOT_CLOSED')
+            loot={lootrow(255663,1,source)}
+            fire('LOOT_READY');fire('LOOT_OPENED',false,true);fire('LOOT_CLOSED')
+            fishing=true;openworld(source);fire('LOOT_CLOSED');fishing=false
+            loot={lootrow(255663,1,'Creature-0-1-2-3-616907-ABC')}
+            fire('LOOT_READY');fire('LOOT_OPENED',false,false);fire('LOOT_CLOSED')
+            bags[0]={{itemID=255663,itemName='Windstone',hasLoot=false}}
+            fire('BAG_UPDATE_DELAYED');flush()
+            assert(not next(j.kinds) and not next(j.encounters))
+        """)
+
     def test_contents_chat_respects_setting_and_deduplicates_captures(self):
         self.world_fixture()
         self.lua.execute("""

@@ -3,7 +3,7 @@
 ## IconTexture: Interface\Icons\INV_Misc_Book_02
 ## Notes: A personal monster journal for World of Warcraft.
 ## Author: Spinkler
-## Version: 0.62.0
+## Version: 0.63.0
 ## X-Curse-Project-ID: 1708795
 ## OptionalDeps: ShardSource, GatherMate2
 ## SavedVariablesPerCharacter: AzerothFieldbookDB, AzerothFieldbookGatheringDB, AzerothFieldbookAtlasDB, AzerothFieldbookAnglingDB, AzerothFieldbookLedgerDB, AzerothFieldbookTreasureDB, AzerothFieldbookLoreDB, AzerothFieldbookAnnalsDB
@@ -62,6 +62,7 @@ AtlasEnvironment.lua
 AtlasEntranceTypes.lua
 AtlasEntrances.lua
 AtlasEntranceTracking.lua
+AtlasLeyLines.lua
 AtlasReferences.lua
 AtlasReports.lua
 AtlasUI.lua

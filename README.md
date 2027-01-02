@@ -1,4 +1,4 @@
-# Azeroth Fieldbook 0.62.0 (Pre-1.0)
+# Azeroth Fieldbook 0.63.0 (Pre-1.0)
 
 Bestiary Options includes a master AFB tooltip switch (on by default) and separate
 spell observation/ID chat feedback (off by default). Player debuffs and Loss of
@@ -155,6 +155,12 @@ for world finds, portable acquisitions, salvage, access attempts and observed
 contents. Search the catalogue by name, zone, item or note, combine filters and
 bookmark entries with **Look for again**.
 
+Use **Record a find → New provisional kind → Map icon** for a new container
+or **Edit → Map icon** for an existing kind. Choose **Automatic** to restore
+its default. Save applies the icon to that kind in the catalogue, journal map
+and world map. Minimap rings keep their usual appearance. Icon choices stay
+out of reports.
+
 Choose a find on the left and switch between **Observed contents**, **Summary / access**,
 **Encounter history** and **Personal notes** on the right. Click an item or map pin
 to open its encounter for review, correction or deletion. The arrow beside the
@@ -165,7 +171,7 @@ Current availability is unknown.
 Above **Record a find**, **Show treasure on world map** and **Show treasure on
 minimap** start off. Each shows past world finds and recorded acquisitions
 with coordinates, even when the book is closed. The catalogue filters and
-selected entry only affect the journal. Hover a chest on the world map or
+selected entry only affect the journal. Hover a marker on the world map or
 hold **Shift** and hover a violet minimap ring to see the location and date.
 Repeat visits to one spot share a marker. Bag openings and carried items
 alone never add pins.
@@ -175,7 +181,10 @@ carried**. Strictly matched portable loot can record a partial contents
 inspection; neither bag changes nor loot visibility prove personal recovery.
 Recognized world containers can also record partial contents automatically when
 a recent tooltip or opening interaction matches a single world-object loot source.
-Their locations are approximate player positions. Uncertain world finds,
+The loot source alone can identify **Windstone** and **Raw Windstone** containers
+even when autoloot dismisses the tooltip. Each kind gets a blue stone icon.
+Picking up the same item from another source adds no Windstone marker.
+Locations are approximate player positions. Uncertain world finds,
 acquisition context and recovery claims still require manual input.
 Treasure follows Account-wide tracking, retaining `AzerothFieldbookTreasureDB` for
 character mode. Sharing has tested
@@ -411,15 +420,27 @@ observed automatically.
 - **Generic Entrances** starts hidden in Map Layers; hiding it does not stop
   recording. Choose a category in Edit and Save to confirm it; later inference
   cannot replace a player-confirmed category.
-
+- **Ley Lines** record automatically when you gain or refresh **Attuned**, even
+  with the Atlas closed. Hovering, gaining **Leyline Convergence** or casting
+  **Read Leyline** without a fresh Attuned buff adds no pin. A cyan **[A]**
+  marks your approximate position at the time of discovery. Repeat uses within
+  40 yards on the same map keep your existing personal entry and notes. When
+  yard distances are unavailable, the Atlas uses one map percentage point.
+  Use **Map Layers → Ley Line** to hide or show the pins. The **Ley Line**
+  category also works for manual discoveries.
 - **Add Discovery** captures readable current-map context and coordinates. Give
   the entry a name and category; notes are optional. Coordinates can be left
   blank and added later. **Choose on displayed map** explicitly picks a map
   position. Record cave entrances deliberately; interior labels/maps are optional.
+- In **Add Discovery** or **Edit**, pick a **Map icon** and save. Choose from
+  Atlas symbols, Windstone and container icons, or the Ledger’s service, trade
+  and supply icons. The index and pins use your choice. **Automatic** follows
+  the category again. The choice is private and leaves filters, map layers
+  and route stops unchanged.
 - Browse continent/zone selectors or use **Current Zone**. Search the displayed
-  map or all recorded zones. Pins and the index share selection. The eight existing
-  map layers plus Generic Entrances do not filter the index; **Reveal layer** explicitly shows a hidden
-  selected category. Overlapping pins cycle on repeated clicks.
+  map or all recorded zones. Pins and the index share selection. Map layers
+  leave the index unchanged. **Reveal layer** shows a hidden selected category.
+  Overlapping pins cycle on repeated clicks.
   A facing arrow shows your live position when viewing your current map; it
   hides on other maps or unavailable position data and records no movement history.
 - Choose **Route / Passage**, then **Save & route stops** to add, remove and reorder

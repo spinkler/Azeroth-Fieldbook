@@ -8,6 +8,11 @@ local function sectionAfter(delay,callback)
     C_Timer.After(delay,callback)
 end
 local T=ns.Treasure
+-- These are lootable world objects on Zephras Isle. Never identify them
+-- from a Windstone in the player's bags or a similarly named NPC or shrine.
+local windstones=T.windstones
+local windstoneNames={}
+for _,name in pairs(windstones) do windstoneNames[name:lower()]=name end
 local function clock() local n=T.Read(GetTime);return T.Number(n,0,9999999999) and n or T.Now() end
 local function returns(fn,...)
     if type(fn)~="function" then return end
@@ -70,10 +75,14 @@ function ns.CreateTreasureTracking(journal)
         id=tonumber(id);return T.Integer(id,1,2147483647) and id or nil
     end
     local function containerName(value)
-        local name=T.Name(value);if not name then return end
-        name=name:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+        if not T.Public(value) or type(value)~="string" or #value>200 then return end
+        local name=T.Name(value:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):match("^%s*(.-)%s*$"))
+        if not name then return end
+        local lower=name:lower()
+        local windstone=windstoneNames[lower:gsub(" containers?$",""):gsub("s$","")]
+        if windstone then return windstone end
         for _,word in ipairs({"chest","crate","coffer","strongbox","footlocker","lockbox","cache","barrel","sack"}) do
-            if name:lower():find("%f[%a]"..word.."%f[%A]") then return name end
+            if lower:find("%f[%a]"..word.."%f[%A]") then return name end
         end
     end
     local function fresh(value,limit)
@@ -121,6 +130,12 @@ function ns.CreateTreasureTracking(journal)
         local opening=fresh(self.cast,30) and self.cast.spellID==3365 and self.cast or nil
         if not seen then seen=opening end
         if not seen and fresh(self.world,15) and self.world.objectID then seen=self.world end
+        -- A known GameObject loot source can survive instant autoloot without
+        -- a tooltip or Opening cast. Never override a conflicting interaction.
+        if windstones[id] then
+            if seen and seen.name~=windstones[id] then return end
+            seen=seen or {name=windstones[id],objectID=id}
+        end
         if not seen then return end
         if seen.objectID and seen.objectID~=id or seen.guid and seen.guid~=guid then return end
         if not seen.objectID and not fresh(self.interaction,3) and seen~=opening then return end

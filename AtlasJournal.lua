@@ -32,9 +32,23 @@ A.categories={
     {id="useful",label="Useful Place",short="Useful",icon="Interface\\Icons\\INV_Misc_Spyglass_03"},
     {id="camp",label="Camp / Settlement",short="Camps",icon="Interface\\Icons\\Spell_Fire_Fire"},
     {id="landmark",label="Landmark",short="Landmarks",icon="Interface\\Icons\\INV_Misc_Map_01"},
+    {id="leyline",label="Ley Line",short="Ley Lines",icon=236219}, -- Read Leyline
     {id="other",label="Other",short="Other",icon="Interface\\Icons\\INV_Misc_QuestionMark"},
 }
 A.category={};for _,c in ipairs(A.categories) do A.category[c.id]=c end
+-- Only store a local key. Category and layer membership stay independent of
+-- the artwork, and an obsolete key falls back to the current category icon.
+function A.MapIcon(key)
+    if type(key)~="string" then return end
+    local category=A.category[key] or (key=="entrance" and ns.AtlasEntrances and ns.AtlasEntrances.generic)
+    if category then return category.icon,category.label end
+    if key=="windstone" then return 5172975,"Windstone" end
+    if key=="chest" and ns.Treasure then return ns.Treasure.WORLD_ICON,"Treasure chest" end
+    if key=="box" and ns.Treasure then return ns.Treasure.ICON,"Portable container" end
+    local icon=ns.Ledger and ns.Ledger.mapIcons and ns.Ledger.mapIcons[key]
+    if icon then return icon[3],icon[2] end
+end
+function A.IsAutomatic(entry) return entry.entrance~=nil or entry.leyLine==true end
 function A.Public(v) return not (issecretvalue and issecretvalue(v)) end
 function A.Number(v,lo,hi) return A.Public(v) and type(v)=="number" and v>=lo and v<=hi end
 function A.Integer(v,lo,hi) return A.Number(v,lo,hi) and v==math.floor(v) end
@@ -230,6 +244,8 @@ local function normalize(value,expedition)
     else
         if not A.category[value.category] then return nil,"Choose a category." end
         out.category=value.category;out.explored=value.explored==true
+        if A.MapIcon(value.mapIcon) then out.mapIcon=value.mapIcon end
+        if value.leyLine==true then out.leyLine=true end
         if value.interiorMapID~=nil and not A.Integer(value.interiorMapID,1,2147483647) then return nil,"Invalid interior map ID." end
         out.interiorMapID=value.interiorMapID;out.stops={}
         if not A.Array(value.stops or {},A.MAX_STOPS) then return nil,"Routes allow up to 100 stops." end
@@ -430,6 +446,7 @@ function ns.CreateAtlasJournal(saved)
             local e=self:Get(id,expedition)
             if e then
                 local hay=e.name.." "..(A.category[e.category] and A.category[e.category].label or "Expedition").." "..e.zone.." "..e.subzone.." "..e.notes.." "..e.access.." "..e.interior
+                if e.leyLine or e.category=="leyline" then hay=hay.." Ley Lines Leylines" end
                 for _,z in ipairs(e.zones or {}) do hay=hay.." "..z.zone end
                 if (all or expedition or self:InZone(e,mapID)) and hay:lower():find(query,1,true) then rows[#rows+1]=e end
             end

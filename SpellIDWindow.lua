@@ -512,6 +512,11 @@ local function present(index, id, name, effect, caster, token, candidate, creatu
         ns.BestiaryCombatLog:Cast(caster, id, name, creatureGUID, token)
     end
     if db.displaySpellIDWindow == false then return false,"suppressed" end
+    if public(caster) and caster == "Spirit Healer" then return false,"suppressed" end
+    if index == 4 then
+        local target = read(UnitName, "target")
+        if public(target) and target == "Spirit Healer" then return false,"suppressed" end
+    end
     local matching
     if isCast and token then
         for _, slot in ipairs(castRows) do

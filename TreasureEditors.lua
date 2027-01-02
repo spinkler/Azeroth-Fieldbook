@@ -25,7 +25,11 @@ function T.InstallEditors(c)
         if not p then
             p=CreateFrame("Frame",nil,self.main);p:SetPoint("TOPLEFT",38,-90);p:SetSize(262,615)
             p.title=U.Label(p,title,4,-4,250,"GameFontNormalSmall");p.inputs={}
-            p.scroll,p.body=U.Scroll(p,6,-30,230,506)
+            local hasIcon=key=="manual" or key=="notes"
+            p.scroll,p.body=U.Scroll(p,6,-30,230,hasIcon and 474 or 506)
+            if hasIcon then
+                p.iconButton=U.MapIconButton(p,4,-514,250,"Choose an icon for this kind in the catalogue and on maps. Save to apply it to all its finds. This choice stays private.")
+            end
             p.back=U.Button(p,"Back",4,-581,250,function() c:ClosePanel() end)
             self.panels[key]=p
         end
@@ -51,13 +55,14 @@ function T.InstallEditors(c)
             U.Label(p.body,"Look for again — reason (private)",2,-330,220,"GameFontNormalSmall")
             p.reason=U.TextArea(p.body,7,-353,195,116,4000)
             p.body:SetHeight(491);p.inputs={p.label,p.note,p.reason}
-            U.Button(p,"Save",4,-548,250,function()
-                local ok,err=journal:Annotate(p.kindID,{label=p.label:GetText(),note=p.note:GetText(),bookmarkNote=p.reason:GetText(),category=p.categoryID})
+            p.save=U.Button(p,"Save",4,-548,250,function()
+                local ok,err=journal:Annotate(p.kindID,{label=p.label:GetText(),note=p.note:GetText(),bookmarkNote=p.reason:GetText(),category=p.categoryID,mapIcon=p.iconButton.key or "auto"})
                 if ok then c:ClosePanel();c:Message("Personal notes saved.") else c:Message(err) end
             end)
         end
         if p.kindID~=e.id then
             p.kindID=e.id;p.label:SetText(e.label);p.note:SetText(e.note);p.reason:SetText(e.bookmarkNote)
+            p.iconButton:SetChoice(e.mapIcon,T.DefaultIcon(e))
             p.categoryID=e.category;p.category:SetText(({container="Container type",find="Recoverable find",salvage="Salvage"})[e.category] or "Container type")
         end
     end
@@ -67,13 +72,21 @@ function T.InstallEditors(c)
         local p=self:Panel("manual",existing and "Correct personal encounter" or "Record a find")
         if not p.name then
             local b=p.body
+            -- A new kind can choose its artwork here. Adding or correcting
+            -- an encounter of an existing kind must not change its annotation.
+            function p:SetKindIcon(e)
+                self.iconButton:SetShown(not e)
+                self.scroll:SetHeight(e and 506 or 474)
+                if not e then self.iconButton:SetChoice(nil,self.formID=="portable" and "box" or "chest") end
+            end
             p.kind=U.MenuButton(b,"New provisional kind",2,0,220,function(self)
                 if p.encounterID then c:Message("This correction retains its kind. Remove/re-record to change identity.");return end
                 c:Menu(self,function(_,root)
-                    root:SetScrollMode(420);root:CreateButton("New provisional kind",function() p.kindID=nil;p.kind:SetText("New provisional kind") end)
+                    root:SetScrollMode(420);root:CreateButton("New provisional kind",function() p.kindID=nil;p.kind:SetText("New provisional kind");p:SetKindIcon(nil) end)
                     for _,row in ipairs(journal:List({})) do local e=row.entry
                         root:CreateButton(T.Safe(row.title).." • "..e.form.." • "..e.id,function()
                             p.kindID=e.id;p.kind:SetText(T.Safe(row.title));p.name:SetText(e.name);p.formID=e.form;p.form:SetText(e.form)
+                            p:SetKindIcon(e)
                             p.categoryID=e.category;p.category:SetText(e.category);p.item:SetText(e.itemID and tostring(e.itemID) or "")
                             p.contextID=e.form=="world" and "world" or "acquired";p.context:SetText(T.contexts[p.contextID])
                         end)
@@ -84,6 +97,7 @@ function T.InstallEditors(c)
             p.form=U.Button(b,"World find",2,-98,106,function()
                 if p.kindID then c:Message("The existing kind determines its form.");return end
                 p.formID=p.formID=="world" and "portable" or "world";p.form:SetText(p.formID)
+                p.iconButton:SetChoice(p.iconButton.key,p.formID=="portable" and "box" or "chest")
                 p.contextID=p.formID=="world" and "world" or "acquired";p.context:SetText(T.contexts[p.contextID])
             end)
             p.category=U.MenuButton(b,"Category",115,-98,107,function(self)
@@ -157,7 +171,8 @@ function T.InstallEditors(c)
                 else
                     local idText=p.item:GetText();local itemID=tonumber(idText)
                     if idText~="" and not T.Integer(itemID,1,2147483647) then c:Message("Use a numeric portable item ID or leave it blank.");return end
-                    e,enc=journal:Record(p.kindID,{name=p.name:GetText(),form=p.formID,category=p.categoryID,itemID=p.formID=="portable" and itemID or nil},values,"manual")
+                    e,enc=journal:Record(p.kindID,{name=p.name:GetText(),form=p.formID,category=p.categoryID,
+                        mapIcon=not p.kindID and p.iconButton.key or nil,itemID=p.formID=="portable" and itemID or nil},values,"manual")
                     if not e then err=enc end
                 end
                 if e then c:ClosePanel();p.draft=nil;c:Select(e.id);c:Encounter(enc.id);c:Message("Encounter saved as historical knowledge.") else c:Message(err) end
@@ -168,6 +183,7 @@ function T.InstallEditors(c)
             local e=existing and journal:Get(existing.kindID) or journal:Get(state.selected)
             p.kindID=e and e.id;p.kind:SetText(e and T.Safe(journal:Title(e)) or "New provisional kind")
             p.name:SetText(e and e.name or "");p.formID=e and e.form or "world";p.form:SetText(p.formID)
+            p:SetKindIcon(e)
             p.categoryID=e and e.category or "container";p.category:SetText(p.categoryID);p.item:SetText(e and e.itemID and tostring(e.itemID) or "")
             p.contextID=existing and existing.context or p.formID=="world" and "world" or "acquired";p.context:SetText(T.contexts[p.contextID])
             p.sighted:SetChecked(not existing or existing.facts.sighted);p.attempted:SetChecked(existing and existing.facts.attempted or false)

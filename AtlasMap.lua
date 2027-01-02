@@ -463,7 +463,7 @@ function ns.CreateAtlasMap(parent,journal,onSelect,onPlace,onNavigate)
         local markers={};local entry=journal:Get(selected)
         if entry and entry.category=="route" and not entry.entrance then
             local routePins,segments=journal:RouteMap(entry,mapID)
-            for _,p in ipairs(routePins) do markers[#markers+1]={id=selected,point=p,category="route",number=p.number,name=entry.name.." • "..p.number..". "..p.name} end
+            for _,p in ipairs(routePins) do markers[#markers+1]={id=selected,point=p,route=entry,category="route",number=p.number,name=entry.name.." • "..p.number..". "..p.name} end
             if journal.DrawRoute then
                 journal:DrawRoute(self,lines,segments)
             else
@@ -491,7 +491,7 @@ function ns.CreateAtlasMap(parent,journal,onSelect,onPlace,onNavigate)
             elseif e.category=="route" and e.id~=selected and journal:Layer("route") then
                 local routePins=journal:RouteMap(e,mapID)
                 local p=routePins[1]
-                if p then markers[#markers+1]={id=e.id,point=p,category="route",name=e.name.." • select for itinerary"} end
+                if p then markers[#markers+1]={id=e.id,point=p,route=e,category="route",name=e.name.." • select for itinerary"} end
             end
         end
         -- Pixel buckets collect overlapping icons. Repeated clicks cycle every
@@ -538,7 +538,7 @@ function ns.CreateAtlasMap(parent,journal,onSelect,onPlace,onNavigate)
                     GameTooltip:SetOwner(self,"ANCHOR_LEFT");GameTooltip:SetText("Atlas discoveries")
                     for n,m in ipairs(self.group) do
                         if n>8 then GameTooltip:AddLine("… "..(#self.group-8).." more; use the index.");break end
-                        GameTooltip:AddLine(A.AutomaticLabel(m.name,m.point.entrance).." — "..categoryInfo(m.category).label,1,1,1,true)
+                        GameTooltip:AddLine(A.AutomaticLabel(m.name,A.IsAutomatic(m.route or m.point)).." — "..categoryInfo(m.category).label,1,1,1,true)
                         GameTooltip:AddLine(string.format("%.1f, %.1f",m.point.x/100,m.point.y/100),0.75,0.8,0.8)
                         if m.point.entrance then
                             local e=m.point.evidence
@@ -554,8 +554,8 @@ function ns.CreateAtlasMap(parent,journal,onSelect,onPlace,onNavigate)
             local m=g[1];for _,v in ipairs(g) do if v.id==selected then m=v;break end end
             p.group,p.selected=g,selected;p:ClearAllPoints()
             p:SetPoint("CENTER",canvas,"TOPLEFT",m.point.x/10000*self:GetWidth(),-m.point.y/10000*self:GetHeight())
-            local info=categoryInfo(m.category)
-            p.icon:SetTexture(info.icon);p.icon:SetVertexColor(1,1,1)
+            local icon=A.MapIcon((m.route or m.point).mapIcon) or categoryInfo(m.category).icon
+            p.icon:SetTexture(icon);p.icon:SetVertexColor(1,1,1)
             p.text:SetText(m.number and tostring(m.number) or (#g>1 and tostring(#g) or ""))
             local iconSize=journal.state and journal.state.iconSize
             local size=A.Number(iconSize,6,40) and iconSize or 20

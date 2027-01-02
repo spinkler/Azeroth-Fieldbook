@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.63.0 - 2027-01-02
+
+- The Spell ID window ignores Spirit Healers, including their Shroud of Death buff.
+- **Traveller’s Atlas** records Ley Lines only when you gain or refresh **Attuned**. Hovering or passing nearby adds no pin. A dedicated map layer shows approximate positions. Repeat uses within 40 yards on the same map keep one personal entry and preserve your notes.
+- **Treasure Journal** now records Windstone and Raw Windstone containers from identifiable world loot, including autoloot. A blue stone marks these finds.
+- Choose a **Map icon** when adding or editing an Atlas discovery or a Treasure kind. **Automatic** restores the default. Updated help and tests for discovery, loot attribution, saved icons and overlapping pins.
+
 ## v0.62.0 - 2027-01-02
 
 - The Chronicle recognises seven more readable items in tooltips. Added a check that leaving the Bestiary closes both the journal reset and individual loot reset confirmations.

@@ -91,6 +91,8 @@ function ns.InstallAtlasEditors(c)
             menu:Hide()
             p.date=U.Label(b,"",540,-7,260,"GameFontHighlightSmall")
             p.explored=U.Check(b,"Explored — explicitly marked by me",0,-65,360,function() end)
+            p.iconButton=U.MapIconButton(b,540,-63,255,"Choose an icon for the index and map. Automatic follows the category. Save to apply. This choice stays private and leaves map layers unchanged.")
+            p.iconButton:HookScript("OnClick",function() menu:Hide() end)
             p.locationHint=U.Label(b,"",0,-100,800,"GameFontHighlightSmall");p.locationHint:SetWordWrap(true)
             p.location=CreateFrame("Frame",nil,b);p.location:SetPoint("TOPLEFT",0,-140);p.location:SetSize(800,115)
             locationFields(p.location,0,0,800)
@@ -154,6 +156,7 @@ function ns.InstallAtlasEditors(c)
             function p:Capture()
                 local d=A.Copy(self.draft);d.name=self.name:GetText();d.notes=self.notes:GetText()
                 if not self.expedition then
+                    if not d.entrance then d.mapIcon=self.iconButton.key end
                     local ok,err=readLocation(self.location,d);if not ok then return nil,err end
                     d.explored=self.explored:GetChecked()==true;d.access=self.access:GetText();d.interior=self.interior:GetText()
                     local raw=self.interiorMapID:GetText();d.interiorMapID=raw~="" and tonumber(raw) or nil
@@ -175,6 +178,8 @@ function ns.InstallAtlasEditors(c)
                 fillLocation(self.location,d);self.explored:SetChecked(d.explored==true)
                 local category=A.category[d.category or "other"] or ns.AtlasEntrances.Category(d.category)
                 self.category:SetText(category.label)
+                self.iconButton:SetShown(not self.expedition and not d.entrance)
+                if self.iconButton:IsShown() then self.iconButton:SetChoice(d.mapIcon,d.category) end
                 self.category:SetShown(not self.expedition);self.explored:SetShown(not self.expedition)
                 self.location:SetShown(not self.expedition);self.current:SetShown(not self.expedition);self.mapPick:SetShown(not self.expedition)
                 self.zones:SetShown(self.expedition==true);self.date:SetText(self.id and U.Date(d.created) or "Date set when saved")

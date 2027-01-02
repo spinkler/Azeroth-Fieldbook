@@ -44,8 +44,9 @@ local goods={
     {"anvil","Smithing anvil",item.."Trade_BlackSmithing"},
 }
 L.mapIcons={}
-for _,group in ipairs({services,trades,goods}) do
-    for _,icon in ipairs(group) do L.mapIcons[icon[1]]=icon end
+L.mapIconGroups={{"Services",services},{"Trades",trades},{"Goods and supplies",goods}}
+for _,group in ipairs(L.mapIconGroups) do
+    for _,icon in ipairs(group[2]) do L.mapIcons[icon[1]]=icon end
 end
 local skills,titles={},{}
 for _,trade in ipairs(trades) do
@@ -136,7 +137,7 @@ function L.ContactIconMenu(root,journal,entry,selected,set)
         parent:CreateRadio(label,function() return selected()==key end,function() set(key) end)
     end
     choice(root,"auto",L.IconLabel(automatic(journal,entry),"Automatic"))
-    for _,group in ipairs({{"Services",services},{"Trades",trades},{"Goods and supplies",goods}}) do
+    for _,group in ipairs(L.mapIconGroups) do
         local menu=root:CreateButton(group[1])
         for _,icon in ipairs(group[2]) do choice(menu,icon[1],L.IconLabel(icon[1])) end
     end

@@ -54,11 +54,11 @@ a detached read-only view. Invalid saved kinds/encounters remain in the original
 store, excluded from active views with a count notice. Valid sparse records have
 their optional fields normalized. No active-loot assignment is persisted.
 
-- **Kind:** local stable ID/reference, observed/manual name, form, category,
-  optional portable item ID, personal label, private notes and bookmark/reason.
-  Client item IDs identify portable kinds. World identities remain provisional;
-  neither same-name records nor matching coordinates are automatically merged.
-  No world GUID format or object template ID is invented or parsed.
+- **Kind** includes a local stable reference, observed or manual name, form,
+  category, optional private icon, personal label, notes and bookmark reason.
+  Client item IDs identify portable kinds. Automatic world finds use the
+  object ID from the verified loot source. Manual world identities remain
+  provisional. Matching names or coordinates alone never merge kinds.
 - **Encounter:** local ID, kind reference, context, original observer/key/method
   and optional observation time; independent outcome flags; missing/partial/full
   contents capture; item rows and optional explicitly recovered quantities;
@@ -260,7 +260,17 @@ loot cannot enter the portable path merely by opening a loot window. Purchases, 
 rewards and generic inventory changes cannot become recovered contents. They
 may expose an openable item as carried; its acquisition source remains unknown.
 
-World containers use a fresh `C_TooltipInfo.GetWorldCursor` Object tooltip,
+[Windstone](https://www.wowhead.com/forever/object=616907/windstone) and
+[Raw Windstone](https://outof.games/realms/forever/object/613286-raw-windstone/)
+can be identified directly from their GameObject loot source. The same single
+source, quantity, fishing and item-origin checks apply. A conflicting interaction
+rejects capture. An item name or bag update alone cannot identify a world find.
+In Forever, check both kinds with autoloot on and off. Verify the blue stone icon
+in the catalogue and on the maps. Change it through Edit and restore Automatic.
+For a new manual kind, choose the icon in Record a find. The choice belongs to
+the kind, stays out of reports and leaves minimap rings unchanged.
+
+Other world containers use a fresh `C_TooltipInfo.GetWorldCursor` Object tooltip,
 retained for at most 15 seconds to survive its dismissal during opening. Its
 observed GUID (when supplied) or numeric object ID must match the GameObject
 source GUID of every loot slot. Names must contain an English whole word:

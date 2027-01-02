@@ -1,5 +1,33 @@
 # Traveller’s Atlas — v0.12.1 (unreleased)
 
+## Ley Lines and discovery icons
+
+The Atlas records a place to revisit. The entry uses the player's approximate
+position, leaves Explored unchecked and can be edited like other discoveries.
+Only a fresh player application or refresh of
+[Attuned](https://www.wowhead.com/forever/spell=1259691/attuned) qualifies.
+The observer registers no tooltip hooks.
+[Leyline Convergence](https://www.wowhead.com/forever/spell=1271952/leyline-convergence)
+indicates proximity and cannot confirm a direct crossing.
+[Read Leyline](https://www.wowhead.com/forever/spell=1259705/read-leyline) can
+also succeed away from a site. For a refresh, a successful cast opens a
+two-second window to check the current Attuned application time. A long-lived
+buff on login cannot place a marker.
+
+Personal Ley Lines within 40 yards on the same map count as one site. If map
+dimensions are unavailable, use validated world coordinates. If neither
+can measure distance, use a radius of one map percentage point. Nearby
+manual entries keep their details. A report or custom icon alone does not
+establish personal discovery. Map visibility and sub-zone sampling are independent.
+
+In Forever, hover over a site with the book closed, then walk into range.
+Verify that neither the tooltip nor Convergence adds a pin. Gain Attuned and
+check for one automatic entry. Refresh Attuned near the same site, then cast
+away from the site while still Attuned. Check that neither adds another pin.
+In Add Discovery, choose a Windstone icon, change the category
+and save. Check the index, map, layer filter, reload and Automatic reset.
+The event and widget fixtures cover these behaviours. Live checks remain pending.
+
 ## Automatic survey exclusions (0.16.2)
 
 Automatic crossing and interior sampling pauses when `UnitOnTaxi("player")`
@@ -80,6 +108,7 @@ native visual/layout verification remains a live-client check.
 | File | Responsibility |
 | --- | --- |
 | `AtlasJournal.lua` | Central categories/icons, validation, per-character schema, CRUD, search, route geometry, expedition associations |
+| `AtlasLeyLines.lua` | Fresh player Attuned applications and nearby Ley Line matching |
 | `AtlasMap.lua` | Client map catalogue, owned tile/exploration textures, bounded grouped pins, selected-route lines, map picking |
 | `AtlasReferences.lua` | Read-only source adapters and existing Bestiary navigation |
 | `AtlasReports.lua` | Versioned payload construction, normalization, validation, literal serialization, complete preview, detached recipient staging |

@@ -11,6 +11,20 @@ local function formatPointCount(value)
     return BreakUpLargeNumbers and BreakUpLargeNumbers(value) or tostring(value)
 end
 local function categoryInfo(id) return A.category[id] or ns.AtlasEntrances.Category(id) end
+local function announce(shell,events,name,position,zone,details)
+    name=name:gsub("[\r\n]+"," ")
+    zone=A.Text(zone,160) and zone or ("Map "..position.mapID)
+    zone=A.Safe(zone):gsub("[\r\n]+"," ")
+    local message="|cffffd100[Recorded]|r |cff80d0ff"..shell.sections.atlas.definition.title..":|r |cffffffff"..A.AutomaticLabel(name,true).."|r |cff999999("..zone..
+        string.format(" • %.1f, %.1f)|r",position.x/100,position.y/100)
+    if events and events.RecordEvent then
+        details.kind,details.mapID,details.automatic="atlas-recorded",position.mapID,true
+        events:RecordEvent(message,details)
+    end
+    if DEFAULT_CHAT_FRAME and (details.entranceID or not events or not events.GetCreatureAnnouncement or events:GetCreatureAnnouncement()) then
+        DEFAULT_CHAT_FRAME:AddMessage("|cff80d0ffAFB:|r "..message)
+    end
+end
 function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
     local c={journal=journal,shell=shell,adapters=adapters,pages={}}
     local storageElapsed=30
@@ -192,8 +206,8 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
         local rows={}
         for _,entry in ipairs(entries:List(state.query,state.mapID,state.all)) do
             if (not state.listCategory or entry.category==state.listCategory)
-                and (not state.listOrigin or (state.listOrigin=="automatic" and entry.entrance)
-                    or (state.listOrigin=="deliberate" and not entry.entrance)) then rows[#rows+1]=entry end
+                and (not state.listOrigin or (state.listOrigin=="automatic" and A.IsAutomatic(entry))
+                    or (state.listOrigin=="deliberate" and not A.IsAutomatic(entry))) then rows[#rows+1]=entry end
         end
         local sort=state.listSort or "name"
         table.sort(rows,function(a,b)
@@ -345,9 +359,11 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
             local data=rows[first+i];row:SetShown(data~=nil)
             row:ClearAllPoints();row:SetPoint("TOPLEFT",0,-(first+i-1)*ROW_HEIGHT)
             if data then
-                row:SetEntryTitle(data.id,A.AutomaticLabel(data.name,data.entrance))
-                row.zone:SetText(A.Safe(data.zone~="" and data.zone or "Unpositioned / unknown zone"))
-                row.icon:SetTexture(categoryInfo(data.category).icon)
+                row:SetEntryTitle(data.id,A.AutomaticLabel(data.name,A.IsAutomatic(data)))
+                local zone=data.zone~="" and data.zone or "Unpositioned / unknown zone"
+                if data.leyLine and A.Position(data) then zone=string.format("%.1f, %.1f • %s",data.x/100,data.y/100,zone) end
+                row.zone:SetText(A.Safe(zone))
+                row.icon:SetTexture(A.MapIcon(data.mapIcon) or categoryInfo(data.category).icon)
                 row:SetSelected(data.id==state.selected)
             else row:SetEntryTitle(nil,"") end
         end
@@ -572,7 +588,7 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
                     categories:CreateRadio(category.label,function() return state.listCategory==id end,function() c:SetListFilter(id,state.listOrigin) end)
                 end
                 local origin=root:CreateButton("Record source")
-                for _,choice in ipairs({{"All records",false},{"Automatic entrances","automatic"},{"Deliberate records","deliberate"}}) do
+                for _,choice in ipairs({{"All records",false},{"Automatic discoveries","automatic"},{"Deliberate records","deliberate"}}) do
                     local value=choice[2] or nil
                     origin:CreateRadio(choice[1],function() return state.listOrigin==value end,function() c:SetListFilter(state.listCategory,value) end)
                 end
@@ -623,7 +639,7 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
             U.AddEntryTitle(row,32,189,21,2,function(self)
                 local e=entries:Get(self.id)
                 if e and GameTooltip then
-                    GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(A.AutomaticLabel(e.name,e.entrance))
+                    GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(A.AutomaticLabel(e.name,A.IsAutomatic(e)))
                     GameTooltip:AddLine(A.Safe(e.zone).." • "..categoryInfo(e.category).label,1,1,1)
                     GameTooltip:Show()
                 end
@@ -932,7 +948,8 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
         if journal.readOnly then c:Message("Newer Atlas schema: this journal is read-only; saved data is untouched.") end
     end
     shell:RegisterSection("atlas",{title="Traveller’s Atlas",icon="Interface\\Icons\\INV_Misc_Map03",
-        help="|cffffd1001. Record a discovery|r\nKeep a journal of places you want to find again. Click Add Discovery, enter a name and category, then Save. Use my current position captures your location; Choose on displayed map lets you place a point yourself. Coordinates may be left blank. For a cave, record its entrance.\n\n"..
+        help="|cffffd1001. Record a discovery|r\nClick Add Discovery, enter a name and category, then Save. Use my current position captures your location. Choose on displayed map lets you place a point yourself. Coordinates may be left blank. For a cave, record its entrance.\n\nIn Add Discovery or Edit, choose Map icon to change the index and pin artwork. Automatic follows the category. Your choice stays private and leaves map layers unchanged.\n\n"..
+            "|cffffd100Ley Lines|r\nThe Atlas records your approximate position only when you gain or refresh Attuned. Hovering, sensing a nearby Ley Line or casting Read Leyline without becoming Attuned adds no pin. Repeat uses within 40 yards on the same map keep your existing pin and notes. Use Map Layers > Ley Line to show or hide these pins.\n\n"..
             "|cffffd1002. Browse maps|r\nChoose a map or select Current Zone at the top of the zone menu. Search the current map or all recorded zones, then select an index entry or map pin. Your zoom level is retained when changing maps. Selected map icons glow gold. Repeated clicks cycle overlapping pins. Map Layers shows or hides discovery categories. Reveal layer shows a selected entry's hidden category.\n\nThe Atlas opens with a large map. Use its top-right arrow to make more room for the tabs or restore the map. With the smaller map, the Bestiary level chart appears on the right. With the larger map, hover over Observed levels to see it. Hover over a bar to list creatures and click a gold name to open Bestiary Locations. The arrow beside the tabs expands the reader over the map and returns you to the previous map size. Hover over a shortened discovery name to read it in full.\n\n"..
             "|cffffd1003. Edit and explore|r\nOpen Field notes for the location, source, dates and your notes. Access & interior includes entrance evidence and directions. Edit changes names, notes, access details and explored status. Map position lets you place the selected discovery. Only you can mark a discovery Explored. Saving a position leaves this choice unchanged. Recorded and Reported identify the source of the information.\n\n"..
             "|cffffd1004. Routes and passages|r\nChoose the Route / Passage category, then Save & route stops. To change an existing itinerary, open Route stops and choose Edit stops. Add recorded places or named waypoints. Use Up, Down and Remove to arrange them. Stops can span zones. Map lines show recorded connections and do not guarantee safe passage.\n\n"..
@@ -949,6 +966,12 @@ function ns.CreateAtlasBook(journal,shell,adapters,eventJournal)
             if c.main and id and c.main:IsVisible() then c:Refresh() end
         end)
     end
+    if ns.TrackAtlasLeyLines then
+        c.leyLineObserver=ns.TrackAtlasLeyLines(journal,function(entry)
+            announce(shell,eventJournal,entry.name,entry,entry.zone,{recordID=entry.id})
+            if c.main and c.main:IsVisible() then c:Refresh() end
+        end)
+    end
     return c
 end
 function ns.InitializeAtlas(shell,bestiary)
@@ -956,15 +979,7 @@ function ns.InitializeAtlas(shell,bestiary)
     local storage=ns.SelectSectionStorage and ns.SelectSectionStorage("atlas",AzerothFieldbookAtlasDB) or AzerothFieldbookAtlasDB
     local journal=ns.CreateAtlasJournal(storage)
     if journal.entrances then journal.entrances.onRecorded=function(entry)
-        local name=entry.name:gsub("[\r\n]+"," ")
-        local zone=A.Text(entry.interior.zone,160) and entry.interior.zone or ("Map "..entry.exterior.mapID)
-        zone=A.Safe(zone):gsub("[\r\n]+"," ")
-        local message="|cffffd100[Recorded]|r |cff80d0ff"..shell.sections.atlas.definition.title..":|r |cffffffff"..A.AutomaticLabel(name,true).."|r |cff999999("..zone..
-            string.format(" • %.1f, %.1f)|r",entry.exterior.x/100,entry.exterior.y/100)
-        if bestiary and bestiary.RecordEvent then
-            bestiary:RecordEvent(message,{kind="atlas-recorded",entranceID=entry.id,mapID=entry.exterior.mapID,automatic=true})
-        end
-        if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cff80d0ffAFB:|r "..message) end
+        announce(shell,bestiary,entry.name,entry.exterior,entry.interior.zone,{entranceID=entry.id})
     end end
     function AzerothFieldbookRecordAtlasPoint()
         local added,message=journal.subzones:RecordPoint()

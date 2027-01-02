@@ -3,7 +3,7 @@ from ui_test_harness import new_ui_client
 
 ATLAS_MODULES = [
     'AtlasJournal.lua', 'AtlasSubzones.lua', 'AtlasEnvironment.lua', 'AtlasEntranceTypes.lua',
-    'AtlasEntrances.lua', 'AtlasEntranceTracking.lua',
+    'AtlasEntrances.lua', 'AtlasEntranceTracking.lua', 'AtlasLeyLines.lua',
     'AtlasReferences.lua', 'AtlasReports.lua', 'AtlasUI.lua',
     'AtlasMap.lua', 'AtlasEditors.lua', 'AtlasReportUI.lua', 'AtlasBook.lua',
 ]
@@ -61,6 +61,24 @@ ENV = r'''
         local out={};for _,k in ipairs(keys) do out[#out+1]=tostring(k)..'='..snapshot(v[k]) end
         return '{'..table.concat(out,',')..'}'
     end
+'''
+
+
+ICON_MENU = r'''
+    function iconMenu()
+        local t={}
+        function t:CreateButton(label,choose)
+            self[label]=iconMenu();self[label].choose=choose;return self[label]
+        end
+        function t:CreateRadio(label,checked,choose)
+            self[label:match('|t (.+)$') or label]={choose=choose,checked=checked}
+        end
+        function t:CreateDivider() end
+        function t:SetScrollMode() end
+        return t
+    end
+    MenuUtil={CreateContextMenu=function(_,build) choices=iconMenu();build(nil,choices) end}
+    function icons(panel) click((panel or c.editor).iconButton);return choices end
 '''
 
 

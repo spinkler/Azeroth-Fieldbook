@@ -2,6 +2,7 @@
 import unittest
 
 from test_world_map_layers import MENU
+from atlas_test_harness import ICON_MENU
 from treasure_test_harness import new_treasure
 
 
@@ -22,6 +23,47 @@ class TreasureMapPinsTests(unittest.TestCase):
                 local check=m.mapOptions[view]
                 check:SetChecked(on);click(check)
             end
+        ''')
+
+    def test_manual_icon_is_private_to_the_kind_and_updates_catalogue_and_both_maps(self):
+        self.lua.execute(ICON_MENU)
+        self.lua.execute('''
+            c:Manual();local p=c.panels.manual
+            assert(p.iconButton:IsVisible() and icons(p).Automatic.checked())
+            p.name:SetText('My find');click(p.current);icons(p).Windstone.choose()
+            assert(not next(j.kinds) and icons(p).Windstone.checked())
+            click(p.save);flush();local e=j:Get(c.state.selected)
+            assert(e.mapIcon=='windstone' and ns.CreateTreasureJournal(saved):Get(e.id).mapIcon=='windstone')
+            assert(not snapshot(assert(R.Build(j,e.id))):find('mapIcon',1,true))
+            local before=snapshot(saved.encounters)
+            toggle('worldMap',true)
+            local function check(texture)
+                flush();tick()
+                eq(m.rows[1].icon.texture,texture);eq(m.icon.texture,texture)
+                eq(m.map.pins[1].icon.texture,texture);eq(pins.worldPins[1].texture.texture,texture)
+            end
+            check(5172975)
+            c:Notes();local notes=c.panels.notes
+            assert(icons(notes).Windstone.checked());icons(notes)['Ley Line'].choose()
+            assert(e.mapIcon=='windstone');click(notes.save);check(236219)
+            assert(not j:Annotate(e.id,{mapIcon='bad/path'}) and e.mapIcon=='leyline')
+            c:Notes();icons(notes).Automatic.choose();click(notes.save);check(T.WORLD_ICON)
+            assert(e.mapIcon==nil and snapshot(saved.encounters)==before)
+            c:Manual();assert(not p.iconButton:IsShown())
+            click(p.kind);choices['New provisional kind'].choose()
+            assert(p.iconButton:IsShown() and icons(p).Automatic.checked())
+        ''')
+
+    def test_automatic_windstone_icon_and_grouped_selection(self):
+        self.lua.execute('''
+            local chest,first=record('Other chest')
+            loot={lootrow(255663,1,'GameObject-0-1-2-3-616907-ABC')}
+            fire('LOOT_READY');fire('LOOT_OPENED',false,false);flush()
+            local v=j.encounters[t.active.id]
+            c.state.allZone=true;c:Select(v.kindID);c:Encounter(v.id)
+            eq(m.icon.texture,5172975);eq(m.map.pins[1].icon.texture,5172975)
+            assert(#m.map.pins[1].group==2)
+            c:Encounter(first.id);eq(m.map.pins[1].icon.texture,T.WORLD_ICON)
         ''')
 
     def test_controls_are_independent_persistent_and_available_without_a_selection(self):

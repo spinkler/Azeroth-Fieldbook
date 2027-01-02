@@ -494,16 +494,55 @@ function U.StyleSelection(control)
         end
         control:SetSelected(false)
     end
-function U.Tip(control,text)
+function U.Tip(control,text,title)
     control:SetScript("OnEnter",function(self)
         if GameTooltip then
             GameTooltip:SetOwner(self,"ANCHOR_LEFT")
-            GameTooltip:SetText("Map layer")
+            GameTooltip:SetText(title or "Map layer")
             GameTooltip:AddLine(text,1,1,1,true)
             GameTooltip:Show()
         end
     end)
     control:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+end
+-- Atlas and Treasure editors share the same approved artwork. Keep the
+-- selection on the control until Save, independent of the record's type.
+function U.MapIconButton(parent,x,y,width,hint)
+    local A=ns.Atlas
+    local generation=0
+    local function iconLabel(key,automatic)
+        local texture,label=A.MapIcon(key or automatic)
+        if texture then return "|T"..texture..":16:16|t "..(key and label or "Automatic") end
+    end
+    local button=U.MenuButton(parent,"",x,y,width,function(self)
+        if not MenuUtil or not MenuUtil.CreateContextMenu then return end
+        local opened=generation
+        MenuUtil.CreateContextMenu(self,function(_,root)
+            local function choice(menu,key)
+                local label=iconLabel(key,self.automatic)
+                if not label then return end
+                menu:CreateRadio(label,function() return self.key==key end,function()
+                    if opened==generation then self:SetChoice(key,self.automatic) end
+                end)
+            end
+            choice(root,nil)
+            root:CreateDivider()
+            for _,category in ipairs(A.categories) do choice(root,category.id) end
+            for _,key in ipairs({"entrance","windstone","chest","box"}) do choice(root,key) end
+            for _,group in ipairs(ns.Ledger and ns.Ledger.mapIconGroups or {}) do
+                local submenu=root:CreateButton(group[1])
+                for _,icon in ipairs(group[2]) do choice(submenu,icon[1]) end
+            end
+        end)
+    end)
+    function button:SetChoice(key,automatic)
+        generation=generation+1
+        self.key=A.MapIcon(key) and key or nil
+        self.automatic=automatic
+        self:SetText("Map icon  "..iconLabel(self.key,automatic))
+    end
+    U.Tip(button,hint,"Discovery icon")
+    return button
 end
 function U.Check(parent,text,x,y,width,action)
     local b=CreateFrame("CheckButton",nil,parent,"UICheckButtonTemplate")

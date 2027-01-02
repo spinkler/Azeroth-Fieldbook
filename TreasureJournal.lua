@@ -5,6 +5,14 @@ ns.Treasure=T
 for _,key in ipairs({"Public","Read","Text","Safe","Number","Integer","Array","Count","Copy","Now","Position"}) do T[key]=ns.Atlas[key] end
 T.ICON="Interface\\Icons\\INV_Box_03"
 T.WORLD_ICON="Interface\\Icons\\INV_Box_01"
+T.windstones={[616907]="Windstone",[613286]="Raw Windstone"}
+function T.DefaultIcon(e)
+    if e.form=="portable" then return "box" end
+    return T.windstones[e.objectID] and "windstone" or "chest"
+end
+function T.MapIcon(e)
+    return ns.Atlas.MapIcon(e.mapIcon) or ns.Atlas.MapIcon(T.DefaultIcon(e))
+end
 T.VISION="Record discovered chests, locked containers and salvage opportunities. Distinguish sightings from opened finds, with locations, observed contents and personal notes."
 T.contexts={world="World find",acquired="Acquired",opened="Contents inspected",carried="Observed carried"}
 T.captures={missing="Contents not recorded",partial="Partial contents capture",full="Full contents capture (player assertion)"}
@@ -62,6 +70,7 @@ function T.Kind(v)
     if v.form~="world" and v.form~="portable" then return nil,"Choose world or portable form." end
     if not ({container=true,find=true,salvage=true})[v.category] then return nil,"Choose a category." end
     local e={name=v.name,form=v.form,category=v.category}
+    if ns.Atlas.MapIcon(v.mapIcon) then e.mapIcon=v.mapIcon end
     if v.itemID~=nil then
         if v.form~="portable" or not T.Integer(v.itemID,1,2147483647) then return nil,"Item identities belong only to portable containers." end
         e.itemID=v.itemID
@@ -288,9 +297,11 @@ function ns.CreateTreasureJournal(saved)
     end
     function j:Annotate(id,values)
         local e=self:Get(id);if self.readOnly or not e then return nil,"Entry unavailable or read-only." end
-        local candidate=T.Copy(e);for _,k in ipairs({"label","note","bookmarkNote","category","form"}) do if values[k]~=nil then candidate[k]=values[k] end end
+        local candidate=T.Copy(e);for _,k in ipairs({"label","note","bookmarkNote","category","form","mapIcon"}) do if values[k]~=nil then candidate[k]=values[k] end end
         if candidate.form~=e.form and #self:History(id)>0 then return nil,"Correct encounter contexts before changing form; record a new kind if necessary." end
         local clean,err=T.Kind(candidate);if not clean then return nil,err end
+        if values.mapIcon=="auto" then e.mapIcon=nil
+        elseif values.mapIcon~=nil and not clean.mapIcon then return nil,"Choose a supported map icon." end
         for k,v in pairs(clean) do e[k]=v end;self:Changed(id);return true
     end
     function j:Bookmark(id) local e=self:Get(id);if e and not self.readOnly then e.bookmark=not e.bookmark;self:Changed(id) end end

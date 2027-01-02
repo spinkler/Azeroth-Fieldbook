@@ -329,6 +329,16 @@ shiftDown=false;ctrlDown=false;casterName='Kobold Geomancer'
 db={displaySpellIDWindow=true}
 window:Initialize(db)
 assert(panel.height==44 and not cast.shown and not instant.shown and not debuff.shown and not buff.shown)
+casterName='Spirit Healer'
+auras.target={{auraInstanceID=899,spellId=10848,name='Shroud of Death',sourceUnit='target'}}
+fire('UNIT_AURA','target',{})
+assert(not buff.shown)
+casterName='Kobold Geomancer'
+auras.target[1].auraInstanceID=900
+fire('UNIT_AURA','target',{})
+assert(buff.shown)
+auras.target={}
+window:Initialize(db)
 local anchor=panel.point
 fire('UNIT_SPELLCAST_SUCCEEDED','target',nil,20793,101)
 assert(cast.shown and panel.height==122 and cast.strings[7].text=='Kobold Geomancer')
